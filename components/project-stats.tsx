@@ -80,16 +80,16 @@ export function ProjectStats({ source }: { source: NonNullable<Project["stats"]>
   if (!stats) return null
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:col-span-3">
+    <dl className="mt-7 flex flex-wrap gap-x-10 gap-y-5">
       {stats.map((stat) => (
-        <div key={stat.label} className="glass-tile rounded-2xl p-5 text-center sm:p-6">
-          <p className="text-3xl font-semibold tabular-nums sm:text-4xl">
+        <div key={stat.label} className="flex max-w-full flex-col gap-1.5">
+          <dd className="text-[34px] leading-none tabular-nums" style={{ fontFamily: "var(--font-playfair)" }}>
             {typeof stat.value === "number" ? <AnimatedNumber value={stat.value} /> : stat.value}
-          </p>
-          <p className="mt-1 text-sm text-white/70">{stat.label}</p>
-          {stat.note ? <p className="mt-2 line-clamp-2 text-xs text-white/50">{stat.note}</p> : null}
+          </dd>
+          <dt className="text-[11px] uppercase tracking-[0.18em] text-white/70">{stat.label}</dt>
+          {stat.note ? <p className="line-clamp-2 max-w-[18rem] text-xs text-white/60">{stat.note}</p> : null}
         </div>
       ))}
-    </div>
+    </dl>
   )
 }

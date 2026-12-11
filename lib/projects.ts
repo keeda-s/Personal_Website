@@ -37,7 +37,7 @@ export const projects: Project[] = [
     image: "/project-media/looksy.jpg",
     technologies: ["Computer vision", "LLM agents", "Supabase", "n8n", "Instagram API"],
     links: [{ label: "Try it on Instagram", href: "https://instagram.com/trylooksy" }],
-    star: { x: 28, y: 50, mobileX: 24, mobileY: 44 },
+    star: { x: 27, y: 42, mobileX: 27, mobileY: 41 },
     stats: "looksy",
   },
   {
@@ -49,7 +49,7 @@ export const projects: Project[] = [
     status: "In development",
     technologies: ["Unity", "three.js", "Python", "Supabase"],
     links: [],
-    star: { x: 72, y: 50, mobileX: 76, mobileY: 44 },
+    star: { x: 70, y: 33, mobileX: 72, mobileY: 31 },
     stats: "github",
   },
 ]
@@ -58,7 +58,7 @@ export const projects: Project[] = [
 export const upcomingStar = {
   name: "Coming soon",
   tagline: "Something new is forming.",
-  star: { x: 50, y: 60, mobileX: 50, mobileY: 54 },
+  star: { x: 51, y: 57, mobileX: 52, mobileY: 55 },
 }
 
 export const site = {
