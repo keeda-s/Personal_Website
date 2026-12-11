@@ -6,12 +6,29 @@
 ## Ownership
 
 - `hero-scene.tsx`: layer order and cross-system composition only.
-- `sky/`: stars, Milky Way, flow fields, and the monthly constellation.
+- `sky/`: the live sky (`night-sky.tsx`, one WebGL canvas for stars and the Milky Way), plus
+  the earlier star canvas, cloud Milky Way, flow fields, and monthly constellation (not mounted).
 - `events/`: dynamic facts, dark-universe object, satellite, and launch events.
 - `moon/`: lunar model, coast-data cards, moon rendering, and panel orchestration.
 - `character/`: reserved for the new character (the Rive version was removed).
 - `landscape-layers.tsx`: PNG layer order, mist placement, and foreground composition.
 - `canvas-utils.ts`: deterministic canvas and CSS-control helpers shared by renderers.
+
+## The Sky Layer
+
+`NightSky` draws everything above the horizon on one transparent canvas:
+
+- `night-sky-shaders.ts` paints the Milky Way once into a texture (clouds, dust lanes, star
+  grain), then each frame draws that texture and every star as a soft, twinkling point.
+- `night-sky-stars.ts` builds the star catalogue: mostly faint stars, a few bright ones, and a
+  denser stream along the galaxy.
+- The sky only adds light to what is behind it, so the backdrop (`.hero-sky-background` today,
+  a video loop later) can change without touching it.
+- It runs at about 30fps, holds still while a panel is open or reduced motion is on, and falls
+  back to `StarFieldCanvas` if WebGL is missing.
+
+Tune it with the `--sky-*` controls at the top of `app/styles/hero-sky-controls.css`. Edits
+show up live; phones have their own overrides at the bottom of that file.
 
 ## Styles And Manual Controls
 
