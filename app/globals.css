@@ -306,6 +306,20 @@
   transform: none;
 }
 
+/* While the WebGL sky draws the project stars itself (it sets html[data-sky-live]),
+   the page's own star shapes step aside. The label and the hit area stay. */
+html[data-sky-live] .project-star .project-star-halo,
+html[data-sky-live] .project-star .project-star-glint,
+html[data-sky-live] .project-star .project-star-core {
+  opacity: 0;
+  animation: none;
+}
+
+/* Each star's label rides along as the sky carries its star. */
+[data-sky-anchor] {
+  will-change: transform;
+}
+
 @keyframes project-star-breathe {
   0%, 100% {
     opacity: 0.55;

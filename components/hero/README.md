@@ -18,14 +18,20 @@
 
 `NightSky` draws everything above the horizon on one transparent canvas:
 
-- `night-sky-shaders.ts` paints the Milky Way once into a texture (clouds, dust lanes, star
-  grain), then each frame draws that texture and every star as a soft, twinkling point.
+- `night-sky-shaders.ts` paints the Milky Way once into a texture (its light, and separately
+  its dust), then each frame draws that texture and every star as a soft, twinkling point.
 - `night-sky-stars.ts` builds the star catalogue: mostly faint stars, a few bright ones, and a
-  denser stream along the galaxy.
+  denser stream along the galaxy. Every star has a depth from far to near.
+- Depth and movement: the sky turns slowly about a pole, the view wanders a little and follows
+  the pointer or a dragging finger, and near stars shift further than far ones. The galaxy's
+  dust sits in front of its light and drifts across it.
+- `sky-link.ts` joins the sky to the project stars in `components/constellation.tsx`. The
+  constellation says where its stars rest; the sky draws them as real stars (nearest of all)
+  and reports how far each has moved, so the labels, hit areas and joining lines follow.
 - The sky only adds light to what is behind it, so the backdrop (`.hero-sky-background` today,
   a video loop later) can change without touching it.
 - It runs at about 30fps, holds still while a panel is open or reduced motion is on, and falls
-  back to `StarFieldCanvas` if WebGL is missing.
+  back to `StarFieldCanvas` (with the page drawing its own project stars) if WebGL is missing.
 
 Tune it with the `--sky-*` controls at the top of `app/styles/hero-sky-controls.css`. Edits
 show up live; phones have their own overrides at the bottom of that file.

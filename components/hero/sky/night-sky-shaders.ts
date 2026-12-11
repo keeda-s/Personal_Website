@@ -1,9 +1,14 @@
 // GLSL for the night sky. WebGL 1 on purpose: it runs on every phone.
 //
 // Three small programs:
-//   BAKE      paints the Milky Way once into a texture (clouds, dust lanes, star grain).
-//   COMPOSITE draws that texture every frame, turned slightly about the sky's pole.
-//   STARS     draws every star as a soft point that twinkles on its own.
+//   BAKE      paints the Milky Way once into a texture: its light in rgb, its dust in alpha.
+//   COMPOSITE draws that texture every frame. The dust sits nearer than the light, so
+//             it slides and drifts across the star clouds behind it.
+//   STARS     draws every star as a soft point that twinkles on its own, including the
+//             project stars, which get a glint and a wider glow.
+//
+// Depth: everything has a depth from 0 (far) to 1 (near). Near things shift further
+// when the view moves, which is what makes the sky read as deep instead of flat.
 
 const PRECISION = /* glsl */ `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -52,7 +57,7 @@ void main() {
 }
 `
 
-// Output: rgb = light the galaxy adds, a = how much its dust darkens the sky behind.
+// Output: rgb = the galaxy's light before any dust, a = how thick the dust is there.
 export const BAKE_FRAGMENT = /* glsl */ `
 ${PRECISION}
 uniform float uScale;   // texture pixels per CSS pixel
@@ -101,7 +106,6 @@ void main() {
   float threads = fbm(vec2(u * 5.2, a * 23.0) + 3.0 * swirl + 31.0);
   float patches = smoothstep(0.54, 0.84, fbm(cp * 2.6 + 2.0 * swirl + 47.0));
   float dust = rift * riftReach * (0.40 + 0.95 * threads) + band * patches * 0.45;
-  float seen = exp(-2.0 * dust);
 
   // Colour: cool blue edges, lavender clouds, a warm core, a little rose.
   vec3 cool = vec3(0.34, 0.50, 1.00);
@@ -112,14 +116,13 @@ void main() {
   float warmth = clamp(coreGlow * 1.15 + 0.30 * band * exp(-max(t, 0.0) * 2.2), 0.0, 1.0);
   vec3 tint = mix(mix(cool, lavender, starCloud), warm, warmth);
 
-  float light = (density * alongFade + 0.42 * coreGlow * (0.6 + 0.4 * fine)) * seen;
+  float light = density * alongFade + 0.42 * coreGlow * (0.6 + 0.4 * fine);
   vec3 colour = tint * light;
-  colour *= mix(vec3(1.0), vec3(1.0, 0.80, 0.68), clamp(dust * 0.9, 0.0, 1.0));
 
   float knots = smoothstep(0.66, 0.84, fbm(sp * 5.5 + 71.0)) * band * (1.0 - coreGlow);
-  colour += rose * knots * 0.20 * seen;
+  colour += rose * knots * 0.20;
 
-  // Unresolved stars: a fine grain that follows the clouds and thins out in the dust.
+  // Unresolved stars: a fine grain that follows the clouds.
   vec2 cell = floor(gl_FragCoord.xy);
   float chance = clamp(light * 0.42, 0.0, 0.34);
   float grain = step(1.0 - chance, hash12(cell + 3.3)) * pow(hash12(cell + 9.1), 3.0);
@@ -128,9 +131,18 @@ void main() {
   colour = 1.0 - exp(-colour * 0.78);
   colour += (hash12(cell + 0.71) - 0.5) / 255.0;
 
-  float shade = clamp(band * (1.0 - seen) * 0.30, 0.0, 0.4);
-  gl_FragColor = vec4(max(colour, 0.0), shade);
+  gl_FragColor = vec4(max(colour, 0.0), clamp(dust / 2.5, 0.0, 1.0));
 }
+`
+
+// Shared by the composite and star shaders: where a point of sky lands on screen.
+const VIEW_UNIFORMS = /* glsl */ `
+uniform vec2 uFrame;   // frame size, CSS pixels
+uniform vec2 uPole;    // point the sky turns about, CSS pixels
+uniform vec2 uTurn;    // cos, sin of the current turn
+uniform vec2 uShift;   // how far the nearest things are shifted right now, CSS pixels
+uniform vec2 uFocus;   // point the view leans in towards, CSS pixels
+uniform float uZoom;   // how far it is leaning in (nearest things grow by this fraction)
 `
 
 export const COMPOSITE_FRAGMENT = /* glsl */ `
@@ -138,70 +150,132 @@ ${PRECISION}
 uniform sampler2D uGalaxy;
 uniform vec2 uCanvas;    // canvas size, device pixels
 uniform float uPx;       // device pixels per CSS pixel
-uniform vec2 uFrame;     // frame size, CSS pixels
-uniform vec2 uPole;      // point the sky turns about, CSS pixels
-uniform vec2 uTurn;      // cos, sin of the current turn
+uniform float uMin;      // shorter side of the frame, CSS pixels
 uniform float uMargin;
 uniform vec2 uTexSize;   // galaxy texture size, CSS pixels
 uniform float uLight;    // galaxy brightness, including the fade-in
+uniform float uTime;
+uniform float uFlow;     // how much the dust drifts and the light shimmers
 uniform vec2 uHorizon;   // where the sky fades into the land (fractions of the frame)
+${VIEW_UNIFORMS}
 ${NOISE}
+
+const float LIGHT_DEPTH = 0.10;
+const float DUST_DEPTH = 0.46;
+
+// The reverse of the star shader's placement: which bit of sky is behind this pixel.
+vec2 skyBehind(vec2 screen, float depth) {
+  vec2 s = uFocus + (screen - uFocus) / (1.0 + uZoom * depth) - uShift * depth;
+  vec2 d = s - uPole;
+  return uPole + vec2(d.x * uTurn.x + d.y * uTurn.y, -d.x * uTurn.y + d.y * uTurn.x);
+}
 
 void main() {
   vec2 screen = vec2(gl_FragCoord.x, uCanvas.y - gl_FragCoord.y) / uPx;
-  vec2 d = screen - uPole;
-  vec2 sky = uPole + vec2(d.x * uTurn.x + d.y * uTurn.y, -d.x * uTurn.y + d.y * uTurn.x);
-  vec4 galaxy = texture2D(uGalaxy, (sky + uMargin) / uTexSize);
-
   float lowSky = 1.0 - smoothstep(uHorizon.x, uHorizon.y, screen.y / uFrame.y);
-  vec3 colour = galaxy.rgb * uLight * lowSky;
+  if (lowSky <= 0.0) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+
+  vec2 lightSky = skyBehind(screen, LIGHT_DEPTH);
+  vec3 light = texture2D(uGalaxy, (lightSky + uMargin) / uTexSize).rgb;
+
+  // Most of the sky is outside the galaxy, so the moving parts are only worked out
+  // where there is light for them to act on. The inside value fades them in with no seam.
+  float inside = smoothstep(0.012, 0.045, max(light.r, max(light.g, light.b)));
+  float seen = 1.0;
+  float dust = 0.0;
+  float shimmer = 1.0;
+  if (inside > 0.0) {
+    // The dust sits nearer than the light and drifts like very slow smoke in front of it.
+    vec2 dustSky = skyBehind(screen, DUST_DEPTH);
+    vec2 q = dustSky / uMin * 3.4;
+    vec2 drift = vec2(
+      vnoise(q + vec2(uTime * 0.021, 3.7)),
+      vnoise(q + vec2(9.1, -uTime * 0.017))
+    ) - 0.5;
+    dustSky += drift * uFlow * uMin * 0.034;
+    dust = texture2D(uGalaxy, (dustSky + uMargin) / uTexSize).a * 2.5 * inside;
+    seen = exp(-1.9 * dust);
+
+    // Slow waves of brightness roll through the star clouds.
+    float wave = vnoise(lightSky / uMin * 3.0 + vec2(uTime * 0.034, -uTime * 0.022));
+    shimmer = 1.0 + inside * uFlow * 0.16 * (wave - 0.5) * 2.0;
+  }
+
+  vec3 colour = light * seen * shimmer * uLight * lowSky;
+  colour *= mix(vec3(1.0), vec3(1.0, 0.80, 0.68), clamp(dust * 0.9, 0.0, 1.0));
   colour += (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
   colour = max(colour, 0.0);
 
   // Premultiplied output: light adds to the page behind, dust dims it.
-  float shade = galaxy.a * lowSky * min(uLight, 1.0);
+  float shade = (1.0 - seen) * 0.24 * lowSky * min(uLight, 1.0);
   float alpha = clamp(max(colour.r, max(colour.g, colour.b)) + shade, 0.0, 1.0);
   gl_FragColor = vec4(colour, alpha);
 }
 `
 
 export const STAR_VERTEX = /* glsl */ `
-attribute vec2 aPos;    // position in the sky, CSS pixels
+attribute vec2 aPos;    // resting position in the sky, CSS pixels
 attribute vec4 aLook;   // radius (CSS px), magnitude 0..1, twinkle phase, twinkle speed
 attribute vec3 aColour;
-uniform vec2 uFrame;
-uniform vec2 uPole;
-uniform vec2 uTurn;
-uniform float uPx;      // device pixels per CSS pixel, times the star-size control
+attribute vec2 aDepth;  // depth 0 far .. 1 near; project-star strength (0 for ordinary stars)
+uniform float uPx;      // device pixels per CSS pixel
+uniform float uStarSize;
+uniform float uMaxPoint;
 uniform float uTime;
 uniform float uTwinkle;
 uniform float uReveal;
 uniform float uBrightness;
 uniform vec2 uHorizon;
+${VIEW_UNIFORMS}
+${NOISE}
 varying vec3 vColour;
 varying float vSharpness;
 varying float vHalo;
+varying float vProject;  // 0 for ordinary stars; above 0 draws a project star
+varying float vHalf;     // half the sprite's width, CSS pixels
 
 void main() {
   vec2 d = aPos - uPole;
   vec2 screen = uPole + vec2(d.x * uTurn.x - d.y * uTurn.y, d.x * uTurn.y + d.y * uTurn.x);
+  screen += uShift * aDepth.x;
+  screen = uFocus + (screen - uFocus) * (1.0 + uZoom * aDepth.x);
   float height = screen.y / uFrame.y;
 
-  // Stars low in the sky shimmer more and sink into the haze, as real ones do.
-  float low = smoothstep(0.25, 0.80, height);
   float shimmer = sin(uTime * aLook.w + aLook.z) * sin(uTime * aLook.w * 0.37 + aLook.z * 2.3);
-  float twinkle = 1.0 + uTwinkle * mix(0.10, 0.46, low) * mix(0.55, 1.0, aLook.y) * shimmer;
-  float haze = mix(1.0, 0.5, smoothstep(0.38, 0.80, height));
-  float horizon = 1.0 - smoothstep(uHorizon.x, uHorizon.y, height);
+  float size;
 
-  // Eyes adjusting to the dark: bright stars first, faint ones follow.
-  float appear = clamp((uReveal * 1.7 - (1.0 - aLook.y)) / 0.7, 0.0, 1.0);
+  if (aDepth.y > 0.0) {
+    // A project star: the same light as its neighbours, only nearer and brighter.
+    size = min(uMaxPoint, 128.0 * uPx);
+    vProject = aDepth.y;
+    vHalf = size / (2.0 * uPx);
+    vSharpness = 0.0;
+    vHalo = 0.0;
+    vColour = vec3(aLook.y * (1.0 + uTwinkle * (0.09 * shimmer + 0.07 * sin(uTime * 1.05 + aLook.z))));
+  } else {
+    // Stars low in the sky shimmer more and sink into the haze, as real ones do. Unsteady
+    // air also drifts across in slow patches, so the twinkling comes and goes in waves.
+    float low = smoothstep(0.25, 0.80, height);
+    float air = vnoise(screen / min(uFrame.x, uFrame.y) * 2.6 + vec2(uTime * 0.045, uTime * 0.018));
+    float unsteady = mix(0.16, 0.58, low) * mix(0.55, 1.0, aLook.y) * (0.45 + 1.1 * air);
+    float twinkle = 1.0 + uTwinkle * min(unsteady, 0.85) * shimmer;
+    float haze = mix(1.0, 0.5, smoothstep(0.38, 0.80, height));
+    float horizon = 1.0 - smoothstep(uHorizon.x, uHorizon.y, height);
 
-  float radius = aLook.x * uPx;
-  float size = max(3.0, radius * 7.0);
-  vSharpness = (size * size) / (8.0 * radius * radius);
-  vHalo = smoothstep(0.55, 1.0, aLook.y) * 0.16;
-  vColour = aColour * (uBrightness * twinkle * haze * horizon * appear);
+    // Eyes adjusting to the dark: bright stars first, faint ones follow.
+    float appear = clamp((uReveal * 1.7 - (1.0 - aLook.y)) / 0.7, 0.0, 1.0);
+
+    float radius = aLook.x * uPx * uStarSize;
+    size = max(3.0, radius * 7.0);
+    vSharpness = (size * size) / (8.0 * radius * radius);
+    vHalo = smoothstep(0.55, 1.0, aLook.y) * 0.16;
+    vProject = 0.0;
+    vHalf = 0.0;
+    vColour = aColour * (uBrightness * twinkle * haze * horizon * appear);
+  }
 
   gl_Position = vec4(screen.x / uFrame.x * 2.0 - 1.0, 1.0 - screen.y / uFrame.y * 2.0, 0.0, 1.0);
   gl_PointSize = size;
@@ -213,13 +287,32 @@ ${PRECISION}
 varying vec3 vColour;
 varying float vSharpness;
 varying float vHalo;
+varying float vProject;
+varying float vHalf;
 
 void main() {
   vec2 c = gl_PointCoord * 2.0 - 1.0;
   float r2 = dot(c, c);
-  float edge = 1.0 - smoothstep(0.55, 1.0, r2);
-  float glow = (exp(-r2 * vSharpness) + vHalo * exp(-r2 * 5.0)) * edge;
-  vec3 colour = vColour * glow;
+  vec3 colour;
+
+  if (vProject > 0.0) {
+    vec2 p = c * vHalf; // CSS pixels from the star's centre
+    vec2 a = abs(p);
+    float d2 = dot(p, p);
+    float bright = smoothstep(0.45, 0.95, vProject); // 0 for the faint "coming soon" star
+    float core = exp(-d2 / mix(1.6, 3.6, bright));
+    float halo = mix(0.16, 0.36, bright) * exp(-d2 / mix(40.0, 100.0, bright));
+    float bloom = 0.075 * bright * exp(-d2 / 1100.0);
+    // A fine four-point glint that lengthens when the star is hovered.
+    float reach = 10.5 + 15.0 * max(vProject - 1.0, 0.0);
+    float glint = exp(-a.y * a.y / 0.42) * exp(-a.x / reach) + exp(-a.x * a.x / 0.42) * exp(-a.y / reach);
+    float edge = 1.0 - smoothstep(0.45, 1.0, r2);
+    colour = (vec3(1.0) * (core + 0.70 * bright * glint) + vec3(0.74, 0.83, 1.0) * (halo + bloom)) * vColour * edge;
+  } else {
+    float edge = 1.0 - smoothstep(0.55, 1.0, r2);
+    colour = vColour * (exp(-r2 * vSharpness) + vHalo * exp(-r2 * 5.0)) * edge;
+  }
+
   gl_FragColor = vec4(colour, max(colour.r, max(colour.g, colour.b)));
 }
 `

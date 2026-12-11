@@ -16,10 +16,16 @@
   --sky-galaxy-top-x: 0.3;          /* where the band leaves the top edge */
   --sky-galaxy-width: 1;
   --sky-galaxy-bend: 0.06;          /* gentle arch; 0 = straight */
+  --sky-galaxy-flow: 1;             /* drifting dust and rolling shimmer; 0 = a still galaxy */
+
+  /* Movement. The project stars and their labels ride along with all of it. */
   --sky-pole-x: 0.8;                /* the point the sky turns about (off-screen, top right) */
   --sky-pole-y: -0.3;
   --sky-drift-degrees: 4;           /* the sky swings this far each way... */
-  --sky-drift-minutes: 16;          /* ...over this long. 0 degrees = still */
+  --sky-drift-minutes: 8;           /* ...over this long. 0 degrees = still */
+  --sky-depth: 24;                  /* pixels the nearest stars shift as the view moves; far ones barely do */
+  --sky-sway: 0.6;                  /* how far the view wanders by itself (0 to 1); the pointer adds to it */
+  --sky-lean-in: 0.07;              /* the sky settles back from this much closer as the page opens */
   --sky-reveal-seconds: 7;          /* faint stars and the galaxy emerge as eyes adjust */
   --sky-horizon-fade-start: 0.72;   /* sky fades into the land between these heights */
   --sky-horizon-fade-end: 0.88;
@@ -306,6 +312,12 @@
     --sky-galaxy-top-x: 0.4;
     --sky-galaxy-width: 1.2;
     --sky-star-size: 0.84;
+    /* Phones: turn about a point near the top right so the stars by the edge move least. */
+    --sky-pole-x: 0.95;
+    --sky-pole-y: 0.08;
+    --sky-drift-minutes: 7;
+    --sky-depth: 16;
+    --sky-sway: 0.85;
     --milky-render-dpr: 1;
     --milky-detail-scale: 0.4;
     --milky-field-resolution: 0.11;

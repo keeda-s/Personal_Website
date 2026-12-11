@@ -23,8 +23,8 @@ type CatalogueOptions = {
   galaxy: GalaxyShape
 }
 
-/** Floats per star: x, y, radius, magnitude, twinkle phase, twinkle speed, r, g, b. */
-export const STAR_STRIDE = 9
+/** Floats per star: x, y, radius, magnitude, twinkle phase, twinkle speed, r, g, b, depth, project strength. */
+export const STAR_STRIDE = 11
 
 // Star colours by temperature, from blue-white giants to the odd amber one.
 const TEMPERATURES: Array<{ share: number; rgb: [number, number, number] }> = [
@@ -83,6 +83,10 @@ export function buildStarCatalogue({ width, height, margin, seed, density, galax
     data[cursor++] = (1 + (tint[0] - 1) * saturation) * alpha
     data[cursor++] = (1 + (tint[1] - 1) * saturation) * alpha
     data[cursor++] = (1 + (tint[2] - 1) * saturation) * alpha
+    // Depth, 0 far to 1 near. Brighter stars tend to be nearer, with plenty of exceptions,
+    // so the field separates into layers when the view shifts.
+    data[cursor++] = Math.min(1, 0.1 + 0.5 * magnitude + 0.45 * random() ** 2)
+    data[cursor++] = 0
   }
 
   for (let index = 0; index < fieldCount; index += 1) {
