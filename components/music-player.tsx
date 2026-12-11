@@ -48,7 +48,7 @@ export function MusicPlayer() {
   }, [currentTrack, isPlaying])
 
   return (
-    <div className="fixed bottom-[18px] right-[clamp(1.5rem,4.5vw,4rem)] z-50">
+    <div className="fixed bottom-[18px] right-[clamp(2.25rem,6vw,4.5rem)] z-50">
       <audio ref={audioRef} src={tracks[currentTrack].file} onEnded={nextTrack} />
 
       <button

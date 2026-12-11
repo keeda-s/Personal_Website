@@ -56,7 +56,7 @@ export default function Home() {
           <Constellation onStarClick={setSelectedProject} />
         </section>
 
-        <div className="fixed bottom-[18px] left-[clamp(1.5rem,4.5vw,4rem)] z-50">
+        <div className="fixed bottom-[18px] left-[clamp(2.25rem,6vw,4.5rem)] z-50">
           <SocialLinks />
         </div>
       </div>

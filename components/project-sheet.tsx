@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { motion } from "framer-motion"
 import { ArrowUpRight, X } from "lucide-react"
 import { projects, type Project, type ProjectStatus } from "@/lib/projects"
@@ -30,6 +30,12 @@ export function ProjectSheet({ project, onClose, onOpenProject }: ProjectSheetPr
     return () => window.removeEventListener("keydown", onKey)
   }, [onClose])
 
+  // Move keyboard focus into the sheet when it opens or changes project.
+  const closeRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    closeRef.current?.focus({ preventScroll: true })
+  }, [project.slug])
+
   const next = projects.length > 1 ? projects[(projects.indexOf(project) + 1) % projects.length] : null
 
   return (
@@ -54,6 +60,7 @@ export function ProjectSheet({ project, onClose, onOpenProject }: ProjectSheetPr
         transition={{ duration: 0.7, ease: [0.2, 0.7, 0.2, 1] }}
       >
         <button
+          ref={closeRef}
           onClick={onClose}
           aria-label="Close"
           className="absolute right-4 top-4 grid size-11 place-items-center text-white/80 transition-colors hover:text-white"
