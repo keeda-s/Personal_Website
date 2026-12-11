@@ -1,98 +1,107 @@
-"use client";
+"use client"
 
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import type { Project } from './bento-grid-modal';
+import type { CSSProperties } from "react"
+import { motion } from "framer-motion"
+import { projects, upcomingStar, type Project } from "@/lib/projects"
 
 interface ConstellationProps {
-  onStarClick: (project: Project) => void;
-  isUIActive: boolean;
-  activeProject: Project | null;
-  persistedCardName: string | null;
+  onStarClick: (project: Project) => void
 }
 
-export const Constellation = ({ onStarClick, isUIActive, activeProject, persistedCardName }: ConstellationProps) => {
-  const [hoveredStar, setHoveredStar] = useState<string | null>(null);
+function starStyle(star: Project["star"]): CSSProperties {
+  return {
+    "--x": `${star.x}%`,
+    "--y": `${star.y}%`,
+    "--mx": `${star.mobileX}%`,
+    "--my": `${star.mobileY}%`,
+  } as CSSProperties
+}
 
-  const projects: Project[] = [
-      {
-        name: 'Looksy',
-        description: 'An AI agent for finding products in social media posts.',
-        position: 'top-[15%] left-[25%]',
-        longDescription: 'Looksy is a browser extension that uses computer vision to identify and locate fashion, home goods, and other products within images and videos on social media platforms. It provides direct, shoppable links, transforming inspiration into instant commerce.',
-        image: '/project-media/looksy for card.png',
-        technologies: ['React', 'TypeScript', 'Computer Vision', 'Firebase'],
-      },
-      {
-        name: 'Stories Along The Way',
-        description: 'A social network dedicated to myths and legends.',
-        position: 'top-[25%] left-[50%] -translate-x-1/2',
-        longDescription: 'A platform for storytellers and enthusiasts to share, discover, and map out myths, legends, and folklore from around the world. It features an interactive globe and chronological timelines to explore humanity\'s shared stories.',
-        image: '/project-media/SAtW1.png',
-        technologies: ['Next.js', 'GraphQL', 'Mapbox', 'PostgreSQL'],
-      },
-      {
-        name: 'InstaNFT',
-        description: 'Launch social media posts as NFTs, simply.',
-        position: 'top-[15%] right-[25%]',
-        longDescription: 'InstaNFT provides a seamless bridge for creators to mint their social media content as NFTs directly from the platform. By using a simple tag, users can initiate a gas-free minting process, making digital ownership accessible to everyone.',
-        image: '/project-media/instanft.png',
-        technologies: ['Solidity', 'Ethers.js', 'IPFS', 'The Graph'],
-      },
-  ];
+// The star's core sits exactly on the point; the label hangs below it.
+const starPosition =
+  "absolute left-[var(--mx)] top-[var(--my)] -translate-x-1/2 -translate-y-[22px] md:left-[var(--x)] md:top-[var(--y)]"
+
+/** Faint lines joining the stars. Solid between projects, dashed to the one still forming. */
+function ConstellationLines({ mobile }: { mobile: boolean }) {
+  const point = (star: Project["star"]) => (mobile ? `${star.mobileX} ${star.mobileY}` : `${star.x} ${star.y}`)
+  const solid = projects.map((project, index) => `${index === 0 ? "M" : "L"}${point(project.star)}`).join(" ")
+  const first = projects[0]
+  const last = projects[projects.length - 1]
+  const dashed = `M${point(first.star)} L${point(upcomingStar.star)} L${point(last.star)}`
 
   return (
-    <div className="relative w-full h-full">
-      {projects.map((project) => {
-        const isHovered = hoveredStar === project.name;
-        const isActive = activeProject?.name === project.name;
-        const isPersistedForExit = persistedCardName === project.name;
+    <motion.svg
+      aria-hidden="true"
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      className={`pointer-events-none absolute inset-0 h-full w-full ${mobile ? "md:hidden" : "hidden md:block"}`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ delay: 2.4, duration: 2 }}
+    >
+      <path d={solid} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <path
+        d={dashed}
+        fill="none"
+        stroke="rgba(255,255,255,0.1)"
+        strokeWidth="1"
+        strokeDasharray="2 7"
+        vectorEffect="non-scaling-stroke"
+      />
+    </motion.svg>
+  )
+}
 
-        // Show the full hover card if you're hovering (and no UI is active) OR if it's the one currently expanding.
-        const shouldShowHoverCard = (isHovered && !isUIActive) || isActive;
+export const Constellation = ({ onStarClick }: ConstellationProps) => {
+  return (
+    <div className="relative h-full w-full">
+      <ConstellationLines mobile={false} />
+      <ConstellationLines mobile />
 
-        return (
-          <motion.button
-            key={project.name}
-            data-skeleton-interest={project.name}
-            onClick={() => onStarClick(project)}
-            onMouseEnter={() => setHoveredStar(project.name)}
-            onMouseLeave={() => setHoveredStar(null)}
-            className={`group absolute ${project.position} flex flex-col items-center cursor-pointer text-left`}
-          >
-            {/* The Star and its Name are the permanent visual anchors */}
-            <div className="w-2 h-2 bg-white rounded-full shadow-[0_0_15px_3px_rgba(255,255,255,0.8)] animate-twinkle transition-all duration-300 group-hover:scale-125" />
-            <h3
-              className="mt-3 text-sm text-white/90 font-light tracking-wide transition-opacity"
-              style={{ fontFamily: 'var(--font-playfair)' }}
-            >
-              {project.name}
-            </h3>
+      {projects.map((project, index) => (
+        <motion.button
+          key={project.slug}
+          data-skeleton-interest={project.name}
+          onClick={() => onStarClick(project)}
+          aria-label={`${project.name}: ${project.tagline}`}
+          style={starStyle(project.star)}
+          className={`project-star group ${starPosition} flex w-40 cursor-pointer flex-col items-center gap-2 md:w-64 md:gap-2.5`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 1 + index * 0.45, duration: 1.4, ease: "easeOut" }}
+        >
+          <span className="relative grid size-11 place-items-center" aria-hidden="true">
+            <span className="project-star-halo" style={{ animationDelay: `${-2.5 * index}s` }} />
+            <span className="project-star-glint project-star-glint-h" />
+            <span className="project-star-glint project-star-glint-v" />
+            <span className="size-1.5 rounded-full bg-white shadow-[0_0_12px_3px_rgba(225,232,255,0.95)]" />
+          </span>
+          <span className="glass-label whitespace-nowrap px-[18px] pb-1.5 pt-[7px] text-lg md:px-5 md:text-xl">
+            {project.name}
+          </span>
+          <span className="project-star-tagline hidden max-w-[230px] text-center text-[13px] leading-normal md:block">
+            {project.tagline}
+          </span>
+        </motion.button>
+      ))}
 
-            {/* A. The "Ghost" Element for the DECOMPRESSION animation */}
-            {/* This is a zero-size div at the star's position that only appears during the exit animation to act as a target. */}
-            {isPersistedForExit && (
-              <motion.div className="absolute top-0" layoutId={`card-${project.name}`} />
-            )}
-
-            {/* B. The real Hover Card for the EXPANSION animation */}
-            {/* This appears on hover or during the expansion. */}
-            {shouldShowHoverCard && (
-              <motion.div
-                layoutId={`card-${project.name}`}
-                initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
-                className="absolute top-16 w-80 rounded-2xl shadow-2xl p-6 bg-blue-900/40 backdrop-blur-lg border border-blue-400/30 pointer-events-none"
-              >
-                <motion.h4 layoutId={`title-${project.name}`} className="text-xl font-bold text-white mb-3">{project.name}</motion.h4>
-                <motion.p layoutId={`description-${project.name}`} className="text-white/90 text-sm leading-relaxed">{project.description}</motion.p>
-              </motion.div>
-            )}
-          </motion.button>
-        );
-      })}
+      {/* The next project: a dim star that only names itself on hover or focus */}
+      <motion.div
+        tabIndex={0}
+        style={starStyle(upcomingStar.star)}
+        className={`project-star group ${starPosition} flex w-64 flex-col items-center gap-1.5 focus-visible:outline-none`}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 1 + projects.length * 0.45, duration: 1.6 }}
+      >
+        <span className="relative grid size-11 place-items-center" aria-hidden="true">
+          <span className="project-star-halo project-star-halo-dim" style={{ animationDelay: "-4s" }} />
+          <span className="size-1 rounded-full bg-white/80" />
+        </span>
+        <span className="project-star-tagline text-base tracking-[0.08em]" style={{ fontFamily: "var(--font-playfair)" }}>
+          {upcomingStar.tagline}
+        </span>
+      </motion.div>
     </div>
-  );
-};
+  )
+}
