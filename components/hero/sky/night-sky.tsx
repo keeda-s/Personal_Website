@@ -27,10 +27,8 @@ const skyControls = [
   "--sky-galaxy-width",
   "--sky-galaxy-bend",
   "--sky-galaxy-flow",
-  "--sky-pole-x",
-  "--sky-pole-y",
-  "--sky-drift-degrees",
-  "--sky-drift-minutes",
+  "--sky-rise-speed",
+  "--sky-star-pull",
   "--sky-depth",
   "--sky-sway",
   "--sky-lean-in",
@@ -44,7 +42,12 @@ const skyControls = [
 const FRAME_INTERVAL = 1000 / 31 // the sky moves slowly; 30fps is plenty and kind to phones
 const MAX_CANVAS_PIXELS = 4_600_000
 const MAX_GALAXY_PIXELS = 4_000_000
+const MAX_TEXTURE_SIDE = 4096
 const POINTER_EASE_SECONDS = 0.9 // the view floats after the pointer instead of snapping to it
+const PROJECT_STAR_DEPTH = 0.35 // deep in the sky, so the view's shift barely moves them
+const GALAXY_LIGHT_FLOW = 0.22 // how fast the galaxy's light rises, as a share of the nearest stars' speed
+const GALAXY_DUST_FLOW = 0.36
+const MAX_GUIDES = 4 // project stars that passing stars can bend around (matches the shader)
 
 type Uniforms = Record<string, WebGLUniformLocation | null>
 
@@ -140,15 +143,15 @@ function startNightSky(
     height: 1,
     left: 0,
     top: 0,
-    min: 1,
-    margin: 0,
-    textureWidth: 1,
-    textureHeight: 1,
+    galaxy: null as GalaxyShape | null,
+    stripPeriod: 3,
     starCount: 0,
-    pole: { x: 0, y: 0 },
+    origin: { x: 0, y: 0 },
+    trackLength: 1,
+    coreAlong: 0,
     focus: { x: 0, y: 0 },
-    driftRadians: 0,
-    driftSeconds: 1,
+    riseSpeed: 0,
+    pull: 1,
     depth: 0,
     sway: 0,
     leanIn: 0,
@@ -164,6 +167,7 @@ function startNightSky(
   // Where the pointer is, from -1 to 1 across the window, and the eased value that follows it.
   const pointer = { targetX: 0, targetY: 0, x: 0, y: 0 }
   const hoverGlow: number[] = []
+  const guidePulls = new Float32Array(MAX_GUIDES * 3)
   let projectStars = new Float32Array(0)
   let seenLinkVersion = -1
   let animationFrame = 0
@@ -203,22 +207,8 @@ function startNightSky(
     canvas.height = Math.round(height * px)
 
     const seed = cssNumber(styles, "--sky-seed", 7)
-    const driftDegrees = Math.max(0, cssNumber(styles, "--sky-drift-degrees", 4))
-    const depth = Math.max(0, cssNumber(styles, "--sky-depth", 16))
-    const leanIn = Math.max(0, cssNumber(styles, "--sky-lean-in", 0.05))
-    const pole = {
-      x: cssNumber(styles, "--sky-pole-x", 0.8) * width,
-      y: cssNumber(styles, "--sky-pole-y", -0.3) * height,
-    }
-    const reach = Math.max(
-      Math.hypot(pole.x, pole.y),
-      Math.hypot(width - pole.x, pole.y),
-      Math.hypot(pole.x, height - pole.y),
-      Math.hypot(width - pole.x, height - pole.y),
-    )
-    const driftRadians = (driftDegrees * Math.PI) / 180
-    // Extra sky beyond each edge, enough to cover the turn and the depth shift.
-    const margin = Math.ceil(reach * driftRadians + depth * 2.2 + 8)
+    const depth = Math.max(0, cssNumber(styles, "--sky-depth", 24))
+    const leanIn = Math.max(0, cssNumber(styles, "--sky-lean-in", 0.07))
 
     const core = {
       x: cssNumber(styles, "--sky-galaxy-core-x", 0.44) * width,
@@ -235,12 +225,27 @@ function startNightSky(
       bend: cssNumber(styles, "--sky-galaxy-bend", 0.06),
     }
 
-    // 1. Bake the galaxy into a texture.
-    const skyWidth = width + margin * 2
-    const skyHeight = height + margin * 2
-    const scale = Math.min(px, Math.sqrt(MAX_GALAXY_PIXELS / (skyWidth * skyHeight)))
-    const textureWidth = Math.round(skyWidth * scale)
-    const textureHeight = Math.round(skyHeight * scale)
+    // The stars rise along the galaxy. Measure the frame along and across that
+    // direction so the rise covers it, with room to wrap round out of sight.
+    const corners = [
+      [0, 0],
+      [width, 0],
+      [0, height],
+      [width, height],
+    ]
+    const alongs = corners.map(([x, y]) => (x - core.x) * galaxy.dir.x + (y - core.y) * galaxy.dir.y)
+    const acrosses = corners.map(([x, y]) => (x - core.x) * galaxy.dir.y - (y - core.y) * galaxy.dir.x)
+    const room = depth * 1.5 + leanIn * Math.max(width, height) + 48
+    const coreAlong = room - Math.min(...alongs)
+    const trackLength = Math.max(...alongs) - Math.min(...alongs) + room * 2
+
+    // 1. Bake the galaxy's strip: long enough that the same cloud is never on screen twice.
+    const stripPeriod = Math.max(3, (trackLength / min) * 1.25)
+    const stripLength = stripPeriod * min
+    const stripBreadth = 1.1 * galaxy.width * min
+    const scale = Math.min(px, Math.sqrt(MAX_GALAXY_PIXELS / (stripLength * stripBreadth)), MAX_TEXTURE_SIDE / stripLength)
+    const textureWidth = Math.round(stripLength * scale)
+    const textureHeight = Math.round(stripBreadth * scale)
 
     gl.bindTexture(gl.TEXTURE_2D, galaxyTexture)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, textureWidth, textureHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
@@ -253,23 +258,17 @@ function startNightSky(
     gl.viewport(0, 0, textureWidth, textureHeight)
     gl.disable(gl.BLEND)
     gl.useProgram(bake.program)
-    gl.uniform1f(bake.uniforms.uScale, textureWidth / skyWidth)
-    gl.uniform1f(bake.uniforms.uMargin, margin)
-    gl.uniform2f(bake.uniforms.uCore, galaxy.core.x, galaxy.core.y)
-    gl.uniform2f(bake.uniforms.uDir, galaxy.dir.x, galaxy.dir.y)
-    gl.uniform1f(bake.uniforms.uMin, galaxy.min)
-    gl.uniform1f(bake.uniforms.uLen, galaxy.len)
-    gl.uniform1f(bake.uniforms.uWidth, galaxy.width)
-    gl.uniform1f(bake.uniforms.uBend, galaxy.bend)
+    gl.uniform2f(bake.uniforms.uStrip, textureWidth, textureHeight)
+    gl.uniform1f(bake.uniforms.uPeriod, stripPeriod)
     gl.uniform1f(bake.uniforms.uSeed, seed % 97)
     drawFullscreen(aCorner.bake)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
 
     // 2. Build the stars.
     const catalogue = buildStarCatalogue({
-      width,
-      height,
-      margin,
+      trackLength,
+      acrossMin: Math.min(...acrosses) - room,
+      acrossMax: Math.max(...acrosses) + room,
       seed,
       density: Math.max(0, cssNumber(styles, "--sky-star-density", 1)),
       galaxy,
@@ -282,18 +281,18 @@ function startNightSky(
       height,
       left: rect.left,
       top: rect.top,
-      min,
-      margin,
-      textureWidth: skyWidth,
-      textureHeight: skyHeight,
+      galaxy,
+      stripPeriod,
       starCount: catalogue.count,
-      pole,
+      origin: { x: core.x - galaxy.dir.x * coreAlong, y: core.y - galaxy.dir.y * coreAlong },
+      trackLength,
+      coreAlong,
       // The view leans in towards the horizon, where the figure stands.
       focus: { x: width * 0.5, y: height * 0.74 },
-      driftRadians,
-      driftSeconds: Math.max(1, cssNumber(styles, "--sky-drift-minutes", 10) * 60),
+      riseSpeed: Math.max(0, cssNumber(styles, "--sky-rise-speed", 7)),
+      pull: Math.max(0, cssNumber(styles, "--sky-star-pull", 1)),
       depth,
-      sway: Math.max(0, cssNumber(styles, "--sky-sway", 0.45)),
+      sway: Math.max(0, cssNumber(styles, "--sky-sway", 0.3)),
       leanIn,
       flow: Math.max(0, cssNumber(styles, "--sky-galaxy-flow", 1)),
       revealSeconds: Math.max(0.01, cssNumber(styles, "--sky-reveal-seconds", 7)),
@@ -308,40 +307,90 @@ function startNightSky(
     paint(0)
   }
 
-  const setView = (uniforms: Uniforms, view: { cos: number; sin: number; shiftX: number; shiftY: number; zoom: number }) => {
+  type View = { shiftX: number; shiftY: number; zoom: number }
+
+  const setView = (uniforms: Uniforms, view: View) => {
     gl.uniform2f(uniforms.uFrame, scene.width, scene.height)
-    gl.uniform2f(uniforms.uPole, scene.pole.x, scene.pole.y)
-    gl.uniform2f(uniforms.uTurn, view.cos, view.sin)
     gl.uniform2f(uniforms.uShift, view.shiftX, view.shiftY)
     gl.uniform2f(uniforms.uFocus, scene.focus.x, scene.focus.y)
     gl.uniform1f(uniforms.uZoom, view.zoom)
   }
 
+  const setGalaxy = (uniforms: Uniforms, galaxy: GalaxyShape) => {
+    gl.uniform2f(uniforms.uCore, galaxy.core.x, galaxy.core.y)
+    gl.uniform2f(uniforms.uDir, galaxy.dir.x, galaxy.dir.y)
+    gl.uniform1f(uniforms.uMin, galaxy.min)
+    gl.uniform1f(uniforms.uLen, galaxy.len)
+    gl.uniform1f(uniforms.uWidth, galaxy.width)
+    gl.uniform1f(uniforms.uBend, galaxy.bend)
+  }
+
   const paint = (elapsedSeconds: number) => {
-    if (lost) return
+    const galaxy = scene.galaxy
+    if (lost || !galaxy) return
     const still = reducedMotion.matches
     const seconds = still ? 40 : skySeconds
     const reveal = still ? 1 : Math.min(1, seconds / scene.revealSeconds)
     const eased = 1 - (1 - reveal) ** 2
 
-    // Three slow movements, layered:
-    // the sky swings about its pole like a long time-lapse...
-    const turn = still ? 0 : scene.driftRadians * Math.sin((seconds / scene.driftSeconds) * Math.PI * 2)
-    // ...the view wanders a little by itself and follows the pointer or a dragging finger...
+    // The sky rises without end: stars drift up along the galaxy, near ones faster
+    // than far ones, and the galaxy's own clouds and dust flow up through its shape.
+    const rise = still ? 0 : scene.riseSpeed * seconds
+    // The view also wanders a little by itself and follows the pointer or a dragging finger...
     const ease = 1 - Math.exp(-elapsedSeconds / POINTER_EASE_SECONDS)
     pointer.x += (pointer.targetX - pointer.x) * ease
     pointer.y += (pointer.targetY - pointer.y) * ease
     const wanderX = 0.6 * Math.sin(seconds * 0.13) + 0.4 * Math.sin(seconds * 0.071 + 1.7)
     const wanderY = 0.6 * Math.cos(seconds * 0.097 + 0.5) + 0.4 * Math.sin(seconds * 0.053 + 4.1)
-    // ...and it leans in on arrival, then breathes very slightly.
-    const view = {
-      cos: Math.cos(turn),
-      sin: Math.sin(turn),
+    // ...and it leans in on arrival, then settles back.
+    const view: View = {
       shiftX: still ? 0 : scene.depth * (scene.sway * wanderX - pointer.x),
       shiftY: still ? 0 : scene.depth * (scene.sway * wanderY * 0.7 - pointer.y * 0.7),
-      zoom: still ? 0 : scene.leanIn * (1 - eased) + 0.006 * scene.sway * Math.sin(seconds * 0.05),
+      zoom: still ? 0 : scene.leanIn * (1 - eased),
     }
     const px = canvas.width / scene.width
+
+    // The project stars hold their place in the deep sky, beside the galaxy, with only
+    // a slow float and a little of the view's shift. Passing stars bend around them.
+    const guides = skyLink.stars
+    seenLinkVersion = skyLink.version
+    if (projectStars.length !== guides.length * STAR_STRIDE) {
+      projectStars = new Float32Array(guides.length * STAR_STRIDE)
+      skyLink.offsets = new Array(guides.length * 2).fill(0)
+    }
+    guidePulls.fill(0)
+    guides.forEach((guide, index) => {
+      const restX = guide.x - scene.left
+      const restY = guide.y - scene.top
+      const floatX = still ? 0 : 3 * Math.sin(seconds * 0.19 + index * 2.4)
+      const floatY = still ? 0 : 4 * Math.sin(seconds * 0.14 + index * 1.3)
+      const movedX = restX + floatX + view.shiftX * PROJECT_STAR_DEPTH
+      const movedY = restY + floatY + view.shiftY * PROJECT_STAR_DEPTH
+      const x = scene.focus.x + (movedX - scene.focus.x) * (1 + view.zoom * PROJECT_STAR_DEPTH)
+      const y = scene.focus.y + (movedY - scene.focus.y) * (1 + view.zoom * PROJECT_STAR_DEPTH)
+      skyLink.offsets[index * 2] = x - restX
+      skyLink.offsets[index * 2 + 1] = y - restY
+
+      const target = skyLink.hovered === index ? 1 : 0
+      const glow = (hoverGlow[index] ?? 0) + (target - (hoverGlow[index] ?? 0)) * (still ? 1 : 1 - Math.exp(-elapsedSeconds / 0.25))
+      hoverGlow[index] = glow
+      // Each one arrives in turn, in step with its label on the page.
+      const arrive = still ? 1 : Math.min(1, Math.max(0, (seconds - 0.9 - index * 0.45) / 1.6))
+      const presence = arrive * arrive * (3 - 2 * arrive)
+      const at = index * STAR_STRIDE
+      projectStars[at] = x
+      projectStars[at + 1] = y
+      projectStars[at + 3] = presence * (guide.dim ? 0.8 + 0.2 * glow : 1)
+      projectStars[at + 4] = 1.3 + index * 2.1
+      projectStars[at + 5] = 0.85 + index * 0.23
+      projectStars[at + 9] = PROJECT_STAR_DEPTH
+      projectStars[at + 10] = guide.dim ? 0.4 : 1 + 0.5 * glow
+      if (index < MAX_GUIDES) {
+        guidePulls[index * 3] = x
+        guidePulls[index * 3 + 1] = y
+        guidePulls[index * 3 + 2] = presence * (guide.dim ? 0.45 : 1 + 0.3 * glow)
+      }
+    })
 
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.clearColor(0, 0, 0, 0)
@@ -354,14 +403,20 @@ function startNightSky(
     gl.uniform1i(composite.uniforms.uGalaxy, 0)
     gl.uniform2f(composite.uniforms.uCanvas, canvas.width, canvas.height)
     gl.uniform1f(composite.uniforms.uPx, px)
-    gl.uniform1f(composite.uniforms.uMin, scene.min)
-    gl.uniform1f(composite.uniforms.uMargin, scene.margin)
-    gl.uniform2f(composite.uniforms.uTexSize, scene.textureWidth, scene.textureHeight)
+    gl.uniform1f(composite.uniforms.uPeriod, scene.stripPeriod)
+    // The galaxy is far away, so it flows more slowly than the stars; its dust is a little nearer.
+    const flowed = (rise * scene.flow) / galaxy.min
+    gl.uniform2f(
+      composite.uniforms.uFlow,
+      (flowed * GALAXY_LIGHT_FLOW) % scene.stripPeriod,
+      (flowed * GALAXY_DUST_FLOW) % scene.stripPeriod,
+    )
     const galaxyReveal = Math.min(1, Math.max(0, (eased - 0.12) / 0.88))
     gl.uniform1f(composite.uniforms.uLight, scene.galaxyBrightness * galaxyReveal * galaxyReveal * (3 - 2 * galaxyReveal))
     gl.uniform1f(composite.uniforms.uTime, seconds)
-    gl.uniform1f(composite.uniforms.uFlow, still ? 0 : scene.flow)
+    gl.uniform1f(composite.uniforms.uLife, still ? 0 : scene.flow)
     gl.uniform2f(composite.uniforms.uHorizon, scene.horizonStart, scene.horizonEnd)
+    setGalaxy(composite.uniforms, galaxy)
     setView(composite.uniforms, view)
     drawFullscreen(aCorner.composite)
 
@@ -376,41 +431,15 @@ function startNightSky(
     gl.uniform1f(stars.uniforms.uReveal, eased)
     gl.uniform1f(stars.uniforms.uBrightness, scene.starBrightness)
     gl.uniform2f(stars.uniforms.uHorizon, scene.horizonStart, scene.horizonEnd)
+    gl.uniform2f(stars.uniforms.uOrigin, scene.origin.x, scene.origin.y)
+    gl.uniform2f(stars.uniforms.uTrack, scene.trackLength, scene.coreAlong)
+    gl.uniform1f(stars.uniforms.uRise, rise)
+    gl.uniform3fv(stars.uniforms["uGuides[0]"], guidePulls)
+    gl.uniform1f(stars.uniforms.uPull, still ? 0 : scene.pull)
+    setGalaxy(stars.uniforms, galaxy)
     setView(stars.uniforms, view)
     drawStars(starBuffer, scene.starCount)
 
-    // The project stars: drawn here as part of the sky, at depth 1 (nearest). The same
-    // placement runs here in script so their labels on the page can follow them.
-    const guides = skyLink.stars
-    seenLinkVersion = skyLink.version
-    if (projectStars.length !== guides.length * STAR_STRIDE) {
-      projectStars = new Float32Array(guides.length * STAR_STRIDE)
-      skyLink.offsets = new Array(guides.length * 2).fill(0)
-    }
-    guides.forEach((guide, index) => {
-      const restX = guide.x - scene.left
-      const restY = guide.y - scene.top
-      const dx = restX - scene.pole.x
-      const dy = restY - scene.pole.y
-      const turnedX = scene.pole.x + dx * view.cos - dy * view.sin + view.shiftX
-      const turnedY = scene.pole.y + dx * view.sin + dy * view.cos + view.shiftY
-      skyLink.offsets[index * 2] = scene.focus.x + (turnedX - scene.focus.x) * (1 + view.zoom) - restX
-      skyLink.offsets[index * 2 + 1] = scene.focus.y + (turnedY - scene.focus.y) * (1 + view.zoom) - restY
-
-      const target = skyLink.hovered === index ? 1 : 0
-      const glow = (hoverGlow[index] ?? 0) + (target - (hoverGlow[index] ?? 0)) * (still ? 1 : 1 - Math.exp(-elapsedSeconds / 0.25))
-      hoverGlow[index] = glow
-      // Each one arrives in turn, in step with its label on the page.
-      const arrive = still ? 1 : Math.min(1, Math.max(0, (seconds - 0.9 - index * 0.45) / 1.6))
-      const at = index * STAR_STRIDE
-      projectStars[at] = restX
-      projectStars[at + 1] = restY
-      projectStars[at + 3] = arrive * arrive * (3 - 2 * arrive) * (guide.dim ? 0.8 + 0.2 * glow : 1)
-      projectStars[at + 4] = 1.3 + index * 2.1
-      projectStars[at + 5] = 0.85 + index * 0.23
-      projectStars[at + 9] = 1
-      projectStars[at + 10] = guide.dim ? 0.4 : 1 + 0.5 * glow
-    })
     if (guides.length > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, projectStarBuffer)
       gl.bufferData(gl.ARRAY_BUFFER, projectStars, gl.DYNAMIC_DRAW)
