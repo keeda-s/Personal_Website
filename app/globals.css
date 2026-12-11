@@ -337,6 +337,15 @@ html[data-sky-live] .project-star .project-star-core {
   }
 }
 
+/* The wordmark: a soft silver sheen. The lake scene recolours it with the sky (hero-lake.css). */
+.site-wordmark {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.62) 50%, rgba(255, 255, 255, 0.92) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.18));
+}
+
 /* Small uppercase text links in the page corners. */
 .quiet-link {
   font-size: 11.5px;

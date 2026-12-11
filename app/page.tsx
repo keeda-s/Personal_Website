@@ -17,7 +17,7 @@ export default function Home() {
 
   return (
     <main className="relative h-dvh overflow-hidden" data-sheet-open={selectedProject ? "true" : undefined}>
-      <StarryBackground eventsPaused={isUIActive} />
+      <StarryBackground eventsPaused={isUIActive} scene="lake" />
 
       <div className="relative z-10 flex h-full flex-col">
         <header className="fixed left-[clamp(2.25rem,6vw,4.5rem)] top-[clamp(2rem,4.5vh,2.75rem)] z-50">
@@ -30,22 +30,14 @@ export default function Home() {
             transition={{ duration: 1, ease: "easeOut" }}
           >
             <span
-              className="block pl-[0.15rem] text-[0.6rem] font-semibold tracking-[0.3em] text-white/70"
+              className="site-wordmark-kicker block pl-[0.15rem] text-[0.6rem] font-semibold tracking-[0.3em] text-white/70"
               style={{ fontFamily: "var(--font-open-sans)" }}
             >
               KEEDA&apos;S
             </span>
             <h1
-              className="whitespace-nowrap text-[clamp(1.9rem,4vw,2.6rem)] leading-none tracking-wide"
-              style={{
-                fontFamily: "'Dream Avenue', serif",
-                background:
-                  "linear-gradient(135deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.62) 50%, rgba(255,255,255,0.92) 100%)",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                backgroundClip: "text",
-                filter: "drop-shadow(0 0 14px rgba(255, 255, 255, 0.18))",
-              }}
+              className="site-wordmark whitespace-nowrap text-[clamp(1.9rem,4vw,2.6rem)] leading-none tracking-wide"
+              style={{ fontFamily: "'Dream Avenue', serif" }}
             >
               idea-isms
             </h1>
