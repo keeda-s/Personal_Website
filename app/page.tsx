@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { MusicPlayer } from "@/components/music-player"
 import { StarryBackground } from "@/components/starry-background"
 import { Constellation } from "@/components/constellation"
-import { BentoGridModal } from "@/components/bento-grid-modal"
+import { ProjectSheet } from "@/components/project-sheet"
 import { SocialLinks } from "@/components/social-links"
 import { WorkPanel } from "@/components/work-panel"
 import type { Project } from "@/lib/projects"
@@ -13,19 +13,10 @@ import type { Project } from "@/lib/projects"
 export default function Home() {
   const [showWork, setShowWork] = useState(false)
   const [selectedProject, setSelectedProject] = useState<Project | null>(null)
-  const [persistedCardName, setPersistedCardName] = useState<string | null>(null)
-
-  const handleCloseModal = () => {
-    if (selectedProject) {
-      setPersistedCardName(selectedProject.slug)
-      setSelectedProject(null)
-    }
-  }
-
   const isUIActive = !!selectedProject || showWork
 
   return (
-    <main className="relative h-dvh overflow-hidden">
+    <main className="relative h-dvh overflow-hidden" data-sheet-open={selectedProject ? "true" : undefined}>
       <StarryBackground eventsPaused={isUIActive} />
 
       <div className="relative z-10 flex h-full flex-col">
@@ -62,22 +53,17 @@ export default function Home() {
         </header>
 
         <section className="relative flex-1">
-          <Constellation
-            onStarClick={setSelectedProject}
-            isUIActive={isUIActive}
-            activeProject={selectedProject}
-            persistedCardName={persistedCardName}
-          />
+          <Constellation onStarClick={setSelectedProject} />
         </section>
 
-        <div className="fixed bottom-8 left-[clamp(1.5rem,8vw,5rem)] z-50">
+        <div className="fixed bottom-[18px] left-[clamp(2.25rem,6vw,4.5rem)] z-50">
           <SocialLinks />
         </div>
       </div>
 
       <motion.button
         onClick={() => setShowWork(true)}
-        className="fixed right-[clamp(2.25rem,6vw,4.5rem)] top-[clamp(2.25rem,5vh,3rem)] z-50 rounded-full border border-white/30 bg-white/5 px-5 py-2 text-sm text-white/90 backdrop-blur-sm transition-colors hover:bg-white/15"
+        className="glass-label fixed right-[clamp(2.25rem,6vw,4.5rem)] top-[clamp(2rem,4.5vh,2.75rem)] z-50 min-h-11 px-[22px] glass-label-plain text-[13px] tracking-[0.08em]"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 1.2, duration: 0.8 }}
@@ -99,9 +85,13 @@ export default function Home() {
         )}
       </AnimatePresence>
 
-      <AnimatePresence onExitComplete={() => setPersistedCardName(null)}>
+      <AnimatePresence>
         {selectedProject && (
-          <BentoGridModal key={selectedProject.slug} project={selectedProject} onClose={handleCloseModal} />
+          <ProjectSheet
+            project={selectedProject}
+            onClose={() => setSelectedProject(null)}
+            onOpenProject={setSelectedProject}
+          />
         )}
       </AnimatePresence>
     </main>

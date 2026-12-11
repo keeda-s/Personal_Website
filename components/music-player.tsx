@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
-import { Music, VolumeX } from "lucide-react"
 
 const tracks = [
   {
@@ -49,21 +48,17 @@ export function MusicPlayer() {
   }, [currentTrack, isPlaying])
 
   return (
-    <div className="fixed bottom-8 right-[clamp(1.5rem,8vw,5rem)] z-50">
-      <audio
-        ref={audioRef}
-        src={tracks[currentTrack].file}
-        onEnded={nextTrack}
-      />
+    <div className="fixed bottom-[18px] right-[clamp(2.25rem,6vw,4.5rem)] z-50">
+      <audio ref={audioRef} src={tracks[currentTrack].file} onEnded={nextTrack} />
 
       <button
         type="button"
         onClick={togglePlay}
-        aria-label={isPlaying ? "Turn music off" : "Turn music on"}
-        title={isPlaying ? "Music off" : "Music on"}
-        className="grid size-6 place-items-center bg-transparent p-0 text-[rgba(205,222,255,0.74)] transition-all duration-300 hover:scale-110 hover:text-[rgba(244,249,255,0.92)] hover:[filter:drop-shadow(0_0_10px_rgba(190,220,255,0.36))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(244,249,255,0.55)]"
+        aria-pressed={isPlaying}
+        className="quiet-link flex items-center gap-2.5 bg-transparent py-3.5"
       >
-        {isPlaying ? <Music size={18} /> : <VolumeX size={18} />}
+        <span className="h-px w-3.5 bg-current" aria-hidden="true" />
+        {isPlaying ? "Sound on" : "Sound off"}
       </button>
     </div>
   )
