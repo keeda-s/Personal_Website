@@ -22,10 +22,21 @@ type CatalogueOptions = {
   seed: number
   density: number
   galaxy: GalaxyShape
+  /**
+   * How many times further from the vanishing point a star ends its journey towards
+   * the viewer than it began (1 = the stars do not travel). Travelling thins the
+   * stars out on screen, so more are made to keep the sky as full as before.
+   */
+  spread: number
+  /** Extra faint stars that only come out as the night deepens, as a share of the rest. */
+  deepShare: number
 }
 
-/** Floats per star: along, across, radius, magnitude, twinkle phase, twinkle speed, r, g, b, depth, kind. */
-export const STAR_STRIDE = 11
+/**
+ * Floats per star: along, across, radius, magnitude, twinkle phase, twinkle speed, r, g, b,
+ * depth, kind, when it emerges as the night deepens (0 = from the start), journey phase.
+ */
+export const STAR_STRIDE = 13
 
 // Star colours by temperature, from blue-white giants to the odd amber one.
 const TEMPERATURES: Array<{ share: number; rgb: [number, number, number] }> = [
@@ -47,15 +58,32 @@ function gaussian(random: () => number) {
  * the real sky's rule of thumb, where each step fainter has a few times more
  * stars, so most are barely there and only a handful stand out.
  */
-export function buildStarCatalogue({ trackLength, acrossMin, acrossMax, seed, density, galaxy }: CatalogueOptions) {
+export function buildStarCatalogue({
+  trackLength,
+  acrossMin,
+  acrossMax,
+  seed,
+  density,
+  galaxy,
+  spread,
+  deepShare,
+}: CatalogueOptions) {
   const random = mulberry32(seed)
   const megapixels = (trackLength * (acrossMax - acrossMin)) / 1_000_000
-  const fieldCount = Math.round(megapixels * 1500 * density)
-  const bandCount = Math.round(((trackLength * galaxy.min) / 1_000_000) * 3000 * density)
-  const data = new Float32Array((fieldCount + bandCount) * STAR_STRIDE)
+  // A travelling star spends part of its journey fading in and out, and the field
+  // thins as it spreads. These factors put back what that takes away.
+  const log = Math.log(Math.max(spread, 1))
+  const fading = 0.8
+  const fieldFill = log > 0.001 ? Math.min(3, (2 * log) / (1 - Math.exp(-2 * log)) / fading) : 1
+  const bandFill = log > 0.001 ? Math.min(2, log / (1 - Math.exp(-log)) / fading) : 1
+  const fieldCount = Math.round(megapixels * 1500 * density * fieldFill)
+  const bandCount = Math.round(((trackLength * galaxy.min) / 1_000_000) * 3000 * density * bandFill)
+  const deepFieldCount = Math.round(fieldCount * deepShare)
+  const deepBandCount = Math.round(bandCount * deepShare * 0.6)
+  const data = new Float32Array((fieldCount + bandCount + deepFieldCount + deepBandCount) * STAR_STRIDE)
   let cursor = 0
 
-  const push = (x: number, y: number, floor: number, dim: number, kind: number) => {
+  const push = (x: number, y: number, floor: number, dim: number, kind: number, emerges: boolean) => {
     // Flux falls off as 1/rank: few bright stars, many faint ones.
     const flux = 1 / (random() + floor)
     const magnitude = Math.min(1, Math.log10(flux) / 2.45) * dim
@@ -87,16 +115,26 @@ export function buildStarCatalogue({ trackLength, acrossMin, acrossMax, seed, de
     // so the field separates into layers when the view shifts.
     data[cursor++] = Math.min(1, 0.1 + 0.5 * magnitude + 0.45 * random() ** 2)
     data[cursor++] = kind
+    data[cursor++] = emerges ? 0.2 + 0.72 * random() : 0
+    data[cursor++] = random()
   }
 
   for (let index = 0; index < fieldCount; index += 1) {
-    push(random() * trackLength, acrossMin + random() * (acrossMax - acrossMin), 0.0035, 1, 0)
+    push(random() * trackLength, acrossMin + random() * (acrossMax - acrossMin), 0.0035, 1, 0, false)
   }
 
   // Band stars hug the galaxy's centre line. The shader widens them through the bulge.
-  const spread = 0.082 * 1.25 * galaxy.width * galaxy.min
+  const bandSpread = 0.082 * 1.25 * galaxy.width * galaxy.min
   for (let index = 0; index < bandCount; index += 1) {
-    push(random() * trackLength, gaussian(random) * spread, 0.03, 0.9, -1)
+    push(random() * trackLength, gaussian(random) * bandSpread, 0.03, 0.9, -1, false)
+  }
+
+  // The faintest tier: only seen once eyes have had minutes to adjust.
+  for (let index = 0; index < deepFieldCount; index += 1) {
+    push(random() * trackLength, acrossMin + random() * (acrossMax - acrossMin), 0.07, 0.8, 0, true)
+  }
+  for (let index = 0; index < deepBandCount; index += 1) {
+    push(random() * trackLength, gaussian(random) * bandSpread * 1.25, 0.07, 0.8, -1, true)
   }
 
   return { data, count: cursor / STAR_STRIDE }

@@ -28,6 +28,13 @@ const skyControls = [
   "--sky-galaxy-bend",
   "--sky-galaxy-flow",
   "--sky-rise-speed",
+  "--sky-drift-in",
+  "--sky-drift-seconds",
+  "--sky-deepen-seconds",
+  "--sky-breathing",
+  "--sky-far-galaxy",
+  "--sky-far-galaxy-x",
+  "--sky-far-galaxy-y",
   "--sky-star-pull",
   "--sky-depth",
   "--sky-sway",
@@ -45,8 +52,11 @@ const MAX_GALAXY_PIXELS = 4_000_000
 const MAX_TEXTURE_SIDE = 4096
 const POINTER_EASE_SECONDS = 0.9 // the view floats after the pointer instead of snapping to it
 const PROJECT_STAR_DEPTH = 0.35 // deep in the sky, so the view's shift barely moves them
-const GALAXY_LIGHT_FLOW = 0.22 // how fast the galaxy's light rises, as a share of the nearest stars' speed
-const GALAXY_DUST_FLOW = 0.36
+// How fast each slice of the galaxy flows up the band, as a share of its flow speed:
+// far clouds, dust, nearer clouds, foreground wisps. Nearer slices move faster.
+const GALAXY_FLOWS = [0.22, 0.36, 0.29, 0.6]
+const DEEP_STAR_SHARE = 0.55 // extra faint stars that come out as the night deepens
+const FAR_GALAXY_DEPTH = 0.04 // so far away that the view's shift barely moves it
 const MAX_GUIDES = 4 // project stars that passing stars can bend around (matches the shader)
 
 type Uniforms = Record<string, WebGLUniformLocation | null>
@@ -121,7 +131,7 @@ function startNightSky(
     { location: gl.getAttribLocation(stars.program, "aPos"), size: 2, offset: 0 },
     { location: gl.getAttribLocation(stars.program, "aLook"), size: 4, offset: 8 },
     { location: gl.getAttribLocation(stars.program, "aColour"), size: 3, offset: 24 },
-    { location: gl.getAttribLocation(stars.program, "aDepth"), size: 2, offset: 36 },
+    { location: gl.getAttribLocation(stars.program, "aDepth"), size: 4, offset: 36 },
   ]
   const maxPointSize = (gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as Float32Array)[1] || 64
 
@@ -150,7 +160,14 @@ function startNightSky(
     trackLength: 1,
     coreAlong: 0,
     focus: { x: 0, y: 0 },
+    vanish: { x: 0, y: 0 },
     riseSpeed: 0,
+    flowSpeed: 0,
+    spreadLog: 0,
+    driftSeconds: 90,
+    deepenSeconds: 180,
+    breathing: 1,
+    farGalaxy: { light: 0, x: 0, y: 0, radius: 40 },
     pull: 1,
     depth: 0,
     sway: 0,
@@ -207,6 +224,8 @@ function startNightSky(
     canvas.height = Math.round(height * px)
 
     const seed = cssNumber(styles, "--sky-seed", 7)
+    // 1 doubles a star's distance from the vanishing point over its journey; 0 = no travel.
+    const spread = 1 + Math.min(2, Math.max(0, cssNumber(styles, "--sky-drift-in", 1)))
     const depth = Math.max(0, cssNumber(styles, "--sky-depth", 24))
     const leanIn = Math.max(0, cssNumber(styles, "--sky-lean-in", 0.07))
 
@@ -272,6 +291,8 @@ function startNightSky(
       seed,
       density: Math.max(0, cssNumber(styles, "--sky-star-density", 1)),
       galaxy,
+      spread,
+      deepShare: DEEP_STAR_SHARE,
     })
     gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer)
     gl.bufferData(gl.ARRAY_BUFFER, catalogue.data, gl.STATIC_DRAW)
@@ -289,7 +310,20 @@ function startNightSky(
       coreAlong,
       // The view leans in towards the horizon, where the figure stands.
       focus: { x: width * 0.5, y: height * 0.74 },
-      riseSpeed: Math.max(0, cssNumber(styles, "--sky-rise-speed", 7)),
+      // The stars come out of the galaxy's heart.
+      vanish: { x: core.x, y: core.y },
+      riseSpeed: Math.max(0, cssNumber(styles, "--sky-rise-speed", 2.5)),
+      flowSpeed: 4 + 0.003 * min,
+      spreadLog: Math.log(spread),
+      driftSeconds: Math.max(5, cssNumber(styles, "--sky-drift-seconds", 90)),
+      deepenSeconds: Math.max(0, cssNumber(styles, "--sky-deepen-seconds", 180)),
+      breathing: Math.max(0, cssNumber(styles, "--sky-breathing", 1)),
+      farGalaxy: {
+        light: Math.max(0, cssNumber(styles, "--sky-far-galaxy", 1)),
+        x: cssNumber(styles, "--sky-far-galaxy-x", 0.16) * width,
+        y: cssNumber(styles, "--sky-far-galaxy-y", 0.26) * height,
+        radius: Math.min(64, Math.max(30, 0.055 * min)),
+      },
       pull: Math.max(0, cssNumber(styles, "--sky-star-pull", 1)),
       depth,
       sway: Math.max(0, cssNumber(styles, "--sky-sway", 0.3)),
@@ -336,6 +370,14 @@ function startNightSky(
     // The sky rises without end: stars drift up along the galaxy, near ones faster
     // than far ones, and the galaxy's own clouds and dust flow up through its shape.
     const rise = still ? 0 : scene.riseSpeed * seconds
+    // The night keeps deepening for minutes: fainter stars come out, the galaxy's glow
+    // widens and another galaxy shows itself. Slow swells, none in step with another,
+    // change how clear the air is, how bright the galaxy is and how warm its light is.
+    const deep = scene.deepenSeconds > 0 ? 1 - Math.exp((-2.5 * (still ? scene.deepenSeconds * 0.4 : seconds)) / scene.deepenSeconds) : 1
+    const swell = (period: number, phase = 0) => (still ? 0 : scene.breathing * Math.sin((seconds / period) * Math.PI * 2 + phase))
+    const clarity = 1 - 0.11 * swell(173) + 0.05 * swell(97, 2)
+    const exposure = 1 + 0.13 * swell(211) + 0.14 * deep
+    const mood = swell(241, 0.4)
     // The view also wanders a little by itself and follows the pointer or a dragging finger...
     const ease = 1 - Math.exp(-elapsedSeconds / POINTER_EASE_SECONDS)
     pointer.x += (pointer.targetX - pointer.x) * ease
@@ -354,11 +396,13 @@ function startNightSky(
     // a slow float and a little of the view's shift. Passing stars bend around them.
     const guides = skyLink.stars
     seenLinkVersion = skyLink.version
-    if (projectStars.length !== guides.length * STAR_STRIDE) {
-      projectStars = new Float32Array(guides.length * STAR_STRIDE)
+    // One extra sprite rides along with the project stars: the far galaxy.
+    if (projectStars.length !== (guides.length + 1) * STAR_STRIDE) {
+      projectStars = new Float32Array((guides.length + 1) * STAR_STRIDE)
       skyLink.offsets = new Array(guides.length * 2).fill(0)
     }
     guidePulls.fill(0)
+    let hovering = 0
     guides.forEach((guide, index) => {
       const restX = guide.x - scene.left
       const restY = guide.y - scene.top
@@ -374,6 +418,7 @@ function startNightSky(
       const target = skyLink.hovered === index ? 1 : 0
       const glow = (hoverGlow[index] ?? 0) + (target - (hoverGlow[index] ?? 0)) * (still ? 1 : 1 - Math.exp(-elapsedSeconds / 0.25))
       hoverGlow[index] = glow
+      if (!guide.dim) hovering = Math.max(hovering, glow)
       // Each one arrives in turn, in step with its label on the page.
       const arrive = still ? 1 : Math.min(1, Math.max(0, (seconds - 0.9 - index * 0.45) / 1.6))
       const presence = arrive * arrive * (3 - 2 * arrive)
@@ -388,9 +433,24 @@ function startNightSky(
       if (index < MAX_GUIDES) {
         guidePulls[index * 3] = x
         guidePulls[index * 3 + 1] = y
-        guidePulls[index * 3 + 2] = presence * (guide.dim ? 0.45 : 1 + 0.3 * glow)
+        guidePulls[index * 3 + 2] = presence * (guide.dim ? 0.45 : 1 + 0.5 * glow)
       }
     })
+    // Hovering a project star hushes the rest of the sky a little, like a pull of focus.
+    const hush = 1 - 0.14 * hovering
+
+    const far = guides.length * STAR_STRIDE
+    const farShown = Math.min(1, Math.max(0, (deep - 0.3) / 0.45))
+    projectStars[far] = scene.farGalaxy.x + view.shiftX * FAR_GALAXY_DEPTH
+    projectStars[far + 1] = scene.farGalaxy.y + view.shiftY * FAR_GALAXY_DEPTH
+    projectStars[far + 2] = scene.farGalaxy.radius
+    projectStars[far + 3] = 0.3 * scene.farGalaxy.light * farShown * farShown * (3 - 2 * farShown) * clarity
+    projectStars[far + 4] = -0.55
+    projectStars[far + 6] = 0.8
+    projectStars[far + 7] = 0.82
+    projectStars[far + 8] = 1
+    projectStars[far + 9] = FAR_GALAXY_DEPTH
+    projectStars[far + 10] = -2
 
     gl.viewport(0, 0, canvas.width, canvas.height)
     gl.clearColor(0, 0, 0, 0)
@@ -405,14 +465,20 @@ function startNightSky(
     gl.uniform1f(composite.uniforms.uPx, px)
     gl.uniform1f(composite.uniforms.uPeriod, scene.stripPeriod)
     // The galaxy is far away, so it flows more slowly than the stars; its dust is a little nearer.
-    const flowed = (rise * scene.flow) / galaxy.min
-    gl.uniform2f(
+    const flowed = still ? 0 : (scene.flowSpeed * seconds * scene.flow) / galaxy.min
+    gl.uniform4f(
       composite.uniforms.uFlow,
-      (flowed * GALAXY_LIGHT_FLOW) % scene.stripPeriod,
-      (flowed * GALAXY_DUST_FLOW) % scene.stripPeriod,
+      (flowed * GALAXY_FLOWS[0]) % scene.stripPeriod,
+      (flowed * GALAXY_FLOWS[1]) % scene.stripPeriod,
+      (flowed * GALAXY_FLOWS[2]) % scene.stripPeriod,
+      (flowed * GALAXY_FLOWS[3]) % scene.stripPeriod,
     )
     const galaxyReveal = Math.min(1, Math.max(0, (eased - 0.12) / 0.88))
-    gl.uniform1f(composite.uniforms.uLight, scene.galaxyBrightness * galaxyReveal * galaxyReveal * (3 - 2 * galaxyReveal))
+    const galaxyFade = Math.min(1, galaxyReveal * 1.5)
+    gl.uniform1f(composite.uniforms.uLight, scene.galaxyBrightness * galaxyFade * galaxyFade * (3 - 2 * galaxyFade) * exposure * hush)
+    gl.uniform1f(composite.uniforms.uUnroll, galaxyReveal * galaxyReveal * (3 - 2 * galaxyReveal))
+    gl.uniform1f(composite.uniforms.uDeep, deep)
+    gl.uniform1f(composite.uniforms.uMood, mood)
     gl.uniform1f(composite.uniforms.uTime, seconds)
     gl.uniform1f(composite.uniforms.uLife, still ? 0 : scene.flow)
     gl.uniform2f(composite.uniforms.uHorizon, scene.horizonStart, scene.horizonEnd)
@@ -434,17 +500,20 @@ function startNightSky(
     gl.uniform2f(stars.uniforms.uOrigin, scene.origin.x, scene.origin.y)
     gl.uniform2f(stars.uniforms.uTrack, scene.trackLength, scene.coreAlong)
     gl.uniform1f(stars.uniforms.uRise, rise)
+    gl.uniform2f(stars.uniforms.uDrift, seconds / scene.driftSeconds, scene.spreadLog)
+    gl.uniform2f(stars.uniforms.uVanish, scene.vanish.x, scene.vanish.y)
+    gl.uniform1f(stars.uniforms.uDeep, deep)
+    gl.uniform1f(stars.uniforms.uClarity, clarity)
+    gl.uniform1f(stars.uniforms.uHush, hush)
     gl.uniform3fv(stars.uniforms["uGuides[0]"], guidePulls)
     gl.uniform1f(stars.uniforms.uPull, still ? 0 : scene.pull)
     setGalaxy(stars.uniforms, galaxy)
     setView(stars.uniforms, view)
     drawStars(starBuffer, scene.starCount)
 
-    if (guides.length > 0) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, projectStarBuffer)
-      gl.bufferData(gl.ARRAY_BUFFER, projectStars, gl.DYNAMIC_DRAW)
-      drawStars(projectStarBuffer, guides.length)
-    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, projectStarBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, projectStars, gl.DYNAMIC_DRAW)
+    drawStars(projectStarBuffer, guides.length + 1)
     skyLink.publish()
   }
 

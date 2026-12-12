@@ -141,7 +141,7 @@ export const Constellation = ({ onStarClick }: ConstellationProps) => {
             className="project-star group flex w-40 cursor-pointer flex-col items-center gap-2 md:w-64 md:gap-2.5"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 1 + index * 0.45, duration: 1.4, ease: "easeOut" }}
+            transition={{ delay: 1.5 + index * 0.45, duration: 1.4, ease: "easeOut" }}
             {...hoverHandlers(index)}
           >
             {/* The star's own light. Hidden while the sky draws it (html[data-sky-live]). */}
@@ -168,7 +168,7 @@ export const Constellation = ({ onStarClick }: ConstellationProps) => {
           className="project-star group flex w-64 flex-col items-center gap-1.5 focus-visible:outline-none"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 1 + projects.length * 0.45, duration: 1.6 }}
+          transition={{ delay: 1.5 + projects.length * 0.45, duration: 1.6 }}
           {...hoverHandlers(upcomingIndex)}
         >
           <span className="relative grid size-11 place-items-center" aria-hidden="true">
