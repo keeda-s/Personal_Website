@@ -22,10 +22,17 @@
   texture, then each frame draws the galaxy from it and every star as a soft, twinkling point.
 - `night-sky-stars.ts` builds the star catalogue: mostly faint stars, a few bright ones, and a
   denser stream along the galaxy. Every star has a depth from far to near.
-- Movement: the sky rises without end. Stars drift up along the galaxy and wrap round out
-  of sight, near ones faster than far ones. The galaxy's shape stays put while its clouds
-  and dust (a seamless strip) flow up through it, the dust a little faster than the light.
-  The view also follows the pointer or a dragging finger, shifting near stars further.
+- Movement: you are slowly travelling into the sky. Each star appears small and faint deep
+  in the galaxy, eases outward from its core as it nears, grows a little, and fades as it
+  passes; near stars make the journey faster than far ones. A gentle rise up the galaxy is
+  kept on top. The galaxy's shape stays put while it flows up through itself as four slices
+  at different depths (far clouds, nearer clouds, dust, foreground wisps), each at its own
+  pace, so they slide over one another and the knots of light keep changing.
+  The view also follows the pointer or a dragging finger, shifting near things further.
+- Time: the night keeps deepening for about three minutes. A fainter tier of stars comes out,
+  the galaxy's glow widens, and one faint far galaxy shows itself. Slow swells, minutes long
+  and never in step, change how clear the air is and how bright and warm the galaxy is.
+- Hovering a project star hushes the rest of the sky slightly.
 - `sky-link.ts` joins the sky to the project stars in `components/constellation.tsx`. The
   constellation says where its stars rest; the sky draws them as real stars that hold their
   place in the deep sky while the rest streams past, bending round them and catching their
