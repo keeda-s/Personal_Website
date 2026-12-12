@@ -1,0 +1,27 @@
+/* Painted landscape (components/hero/painted-land.tsx). */
+.hero-frame {
+  --land-height: 100%;       /* height of the landscape box, from the bottom; the painting covers it */
+  --land-focus-x: 50%;       /* which part stays in view when the sides are cropped */
+  --land-offset-y: 0%;       /* push the painting down (positive) or up (negative) */
+  --land-brightness: 1;
+  --land-saturation: 1;
+}
+
+@media (max-width: 760px) {
+  .hero-frame {
+    --land-height: 62%;
+  }
+}
+
+.painted-land-image {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: var(--land-height);
+  object-fit: cover;
+  object-position: var(--land-focus-x) 100%;
+  transform: translateY(var(--land-offset-y));
+  filter: brightness(var(--land-brightness)) saturate(var(--land-saturation));
+  user-select: none;
+}

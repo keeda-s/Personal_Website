@@ -1,6 +1,6 @@
 "use client"
 
-import { LandscapeLayers } from "./landscape-layers"
+import { PaintedLand } from "./painted-land"
 import { MoonSystem } from "./moon/moon-system"
 import { NightSky } from "./sky/night-sky"
 
@@ -22,7 +22,7 @@ export function HeroScene({ eventsPaused = false, coastPanel = false }: HeroScen
         <div className="hero-sky-background" />
         <NightSky paused={eventsPaused} />
         <div className="hero-horizon-glow" />
-        <LandscapeLayers />
+        <PaintedLand />
       </div>
 
       <div className="hero-moon-layer fixed overflow-visible">
