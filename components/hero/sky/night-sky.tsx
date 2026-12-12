@@ -8,7 +8,7 @@ import {
   FINISH_FRAGMENT,
   FULLSCREEN_VERTEX,
   STAR_FRAGMENT,
-  STAR_VERTEX,
+  starVertex,
 } from "./night-sky-shaders"
 import { buildStarCatalogue, STAR_STRIDE, type GalaxyShape } from "./night-sky-stars"
 import { skyLink } from "./sky-link"
@@ -37,6 +37,7 @@ const skyControls = [
   "--sky-far-galaxy-x",
   "--sky-far-galaxy-y",
   "--sky-adaptive-sharpness",
+  "--sky-galaxy-stars",
   "--sky-star-pull",
   "--sky-depth",
   "--sky-sway",
@@ -65,6 +66,8 @@ const PROJECT_STAR_DEPTH = 0.35 // deep in the sky, so the view's shift barely m
 const GALAXY_FLOWS = [0.22, 0.36, 0.29, 0.6]
 const DEEP_STAR_SHARE = 0.55 // extra faint stars that come out as the night deepens
 const FAR_GALAXY_DEPTH = 0.04 // so far away that the view's shift barely moves it
+const GALAXY_STAR_SHARE = 3 // faint resolved stars in the Milky Way, per brighter band star
+const MOON_CHECK_SECONDS = 1 // how often the sky looks up where the moon is
 const MAX_GUIDES = 4 // project stars that passing stars can bend around (matches the shader)
 
 type Uniforms = Record<string, WebGLUniformLocation | null>
@@ -127,7 +130,9 @@ function startNightSky(
     bake = createProgram(gl, FULLSCREEN_VERTEX, BAKE_FRAGMENT)
     composite = createProgram(gl, FULLSCREEN_VERTEX, COMPOSITE_FRAGMENT)
     finish = createProgram(gl, FULLSCREEN_VERTEX, FINISH_FRAGMENT)
-    stars = createProgram(gl, STAR_VERTEX, STAR_FRAGMENT)
+    // Old phones that cannot read a texture while placing a star get the same stars without that lookup.
+    const readsGalaxy = (gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) as number) > 0
+    stars = createProgram(gl, starVertex(readsGalaxy), STAR_FRAGMENT)
   } catch (error) {
     console.warn("Night sky: falling back to the simple star canvas.", error)
     return null
@@ -207,6 +212,19 @@ function startNightSky(
   let lost = false
   // Adaptive sharpness: 1 = the screen's own pixels. Lowered a step at a time if frames keep arriving late.
   let sharpness = 1
+  // Where the moon is, in frame pixels, so stars can pass behind it. No moon: a radius that never bites.
+  const moon = { x: 0, y: 0, radius: -10, checkedAt: -Infinity }
+  const findMoon = (now: number) => {
+    moon.checkedAt = now
+    const disc = document.querySelector(".hero-moon-cluster")?.getBoundingClientRect()
+    if (!disc || disc.width === 0) {
+      moon.radius = -10
+      return
+    }
+    moon.x = disc.left + disc.width / 2 - scene.left
+    moon.y = disc.top + disc.height / 2 - scene.top
+    moon.radius = disc.width / 2
+  }
   let watchedFrames = 0
   let lateFrames = 0
 
@@ -264,7 +282,7 @@ function startNightSky(
     const seed = cssNumber(styles, "--sky-seed", 7)
     // How deep the star field is: at 1 a star ends its journey six times nearer than it began; 0 = no travel.
     const spread = 1 + 5 * Math.min(2, Math.max(0, cssNumber(styles, "--sky-drift-in", 1)))
-    const depth = Math.max(0, cssNumber(styles, "--sky-depth", 24))
+    const depth = Math.max(0, cssNumber(styles, "--sky-depth", 46))
     const leanIn = Math.max(0, cssNumber(styles, "--sky-lean-in", 0.07))
 
     const core = {
@@ -331,6 +349,7 @@ function startNightSky(
       galaxy,
       spread,
       deepShare: DEEP_STAR_SHARE,
+      galaxyShare: GALAXY_STAR_SHARE * Math.max(0, cssNumber(styles, "--sky-galaxy-stars", 1)),
     })
     gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer)
     gl.bufferData(gl.ARRAY_BUFFER, catalogue.data, gl.STATIC_DRAW)
@@ -352,10 +371,10 @@ function startNightSky(
       focus: { x: width * 0.5, y: height * 0.74 },
       // The stars come out of the galaxy's heart.
       vanish: { x: core.x, y: core.y },
-      riseSpeed: Math.max(0, cssNumber(styles, "--sky-rise-speed", 2.5)),
+      riseSpeed: Math.max(0, cssNumber(styles, "--sky-rise-speed", 0)),
       flowSpeed: 4 + 0.003 * min,
       spread,
-      driftSeconds: Math.max(5, cssNumber(styles, "--sky-drift-seconds", 150)),
+      driftSeconds: Math.max(5, cssNumber(styles, "--sky-drift-seconds", 200)),
       adaptive: cssNumber(styles, "--sky-adaptive-sharpness", 1) > 0,
       deepenSeconds: Math.max(0, cssNumber(styles, "--sky-deepen-seconds", 180)),
       breathing: Math.max(0, cssNumber(styles, "--sky-breathing", 1)),
@@ -367,7 +386,7 @@ function startNightSky(
       },
       pull: Math.max(0, cssNumber(styles, "--sky-star-pull", 1)),
       depth,
-      sway: Math.max(0, cssNumber(styles, "--sky-sway", 0.3)),
+      sway: Math.max(0, cssNumber(styles, "--sky-sway", 0.08)),
       leanIn,
       flow: Math.max(0, cssNumber(styles, "--sky-galaxy-flow", 1)),
       revealSeconds: Math.max(0.01, cssNumber(styles, "--sky-reveal-seconds", 7)),
@@ -474,7 +493,7 @@ function startNightSky(
       if (index < MAX_GUIDES) {
         guidePulls[index * 3] = x
         guidePulls[index * 3 + 1] = y
-        guidePulls[index * 3 + 2] = presence * (guide.dim ? 0.45 : 1 + 0.5 * glow)
+        guidePulls[index * 3 + 2] = presence * (guide.dim ? 0.45 : 1 + 0.8 * glow)
       }
     })
     // Hovering a project star hushes the rest of the sky a little, like a pull of focus.
@@ -564,6 +583,12 @@ function startNightSky(
     gl.uniform1f(stars.uniforms.uDeep, deep)
     gl.uniform1f(stars.uniforms.uClarity, clarity)
     gl.uniform1f(stars.uniforms.uHush, hush)
+    if (performance.now() - moon.checkedAt > MOON_CHECK_SECONDS * 1000) findMoon(performance.now())
+    gl.uniform3f(stars.uniforms.uMoon, moon.x, moon.y, moon.radius)
+    // The Milky Way's stars read the clouds and dust they sit in (the strip is still on unit 1).
+    gl.uniform1i(stars.uniforms.uGalaxy, 1)
+    gl.uniform1f(stars.uniforms.uPeriod, scene.stripPeriod)
+    gl.uniform4f(stars.uniforms.uFlow, flows[0], flows[1], flows[2], flows[3])
     gl.uniform3fv(stars.uniforms["uGuides[0]"], guidePulls)
     gl.uniform1f(stars.uniforms.uPull, still ? 0 : scene.pull)
     setGalaxy(stars.uniforms, galaxy)

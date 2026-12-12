@@ -24,15 +24,16 @@
   every star at the screen's full sharpness (up to 3x on phones): a tight core, a faint halo
   that reaches further the brighter the star, colour by temperature, and a fine glint on the
   few brightest.
-- `night-sky-stars.ts` builds the star catalogue: mostly faint stars, a few bright ones, and a
-  denser stream along the galaxy. Every star has a depth from far to near.
+- `night-sky-stars.ts` builds the star catalogue: mostly faint stars, a few bright ones, and
+  the many faint, distant stars the Milky Way itself is made of. Those sit at fixed depths
+  through the galaxy, bunch where its star clouds are, and sink behind its dust lanes, so the
+  band reads as stars in depth instead of a picture. Stars pass behind the moon.
 - Movement: the star field is a true volume and you are travelling through it, towards the
-  galaxy's core. Each star appears small and faint far ahead, spreads from the core with real
-  perspective (slowly while far, faster as it nears), grows and brightens, and leaves past the
-  edge of the view. A gentle rise up the galaxy is kept on top. The galaxy's shape stays put
-  while it flows up through itself as four slices at different depths (far clouds, nearer
-  clouds, dust, foreground wisps), each at its own pace, so they slide over one another and
-  the knots of light keep changing.
+  galaxy's core. Every star moves at the one speed, the viewer's, so nothing wanders by itself:
+  each appears small and faint far ahead, spreads from the core with real perspective (slowly
+  while far, faster as it nears), and leaves past the edge of the view. The galaxy's shape
+  stays put while it flows up through itself as four slices at different depths (far clouds,
+  nearer clouds, dust, foreground wisps), each at its own pace.
   The view also follows the pointer or a dragging finger, shifting near things further.
 - Time: the night keeps deepening for about three minutes. A fainter tier of stars comes out,
   the galaxy's glow widens, and one faint far galaxy shows itself. Slow swells, minutes long

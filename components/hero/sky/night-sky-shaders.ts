@@ -364,7 +364,13 @@ void main() {
 }
 `
 
-export const STAR_VERTEX = /* glsl */ `
+/**
+ * The star shader. With `readsGalaxy` the Milky Way's own stars look up the clouds and
+ * dust where they sit, so they bunch where the clouds are and sink behind the dust lanes.
+ * That needs texture reads in the vertex shader, which a few old phones cannot do.
+ */
+export const starVertex = (readsGalaxy: boolean) => /* glsl */ `
+${readsGalaxy ? "#define READS_GALAXY" : ""}
 // Ordinary stars: aPos = where they start, as a distance along the galaxy (CSS px, wraps
 // at uTrack.x) and across it. Project stars and the far galaxy: aPos = where they are on
 // screen right now.
@@ -393,6 +399,12 @@ uniform float uClarity;  // how clear the air is right now; faint stars come and
 uniform float uHush;     // the sky dims a little while a project star is hovered
 uniform vec3 uGuides[4]; // the project stars: x, y on screen, strength
 uniform float uPull;
+uniform vec3 uMoon;      // the moon: x, y on screen and radius, CSS pixels. Stars pass behind it
+#ifdef READS_GALAXY
+uniform sampler2D uGalaxy;
+uniform float uPeriod;
+uniform vec4 uFlow;
+#endif
 ${GALAXY_UNIFORMS}
 ${VIEW_UNIFORMS}
 ${NOISE}
@@ -431,24 +443,39 @@ void main() {
     // Each star is on a journey towards the viewer: 0 as it appears far ahead, 1 as it
     // passes. Its distance shrinks steadily, so by perspective it spreads from the
     // vanishing point slowly at first and quickly at the end, as things do when you
-    // move through them.
-    float journey = fract(aDepth.w + uDrift.x * mix(0.7, 1.0, aDepth.x));
+    // move through them. Every star travels at the one speed, the viewer's, so nothing
+    // wanders by itself: the whole field moves as one flight.
+    float journey = fract(aDepth.w + uDrift.x);
     float travelling = step(0.0001, uDrift.y);
     float spread = 1.0 / (1.0 - uDrift.y * journey);
     float nearness = pow(clamp((spread - 1.0) * uDrift.z, 0.0, 1.0), 0.7); // 0 far ahead .. 1 passing
     float near = mix(aDepth.x, 0.12 + 0.88 * nearness, travelling);
 
-    // Every star also rises along the galaxy and wraps round out of sight.
-    float along = mod(aPos.x + uRise * mix(0.25, 1.0, aDepth.x), uTrack.x);
+    // An optional rise along the galaxy, the same for every star, wrapping round out of sight.
+    float along = mod(aPos.x + uRise, uTrack.x);
     float across = aPos.y;
     float flow = 1.0;
     if (aDepth.y < 0.0) {
-      // Band stars keep to the galaxy: they pour out of its core along the band,
-      // spread through its bulge and follow its arch.
-      along = uTrack.y + (along - uTrack.y) * spread;
+      // The Milky Way's own stars keep to the galaxy: they stream out of its core along
+      // the band as one body (a gentler perspective than the stars around us), spread
+      // through its bulge and follow its arch.
+      along = uTrack.y + (along - uTrack.y) * sqrt(spread);
       float u = (along - uTrack.y) / uMin;
-      across = across * bandSigma(u) / 0.082 + uBend * u * u / uLen * uMin;
+      float wide = across * bandSigma(u) / 0.082;
+      across = wide + uBend * u * u / uLen * uMin;
       flow = mix(0.5, 1.0, bandAlongFade(u / uLen));
+      // They sit at fixed depths through the galaxy, so the layers slide over one
+      // another when the view shifts.
+      near = mix(0.05, 0.66, aDepth.x);
+#ifdef READS_GALAXY
+      // They bunch where the star clouds are, and those lying behind the dust sink
+      // into it as the dust drifts across them.
+      float bandY = clamp(wide / (uMin * uWidth) / (2.0 * ${STRIP_HALF}) + 0.5, 0.0, 1.0);
+      float cloudHere = texture2D(uGalaxy, vec2(fract((u - uFlow.x) / uPeriod), bandY)).r * 1.4;
+      float dustHere = texture2D(uGalaxy, vec2(fract((u - uFlow.y) / uPeriod), bandY)).g * 2.5;
+      float behind = 1.0 - smoothstep(0.40, 0.62, aDepth.x);
+      flow *= mix(0.45, 1.3, smoothstep(0.35, 1.0, cloudHere)) * mix(1.0, exp(-2.4 * dustHere), behind);
+#endif
       screen = uOrigin + uDir * along + vec2(uDir.y, -uDir.x) * across;
     } else {
       // Field stars ease outward from the vanishing point, as they would if we were
@@ -467,6 +494,8 @@ void main() {
       screen += away * 0.30 * uPull * closeness;
       lit += closeness;
     }
+    // The moon is nearer than any star.
+    float pastMoon = smoothstep(uMoon.z, uMoon.z + 2.0, distance(screen, uMoon.xy));
 
     // Stars low in the sky shimmer more and sink into the haze, as real ones do. Unsteady
     // air also drifts across in slow patches, so the twinkling comes and goes in waves.
@@ -484,13 +513,13 @@ void main() {
     appear *= aDepth.z > 0.0 ? smoothstep(aDepth.z - 0.14, aDepth.z, uDeep) : 1.0;
     // A star arrives out of the deep, small and faint, and brightens as it nears. Nearly
     // all of them leave past the edge of the view; the few still in sight at the end fade.
-    float passage = mix(1.0, smoothstep(0.0, 0.12, journey) * (1.0 - smoothstep(0.93, 1.0, journey)) * (0.82 + 1.3 * nearness), travelling);
+    float passage = mix(1.0, smoothstep(0.0, 0.12, journey) * (1.0 - smoothstep(0.93, 1.0, journey)) * (0.85 + 0.9 * nearness), travelling);
     float clarity = mix(uClarity, 1.0, aLook.y);
 
     // A star in a sharp photograph is a tight, hot core with a faint halo round it, and
     // the brighter the star the further the halo reaches. The core is drawn as fine as
     // the screen allows; when the screen cannot draw it that fine it dims instead of blurring.
-    float grown = mix(1.0, 0.9 + 0.8 * nearness, travelling);
+    float grown = mix(1.0, 0.92 + 0.5 * nearness, travelling);
     float wanted = aLook.x * uStarSize * grown * uPx;
     float core = max(wanted, 0.55);
     float magnitude = aLook.y * mix(1.0, 0.86 + 0.6 * nearness, travelling);
@@ -504,7 +533,7 @@ void main() {
     // Low, twinkling stars also flicker in colour, as starlight does through unsteady air.
     float hue = uTime * aLook.w * 1.7 + aLook.z * 3.0;
     vec3 flicker = 1.0 + uTwinkle * min(unsteady, 0.85) * 0.30 * vec3(sin(hue), sin(hue + 2.1), sin(hue + 4.2));
-    float bright = uBrightness * twinkle * haze * horizon * appear * passage * clarity * uHush * flow * (1.0 + 0.9 * uPull * lit);
+    float bright = uBrightness * twinkle * haze * horizon * appear * passage * clarity * uHush * flow * pastMoon * (1.0 + 0.9 * uPull * lit);
     // Brighter stars are pushed past white, so their cores hold a crisp disc and their colour shows round it.
     vColour = aColour * flicker * (bright * (wanted / core) * (1.0 + 2.2 * magnitude * sqrt(magnitude)));
   }

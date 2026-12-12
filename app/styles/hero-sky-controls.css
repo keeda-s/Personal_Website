@@ -19,8 +19,9 @@
 
   /* Movement. */
   --sky-drift-in: 1;                /* how deep the star field you travel through is: at 1 a star starts six times further away than where it passes you; higher = deeper and more sweeping; 0 = no travel (then raise the rise speed to 7 for the earlier sky) */
-  --sky-drift-seconds: 150;         /* how long a star takes to come from far ahead to passing you; lower = faster travel */
-  --sky-rise-speed: 2.5;            /* pixels a second the nearest stars also drift up the galaxy, without end. 0 = none */
+  --sky-drift-seconds: 200;         /* how long a star takes to come from far ahead to passing you; lower = faster travel */
+  --sky-rise-speed: 0;              /* pixels a second every star also drifts up the galaxy, without end. 0 = none, so the only movement is the flight into the sky */
+  --sky-galaxy-stars: 1;            /* how many faint, distant stars the Milky Way itself is made of; 0 = none, 2 = twice as many */
   --sky-deepen-seconds: 180;        /* the night keeps deepening for about this long: fainter stars, a wider galaxy glow, a far galaxy. 0 = fully dark from the start */
   --sky-breathing: 1;               /* slow swells, minutes long, in how clear the air is and how bright and warm the galaxy is; 0 = steady */
   --sky-far-galaxy: 1;              /* brightness of the faint far galaxy that shows once the night has deepened; 0 = none */
@@ -29,8 +30,8 @@
   --sky-adaptive-sharpness: 1;      /* 1 = the sky lowers its sharpness a step if the device keeps dropping frames; 0 = always the screen's full sharpness */
   --sky-galaxy-flow: 1;             /* how fast the galaxy's clouds and dust flow up with them; 0 = a still galaxy */
   --sky-star-pull: 1;               /* passing stars swing round the project stars and catch their light; 0 = off */
-  --sky-depth: 34;                  /* pixels the nearest stars shift when the pointer moves; far ones barely do. 0 = no parallax */
-  --sky-sway: 0.3;                  /* how far the view wanders by itself (0 to 1) */
+  --sky-depth: 46;                  /* pixels the nearest stars shift when the pointer moves; far ones barely do. 0 = no parallax */
+  --sky-sway: 0.08;                 /* how far the view wanders by itself (0 to 1); higher feels floatier */
   --sky-lean-in: 0.07;              /* the sky settles back from this much closer as the page opens */
   --sky-reveal-seconds: 7;          /* faint stars and the galaxy emerge as eyes adjust */
   --sky-horizon-fade-start: 0.72;   /* sky fades into the land between these heights */
@@ -318,11 +319,10 @@
     --sky-galaxy-top-x: 0.4;
     --sky-galaxy-width: 1.2;
     --sky-star-size: 0.84;
-    --sky-rise-speed: 2;
     --sky-far-galaxy-x: 0.14;
     --sky-far-galaxy-y: 0.2;
-    --sky-depth: 22;
-    --sky-sway: 0.5;
+    --sky-depth: 28;
+    --sky-sway: 0.14;
     --milky-render-dpr: 1;
     --milky-detail-scale: 0.4;
     --milky-field-resolution: 0.11;

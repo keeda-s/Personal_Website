@@ -30,6 +30,8 @@ type CatalogueOptions = {
   spread: number
   /** Extra faint stars that only come out as the night deepens, as a share of the rest. */
   deepShare: number
+  /** How many resolved faint stars the Milky Way itself is made of, as a multiple of its brighter band stars. */
+  galaxyShare: number
 }
 
 /**
@@ -70,6 +72,7 @@ export function buildStarCatalogue({
   galaxy,
   spread,
   deepShare,
+  galaxyShare,
 }: CatalogueOptions) {
   const random = mulberry32(seed)
   const megapixels = (trackLength * (acrossMax - acrossMin)) / 1_000_000
@@ -83,7 +86,8 @@ export function buildStarCatalogue({
   const bandCount = Math.round(((trackLength * galaxy.min) / 1_000_000) * 3000 * density * bandFill)
   const deepFieldCount = Math.round(fieldCount * deepShare)
   const deepBandCount = Math.round(bandCount * deepShare * 0.6)
-  const data = new Float32Array((fieldCount + bandCount + deepFieldCount + deepBandCount) * STAR_STRIDE)
+  const galaxyCount = Math.round(bandCount * galaxyShare)
+  const data = new Float32Array((fieldCount + bandCount + deepFieldCount + deepBandCount + galaxyCount) * STAR_STRIDE)
   let cursor = 0
 
   const push = (x: number, y: number, floor: number, dim: number, kind: number, emerges: boolean) => {
@@ -130,6 +134,11 @@ export function buildStarCatalogue({
   const bandSpread = 0.082 * 1.25 * galaxy.width * galaxy.min
   for (let index = 0; index < bandCount; index += 1) {
     push(random() * trackLength, gaussian(random) * bandSpread, 0.03, 0.9, -1, false)
+  }
+
+  // What the Milky Way is made of: a great many faint, distant stars through its depth.
+  for (let index = 0; index < galaxyCount; index += 1) {
+    push(random() * trackLength, gaussian(random) * bandSpread * 1.12, 0.075, 0.78, -1, false)
   }
 
   // The faintest tier: only seen once eyes have had minutes to adjust.
