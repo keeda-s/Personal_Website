@@ -200,21 +200,29 @@ html[data-lake] .site-wordmark-kicker {
   text-shadow: 0 0 10px rgba(var(--lake-halo), var(--lake-halo-strength));
 }
 
-/* Project names stand straight on the sky, with no pill round them. */
-html[data-lake] .project-star .glass-label,
-html[data-lake] .group:hover .project-star .glass-label,
-html[data-lake] .project-star.group:hover .glass-label,
-html[data-lake] .project-star.group:focus-visible .glass-label {
-  border-color: transparent;
-  background: none;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  color: rgb(var(--lake-ink));
-  text-shadow:
-    0 0 2px rgba(var(--lake-halo), 0.35),
-    0 0 12px rgba(var(--lake-halo), var(--lake-halo-strength)),
-    0 0 30px rgba(var(--lake-halo), var(--lake-halo-strength));
+/* Project names are glass lettering (.glass-text in globals.css). Over the lake the glass
+   takes the ink of the hour, so it stays clear against a bright sky as well as a dark one. */
+html[data-lake] .project-star .glass-text {
+  color: rgba(var(--lake-ink), 0.86);
+  filter: drop-shadow(0 1px 1.5px rgba(var(--lake-halo), 0.45)) drop-shadow(0 0 14px rgba(var(--lake-halo), var(--lake-halo-strength)));
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  html[data-lake] .project-star .glass-text {
+    background-image: linear-gradient(
+      180deg,
+      rgba(var(--lake-ink), 0.98) 0%,
+      rgba(var(--lake-ink), 0.68) 38%,
+      rgba(var(--lake-ink), 0.5) 58%,
+      rgba(var(--lake-ink), 0.86) 100%
+    );
+    -webkit-text-stroke-color: rgba(var(--lake-ink), 0.42);
+  }
+}
+
+html[data-lake] .group:hover .glass-text,
+html[data-lake] .group:focus-visible .glass-text {
+  filter: drop-shadow(0 1px 1.5px rgba(var(--lake-halo), 0.45)) drop-shadow(0 0 18px rgba(var(--lake-halo), 0.95));
 }
 
 html[data-lake] .project-star-tagline {
