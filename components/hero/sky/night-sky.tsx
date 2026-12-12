@@ -36,6 +36,7 @@ const skyControls = [
   "--sky-far-galaxy",
   "--sky-far-galaxy-x",
   "--sky-far-galaxy-y",
+  "--sky-adaptive-sharpness",
   "--sky-star-pull",
   "--sky-depth",
   "--sky-sway",
@@ -177,8 +178,9 @@ function startNightSky(
     vanish: { x: 0, y: 0 },
     riseSpeed: 0,
     flowSpeed: 0,
-    spreadLog: 0,
-    driftSeconds: 90,
+    spread: 1,
+    driftSeconds: 150,
+    adaptive: true,
     deepenSeconds: 180,
     breathing: 1,
     farGalaxy: { light: 0, x: 0, y: 0, radius: 40 },
@@ -203,6 +205,10 @@ function startNightSky(
   let seenLinkVersion = -1
   let animationFrame = 0
   let lost = false
+  // Adaptive sharpness: 1 = the screen's own pixels. Lowered a step at a time if frames keep arriving late.
+  let sharpness = 1
+  let watchedFrames = 0
+  let lateFrames = 0
 
   const drawFullscreen = (corner: number) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, triangle)
@@ -232,7 +238,10 @@ function startNightSky(
     const width = Math.max(1, Math.round(rect.width))
     const height = Math.max(1, Math.round(rect.height))
     const min = Math.min(width, height)
-    const px = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)))
+    const sharpest = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)))
+    // On a device that cannot keep up, the sky gives up some sharpness (never below one
+    // pixel per CSS pixel) rather than drop frames.
+    const px = Math.max(Math.min(1, sharpest), sharpest * sharpness)
 
     canvas.width = Math.round(width * px)
     canvas.height = Math.round(height * px)
@@ -253,8 +262,8 @@ function startNightSky(
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
 
     const seed = cssNumber(styles, "--sky-seed", 7)
-    // 1 doubles a star's distance from the vanishing point over its journey; 0 = no travel.
-    const spread = 1 + Math.min(2, Math.max(0, cssNumber(styles, "--sky-drift-in", 1)))
+    // How deep the star field is: at 1 a star ends its journey six times nearer than it began; 0 = no travel.
+    const spread = 1 + 5 * Math.min(2, Math.max(0, cssNumber(styles, "--sky-drift-in", 1)))
     const depth = Math.max(0, cssNumber(styles, "--sky-depth", 24))
     const leanIn = Math.max(0, cssNumber(styles, "--sky-lean-in", 0.07))
 
@@ -345,8 +354,9 @@ function startNightSky(
       vanish: { x: core.x, y: core.y },
       riseSpeed: Math.max(0, cssNumber(styles, "--sky-rise-speed", 2.5)),
       flowSpeed: 4 + 0.003 * min,
-      spreadLog: Math.log(spread),
-      driftSeconds: Math.max(5, cssNumber(styles, "--sky-drift-seconds", 90)),
+      spread,
+      driftSeconds: Math.max(5, cssNumber(styles, "--sky-drift-seconds", 150)),
+      adaptive: cssNumber(styles, "--sky-adaptive-sharpness", 1) > 0,
       deepenSeconds: Math.max(0, cssNumber(styles, "--sky-deepen-seconds", 180)),
       breathing: Math.max(0, cssNumber(styles, "--sky-breathing", 1)),
       farGalaxy: {
@@ -549,7 +559,7 @@ function startNightSky(
     gl.uniform2f(stars.uniforms.uOrigin, scene.origin.x, scene.origin.y)
     gl.uniform2f(stars.uniforms.uTrack, scene.trackLength, scene.coreAlong)
     gl.uniform1f(stars.uniforms.uRise, rise)
-    gl.uniform2f(stars.uniforms.uDrift, seconds / scene.driftSeconds, scene.spreadLog)
+    gl.uniform3f(stars.uniforms.uDrift, seconds / scene.driftSeconds, 1 - 1 / scene.spread, scene.spread > 1 ? 1 / (scene.spread - 1) : 0)
     gl.uniform2f(stars.uniforms.uVanish, scene.vanish.x, scene.vanish.y)
     gl.uniform1f(stars.uniforms.uDeep, deep)
     gl.uniform1f(stars.uniforms.uClarity, clarity)
@@ -580,6 +590,21 @@ function startNightSky(
     const step = Math.min(elapsed, 100) / 1000
     skySeconds += step
     paint(step)
+
+    // Watch how the device is coping once the sky has settled in. A frame is late if it
+    // took well over its slot; a long gap is a hidden tab, not a slow device.
+    if (scene.adaptive && sharpness > 0.5 && skySeconds > 3 && elapsed < 400) {
+      watchedFrames += 1
+      if (elapsed > 50) lateFrames += 1
+      if (watchedFrames >= 60) {
+        if (lateFrames > 36) {
+          sharpness = Math.max(0.5, sharpness * 0.75)
+          rebuild()
+        }
+        watchedFrames = 0
+        lateFrames = 0
+      }
+    }
   }
 
   const handlePointerMove = (event: PointerEvent) => {

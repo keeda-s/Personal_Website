@@ -23,9 +23,9 @@ type CatalogueOptions = {
   density: number
   galaxy: GalaxyShape
   /**
-   * How many times further from the vanishing point a star ends its journey towards
-   * the viewer than it began (1 = the stars do not travel). Travelling thins the
-   * stars out on screen, so more are made to keep the sky as full as before.
+   * How many times nearer a star is at the end of its journey towards the viewer than
+   * at the start (1 = the stars do not travel). A deep field has most of its stars out
+   * of view at any moment, so more are made to keep the sky as full as before.
    */
   spread: number
   /** Extra faint stars that only come out as the night deepens, as a share of the rest. */
@@ -73,12 +73,12 @@ export function buildStarCatalogue({
 }: CatalogueOptions) {
   const random = mulberry32(seed)
   const megapixels = (trackLength * (acrossMax - acrossMin)) / 1_000_000
-  // A travelling star spends part of its journey fading in and out, and the field
-  // thins as it spreads. These factors put back what that takes away.
-  const log = Math.log(Math.max(spread, 1))
-  const fading = 0.8
-  const fieldFill = log > 0.001 ? Math.min(3, (2 * log) / (1 - Math.exp(-2 * log)) / fading) : 1
-  const bandFill = log > 0.001 ? Math.min(2, log / (1 - Math.exp(-log)) / fading) : 1
+  // A travelling star spends a little of its journey fading in, and the field thins
+  // as it spreads towards the viewer. These factors put back what that takes away.
+  const q = 1 / Math.max(spread, 1)
+  const fading = 0.9
+  const fieldFill = spread > 1.001 ? Math.min(3.2, 3 / (1 + q + q * q) / fading) : 1
+  const bandFill = spread > 1.001 ? Math.min(2.2, 2 / (1 + q) / fading) : 1
   const fieldCount = Math.round(megapixels * 1500 * density * fieldFill)
   const bandCount = Math.round(((trackLength * galaxy.min) / 1_000_000) * 3000 * density * bandFill)
   const deepFieldCount = Math.round(fieldCount * deepShare)

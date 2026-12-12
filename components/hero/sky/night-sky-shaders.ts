@@ -14,10 +14,11 @@
 //             stars, which hold their place while the sky streams past them.
 //
 // Depth: everything has a depth from 0 (far) to 1 (near). Near things move faster and
-// shift further when the view moves. On top of that the stars travel towards the
-// viewer: each one appears small and faint deep in the sky, eases outward from the
-// galaxy's core as it nears, and fades as it passes. That is what makes the sky read
-// as something you look into instead of something that slides past.
+// shift further when the view moves. On top of that the star field is a true volume
+// that the viewer travels through, towards the galaxy's core. Each star appears small
+// and faint far ahead, moves outward from the core with real perspective (slowly while
+// it is far, faster as it nears), grows and brightens, and leaves past the edge of the
+// view. That is what makes the sky read as a place you are inside of.
 //
 // Time: the night keeps deepening for minutes (uDeep), and slow swells change how
 // clear the air is, how bright the galaxy is and how warm its light is.
@@ -385,7 +386,7 @@ uniform vec2 uHorizon;
 uniform vec2 uOrigin;    // where the rise starts, CSS pixels
 uniform vec2 uTrack;     // length of the rise before it wraps; how far along it the core is
 uniform float uRise;     // how far the nearest stars have risen, CSS pixels
-uniform vec2 uDrift;     // journeys the nearest stars have made towards the viewer; log of how far each journey spreads them
+uniform vec3 uDrift;     // journeys made towards the viewer so far; 1 - 1/R and 1/(R - 1), where a star ends R times nearer than it began
 uniform vec2 uVanish;    // the point deep in the galaxy that the stars come out of, CSS pixels
 uniform float uDeep;     // 0..1 as the night deepens
 uniform float uClarity;  // how clear the air is right now; faint stars come and go with it
@@ -427,11 +428,15 @@ void main() {
     vShape.x = aLook.z; // its tilt
     vColour = aColour * aLook.y * uHush;
   } else {
-    // Each star is on a journey towards the viewer: 0 as it appears, 1 as it passes.
-    float journey = fract(aDepth.w + uDrift.x * mix(0.4, 1.0, aDepth.x));
+    // Each star is on a journey towards the viewer: 0 as it appears far ahead, 1 as it
+    // passes. Its distance shrinks steadily, so by perspective it spreads from the
+    // vanishing point slowly at first and quickly at the end, as things do when you
+    // move through them.
+    float journey = fract(aDepth.w + uDrift.x * mix(0.7, 1.0, aDepth.x));
     float travelling = step(0.0001, uDrift.y);
-    float spread = exp(uDrift.y * journey);
-    float near = clamp(aDepth.x * mix(1.0, mix(0.7, 1.3, journey), travelling), 0.0, 1.0);
+    float spread = 1.0 / (1.0 - uDrift.y * journey);
+    float nearness = pow(clamp((spread - 1.0) * uDrift.z, 0.0, 1.0), 0.7); // 0 far ahead .. 1 passing
+    float near = mix(aDepth.x, 0.12 + 0.88 * nearness, travelling);
 
     // Every star also rises along the galaxy and wraps round out of sight.
     float along = mod(aPos.x + uRise * mix(0.25, 1.0, aDepth.x), uTrack.x);
@@ -477,17 +482,18 @@ void main() {
     // faintest of all only come out as the night deepens.
     float appear = clamp((uReveal * 1.7 - (1.0 - aLook.y)) / 0.7, 0.0, 1.0);
     appear *= aDepth.z > 0.0 ? smoothstep(aDepth.z - 0.14, aDepth.z, uDeep) : 1.0;
-    // A star arrives out of the deep, small and faint, grows as it nears and fades as it passes.
-    float passage = mix(1.0, smoothstep(0.0, 0.22, journey) * (1.0 - smoothstep(0.88, 1.0, journey)) * mix(0.78, 1.22, journey), travelling);
+    // A star arrives out of the deep, small and faint, and brightens as it nears. Nearly
+    // all of them leave past the edge of the view; the few still in sight at the end fade.
+    float passage = mix(1.0, smoothstep(0.0, 0.12, journey) * (1.0 - smoothstep(0.93, 1.0, journey)) * (0.82 + 1.3 * nearness), travelling);
     float clarity = mix(uClarity, 1.0, aLook.y);
 
     // A star in a sharp photograph is a tight, hot core with a faint halo round it, and
     // the brighter the star the further the halo reaches. The core is drawn as fine as
     // the screen allows; when the screen cannot draw it that fine it dims instead of blurring.
-    float grown = mix(1.0, mix(0.86, 1.16, journey), travelling);
+    float grown = mix(1.0, 0.9 + 0.8 * nearness, travelling);
     float wanted = aLook.x * uStarSize * grown * uPx;
     float core = max(wanted, 0.55);
-    float magnitude = aLook.y * mix(1.0, mix(0.86, 1.12, journey), travelling);
+    float magnitude = aLook.y * mix(1.0, 0.86 + 0.6 * nearness, travelling);
     float wings = smoothstep(0.28, 0.95, magnitude);
     // The few brightest also get a fine glint, so the sky has stars between a dot and a project star.
     float standout = smoothstep(0.84, 1.0, magnitude);

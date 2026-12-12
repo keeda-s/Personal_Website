@@ -26,12 +26,13 @@
   few brightest.
 - `night-sky-stars.ts` builds the star catalogue: mostly faint stars, a few bright ones, and a
   denser stream along the galaxy. Every star has a depth from far to near.
-- Movement: you are slowly travelling into the sky. Each star appears small and faint deep
-  in the galaxy, eases outward from its core as it nears, grows a little, and fades as it
-  passes; near stars make the journey faster than far ones. A gentle rise up the galaxy is
-  kept on top. The galaxy's shape stays put while it flows up through itself as four slices
-  at different depths (far clouds, nearer clouds, dust, foreground wisps), each at its own
-  pace, so they slide over one another and the knots of light keep changing.
+- Movement: the star field is a true volume and you are travelling through it, towards the
+  galaxy's core. Each star appears small and faint far ahead, spreads from the core with real
+  perspective (slowly while far, faster as it nears), grows and brightens, and leaves past the
+  edge of the view. A gentle rise up the galaxy is kept on top. The galaxy's shape stays put
+  while it flows up through itself as four slices at different depths (far clouds, nearer
+  clouds, dust, foreground wisps), each at its own pace, so they slide over one another and
+  the knots of light keep changing.
   The view also follows the pointer or a dragging finger, shifting near things further.
 - Time: the night keeps deepening for about three minutes. A fainter tier of stars comes out,
   the galaxy's glow widens, and one faint far galaxy shows itself. Slow swells, minutes long
@@ -43,6 +44,8 @@
   light. It reports each one's small float back, so labels, hit areas and lines follow.
 - The sky only adds light to what is behind it, so the backdrop (`.hero-sky-background` today,
   a video loop later) can change without touching it.
+- If a device keeps dropping frames, the sky lowers its own sharpness a step at a time
+  (`--sky-adaptive-sharpness`), never below one pixel per CSS pixel.
 - It runs at about 30fps, holds still while a panel is open or reduced motion is on, and falls
   back to `StarFieldCanvas` (with the page drawing its own project stars) if WebGL is missing.
 
