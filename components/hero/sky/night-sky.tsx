@@ -5,6 +5,7 @@ import { cssNumber, mulberry32, watchCanvasControls } from "../canvas-utils"
 import {
   BAKE_FRAGMENT,
   COMPOSITE_FRAGMENT,
+  FINISH_FRAGMENT,
   FULLSCREEN_VERTEX,
   STAR_FRAGMENT,
   STAR_VERTEX,
@@ -35,6 +36,7 @@ const skyControls = [
   "--sky-far-galaxy",
   "--sky-far-galaxy-x",
   "--sky-far-galaxy-y",
+  "--sky-adaptive-sharpness",
   "--sky-star-pull",
   "--sky-depth",
   "--sky-sway",
@@ -47,7 +49,13 @@ const skyControls = [
 ]
 
 const FRAME_INTERVAL = 1000 / 31 // the sky moves slowly; 30fps is plenty and kind to phones
-const MAX_CANVAS_PIXELS = 4_600_000
+// The stars are drawn at the screen's own sharpness, so a pinpoint stays a pinpoint.
+const MAX_PIXEL_RATIO = 3
+const MAX_CANVAS_PIXELS = 12_000_000
+// The galaxy's soft light is drawn into a coarser picture first: clouds do not need
+// every pixel, and this is what lets the stars have them all, phones included.
+const MAX_SKY_PIXEL_RATIO = 1.5
+const MAX_SKY_PIXELS = 2_000_000
 const MAX_GALAXY_PIXELS = 4_000_000
 const MAX_TEXTURE_SIDE = 4096
 const POINTER_EASE_SECONDS = 0.9 // the view floats after the pointer instead of snapping to it
@@ -113,10 +121,12 @@ function startNightSky(
 
   let bake: ReturnType<typeof createProgram>
   let composite: ReturnType<typeof createProgram>
+  let finish: ReturnType<typeof createProgram>
   let stars: ReturnType<typeof createProgram>
   try {
     bake = createProgram(gl, FULLSCREEN_VERTEX, BAKE_FRAGMENT)
     composite = createProgram(gl, FULLSCREEN_VERTEX, COMPOSITE_FRAGMENT)
+    finish = createProgram(gl, FULLSCREEN_VERTEX, FINISH_FRAGMENT)
     stars = createProgram(gl, STAR_VERTEX, STAR_FRAGMENT)
   } catch (error) {
     console.warn("Night sky: falling back to the simple star canvas.", error)
@@ -126,6 +136,7 @@ function startNightSky(
   const aCorner = {
     bake: gl.getAttribLocation(bake.program, "aCorner"),
     composite: gl.getAttribLocation(composite.program, "aCorner"),
+    finish: gl.getAttribLocation(finish.program, "aCorner"),
   }
   const starAttributes = [
     { location: gl.getAttribLocation(stars.program, "aPos"), size: 2, offset: 0 },
@@ -142,6 +153,8 @@ function startNightSky(
   const projectStarBuffer = gl.createBuffer()
   const galaxyTexture = gl.createTexture()
   const framebuffer = gl.createFramebuffer()
+  const skyTexture = gl.createTexture()
+  const skyFramebuffer = gl.createFramebuffer()
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
   // The sky keeps its own clock, which only runs while it is being drawn. Closing
@@ -153,6 +166,8 @@ function startNightSky(
     height: 1,
     left: 0,
     top: 0,
+    skyWidth: 1,
+    skyHeight: 1,
     galaxy: null as GalaxyShape | null,
     stripPeriod: 3,
     starCount: 0,
@@ -163,8 +178,9 @@ function startNightSky(
     vanish: { x: 0, y: 0 },
     riseSpeed: 0,
     flowSpeed: 0,
-    spreadLog: 0,
-    driftSeconds: 90,
+    spread: 1,
+    driftSeconds: 150,
+    adaptive: true,
     deepenSeconds: 180,
     breathing: 1,
     farGalaxy: { light: 0, x: 0, y: 0, radius: 40 },
@@ -189,6 +205,10 @@ function startNightSky(
   let seenLinkVersion = -1
   let animationFrame = 0
   let lost = false
+  // Adaptive sharpness: 1 = the screen's own pixels. Lowered a step at a time if frames keep arriving late.
+  let sharpness = 1
+  let watchedFrames = 0
+  let lateFrames = 0
 
   const drawFullscreen = (corner: number) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, triangle)
@@ -218,14 +238,32 @@ function startNightSky(
     const width = Math.max(1, Math.round(rect.width))
     const height = Math.max(1, Math.round(rect.height))
     const min = Math.min(width, height)
-    const px = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)))
+    const sharpest = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)))
+    // On a device that cannot keep up, the sky gives up some sharpness (never below one
+    // pixel per CSS pixel) rather than drop frames.
+    const px = Math.max(Math.min(1, sharpest), sharpest * sharpness)
 
     canvas.width = Math.round(width * px)
     canvas.height = Math.round(height * px)
 
+    // The coarser picture the galaxy's soft light is drawn into each frame.
+    const skyPx = Math.min(px, MAX_SKY_PIXEL_RATIO, Math.sqrt(MAX_SKY_PIXELS / (width * height)))
+    const skyWidth = Math.max(1, Math.round(width * skyPx))
+    const skyHeight = Math.max(1, Math.round(height * skyPx))
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, skyTexture)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, skyWidth, skyHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, skyFramebuffer)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, skyTexture, 0)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+
     const seed = cssNumber(styles, "--sky-seed", 7)
-    // 1 doubles a star's distance from the vanishing point over its journey; 0 = no travel.
-    const spread = 1 + Math.min(2, Math.max(0, cssNumber(styles, "--sky-drift-in", 1)))
+    // How deep the star field is: at 1 a star ends its journey six times nearer than it began; 0 = no travel.
+    const spread = 1 + 5 * Math.min(2, Math.max(0, cssNumber(styles, "--sky-drift-in", 1)))
     const depth = Math.max(0, cssNumber(styles, "--sky-depth", 24))
     const leanIn = Math.max(0, cssNumber(styles, "--sky-lean-in", 0.07))
 
@@ -302,6 +340,8 @@ function startNightSky(
       height,
       left: rect.left,
       top: rect.top,
+      skyWidth,
+      skyHeight,
       galaxy,
       stripPeriod,
       starCount: catalogue.count,
@@ -314,8 +354,9 @@ function startNightSky(
       vanish: { x: core.x, y: core.y },
       riseSpeed: Math.max(0, cssNumber(styles, "--sky-rise-speed", 2.5)),
       flowSpeed: 4 + 0.003 * min,
-      spreadLog: Math.log(spread),
-      driftSeconds: Math.max(5, cssNumber(styles, "--sky-drift-seconds", 90)),
+      spread,
+      driftSeconds: Math.max(5, cssNumber(styles, "--sky-drift-seconds", 150)),
+      adaptive: cssNumber(styles, "--sky-adaptive-sharpness", 1) > 0,
       deepenSeconds: Math.max(0, cssNumber(styles, "--sky-deepen-seconds", 180)),
       breathing: Math.max(0, cssNumber(styles, "--sky-breathing", 1)),
       farGalaxy: {
@@ -452,27 +493,23 @@ function startNightSky(
     projectStars[far + 9] = FAR_GALAXY_DEPTH
     projectStars[far + 10] = -2
 
-    gl.viewport(0, 0, canvas.width, canvas.height)
+    // 1. The galaxy's soft light, into its coarser picture.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, skyFramebuffer)
+    gl.viewport(0, 0, scene.skyWidth, scene.skyHeight)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
-
     gl.disable(gl.BLEND)
     gl.useProgram(composite.program)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, galaxyTexture)
     gl.uniform1i(composite.uniforms.uGalaxy, 0)
-    gl.uniform2f(composite.uniforms.uCanvas, canvas.width, canvas.height)
-    gl.uniform1f(composite.uniforms.uPx, px)
+    gl.uniform2f(composite.uniforms.uCanvas, scene.skyWidth, scene.skyHeight)
+    gl.uniform1f(composite.uniforms.uPx, scene.skyWidth / scene.width)
     gl.uniform1f(composite.uniforms.uPeriod, scene.stripPeriod)
     // The galaxy is far away, so it flows more slowly than the stars; its dust is a little nearer.
     const flowed = still ? 0 : (scene.flowSpeed * seconds * scene.flow) / galaxy.min
-    gl.uniform4f(
-      composite.uniforms.uFlow,
-      (flowed * GALAXY_FLOWS[0]) % scene.stripPeriod,
-      (flowed * GALAXY_FLOWS[1]) % scene.stripPeriod,
-      (flowed * GALAXY_FLOWS[2]) % scene.stripPeriod,
-      (flowed * GALAXY_FLOWS[3]) % scene.stripPeriod,
-    )
+    const flows = GALAXY_FLOWS.map((share) => (flowed * share) % scene.stripPeriod)
+    gl.uniform4f(composite.uniforms.uFlow, flows[0], flows[1], flows[2], flows[3])
     const galaxyReveal = Math.min(1, Math.max(0, (eased - 0.12) / 0.88))
     const galaxyFade = Math.min(1, galaxyReveal * 1.5)
     gl.uniform1f(composite.uniforms.uLight, scene.galaxyBrightness * galaxyFade * galaxyFade * (3 - 2 * galaxyFade) * exposure * hush)
@@ -485,6 +522,28 @@ function startNightSky(
     setGalaxy(composite.uniforms, galaxy)
     setView(composite.uniforms, view)
     drawFullscreen(aCorner.composite)
+
+    // 2. That picture onto the screen, with the galaxy's grain added pixel for pixel.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, canvas.width, canvas.height)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.useProgram(finish.program)
+    gl.bindTexture(gl.TEXTURE_2D, skyTexture)
+    gl.uniform1i(finish.uniforms.uSky, 0)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, galaxyTexture)
+    gl.uniform1i(finish.uniforms.uGalaxy, 1)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.uniform2f(finish.uniforms.uCanvas, canvas.width, canvas.height)
+    gl.uniform1f(finish.uniforms.uPx, px)
+    gl.uniform1f(finish.uniforms.uPeriod, scene.stripPeriod)
+    gl.uniform4f(finish.uniforms.uFlow, flows[0], flows[1], flows[2], flows[3])
+    gl.uniform1f(finish.uniforms.uDeep, deep)
+    setGalaxy(finish.uniforms, galaxy)
+    setView(finish.uniforms, view)
+    drawFullscreen(aCorner.finish)
+
+    // 3. The stars, at the screen's full sharpness.
 
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
@@ -500,7 +559,7 @@ function startNightSky(
     gl.uniform2f(stars.uniforms.uOrigin, scene.origin.x, scene.origin.y)
     gl.uniform2f(stars.uniforms.uTrack, scene.trackLength, scene.coreAlong)
     gl.uniform1f(stars.uniforms.uRise, rise)
-    gl.uniform2f(stars.uniforms.uDrift, seconds / scene.driftSeconds, scene.spreadLog)
+    gl.uniform3f(stars.uniforms.uDrift, seconds / scene.driftSeconds, 1 - 1 / scene.spread, scene.spread > 1 ? 1 / (scene.spread - 1) : 0)
     gl.uniform2f(stars.uniforms.uVanish, scene.vanish.x, scene.vanish.y)
     gl.uniform1f(stars.uniforms.uDeep, deep)
     gl.uniform1f(stars.uniforms.uClarity, clarity)
@@ -531,6 +590,21 @@ function startNightSky(
     const step = Math.min(elapsed, 100) / 1000
     skySeconds += step
     paint(step)
+
+    // Watch how the device is coping once the sky has settled in. A frame is late if it
+    // took well over its slot; a long gap is a hidden tab, not a slow device.
+    if (scene.adaptive && sharpness > 0.5 && skySeconds > 3 && elapsed < 400) {
+      watchedFrames += 1
+      if (elapsed > 50) lateFrames += 1
+      if (watchedFrames >= 60) {
+        if (lateFrames > 36) {
+          sharpness = Math.max(0.5, sharpness * 0.75)
+          rebuild()
+        }
+        watchedFrames = 0
+        lateFrames = 0
+      }
+    }
   }
 
   const handlePointerMove = (event: PointerEvent) => {
@@ -586,8 +660,11 @@ function startNightSky(
       gl.deleteBuffer(projectStarBuffer)
       gl.deleteTexture(galaxyTexture)
       gl.deleteFramebuffer(framebuffer)
+      gl.deleteTexture(skyTexture)
+      gl.deleteFramebuffer(skyFramebuffer)
       gl.deleteProgram(bake.program)
       gl.deleteProgram(composite.program)
+      gl.deleteProgram(finish.program)
       gl.deleteProgram(stars.program)
     }
   }
