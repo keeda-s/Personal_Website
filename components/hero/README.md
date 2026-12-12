@@ -19,7 +19,11 @@
 `NightSky` draws everything above the horizon on one transparent canvas:
 
 - `night-sky-shaders.ts` paints the Milky Way's clouds, dust and star grain once into a
-  texture, then each frame draws the galaxy from it and every star as a soft, twinkling point.
+  texture. Each frame it draws the galaxy's soft light into a picture a little coarser than
+  the screen, lays that onto the screen with the grain added pixel for pixel, and then draws
+  every star at the screen's full sharpness (up to 3x on phones): a tight core, a faint halo
+  that reaches further the brighter the star, colour by temperature, and a fine glint on the
+  few brightest.
 - `night-sky-stars.ts` builds the star catalogue: mostly faint stars, a few bright ones, and a
   denser stream along the galaxy. Every star has a depth from far to near.
 - Movement: you are slowly travelling into the sky. Each star appears small and faint deep

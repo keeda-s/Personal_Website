@@ -7,7 +7,7 @@
    */
   --sky-seed: 7;                    /* change for a different sky */
   --sky-star-density: 1;            /* 1 = default; the count scales with screen size */
-  --sky-star-size: 1;
+  --sky-star-size: 1;               /* width of each star's core; 1 = as fine as a sharp photograph, higher = softer and bigger */
   --sky-star-brightness: 1;
   --sky-star-twinkle: 1;            /* 0 = steady stars */
   --sky-galaxy-brightness: 1;

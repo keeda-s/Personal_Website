@@ -38,12 +38,15 @@ type CatalogueOptions = {
  */
 export const STAR_STRIDE = 13
 
-// Star colours by temperature, from blue-white giants to the odd amber one.
-const TEMPERATURES: Array<{ share: number; rgb: [number, number, number] }> = [
-  { share: 0.56, rgb: [0.8, 0.87, 1] },
-  { share: 0.25, rgb: [1, 0.97, 0.94] },
-  { share: 0.14, rgb: [1, 0.9, 0.74] },
-  { share: 0.05, rgb: [1, 0.78, 0.6] },
+// Star colours by temperature, hottest first: blue giants, blue-white, white, sun-like
+// yellow-white, orange, and the odd deep amber one. Colours fall anywhere along this run.
+const TEMPERATURES: Array<[number, number, number]> = [
+  [0.62, 0.73, 1],
+  [0.78, 0.85, 1],
+  [0.95, 0.96, 1],
+  [1, 0.94, 0.85],
+  [1, 0.82, 0.62],
+  [1, 0.67, 0.44],
 ]
 
 function gaussian(random: () => number) {
@@ -87,20 +90,20 @@ export function buildStarCatalogue({
     // Flux falls off as 1/rank: few bright stars, many faint ones.
     const flux = 1 / (random() + floor)
     const magnitude = Math.min(1, Math.log10(flux) / 2.45) * dim
-    const radius = 0.46 + 1.22 * magnitude ** 1.5
+    // The width of the star's core: fine for all of them, a touch wider for the bright
+    // ones, with a little variety. Brightness shows in the halo, not in a bigger blob.
+    const radius = (0.38 + 0.55 * magnitude ** 1.5) * (0.92 + 0.16 * random())
     const alpha = 0.2 + 0.8 * magnitude ** 0.72
 
-    let pick = random()
-    let tint = TEMPERATURES[0].rgb
-    for (const temperature of TEMPERATURES) {
-      if (pick < temperature.share) {
-        tint = temperature.rgb
-        break
-      }
-      pick -= temperature.share
-    }
-    // Faint stars read as near-white; colour only shows in the brighter ones.
-    const saturation = 0.35 + 0.65 * magnitude
+    // Most stars are on the hot, blue-white side; about one in ten is orange or amber.
+    const heat = random() ** 1.5 * (TEMPERATURES.length - 1)
+    const cooler = Math.min(TEMPERATURES.length - 1, Math.floor(heat) + 1)
+    const blend = heat - Math.floor(heat)
+    const tint = TEMPERATURES[Math.floor(heat)].map(
+      (channel, index) => channel + (TEMPERATURES[cooler][index] - channel) * blend,
+    )
+    // Colour is strongest in the brighter stars, but even faint ones keep some.
+    const saturation = 0.5 + 0.5 * magnitude
 
     data[cursor++] = x
     data[cursor++] = y

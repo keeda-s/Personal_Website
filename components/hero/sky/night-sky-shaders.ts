@@ -1,11 +1,14 @@
 // GLSL for the night sky. WebGL 1 on purpose: it runs on every phone.
 //
-// Three small programs:
+// Four small programs:
 //   BAKE      paints the Milky Way's texture once, as a long strip that joins up with
 //             itself end to end: star clouds, dust, star grain.
-//   COMPOSITE draws the galaxy every frame. Its shape stays put while the strip slides
-//             up through it, so the galaxy flows upward without ever ending. The dust
-//             is nearer than the light and flows a little faster.
+//   COMPOSITE draws the galaxy's soft light every frame, into a picture a little
+//             coarser than the screen (clouds do not need every pixel). Its shape stays
+//             put while the strip slides up through it, so the galaxy flows upward
+//             without ever ending. The dust is nearer than the light and flows faster.
+//   FINISH    lays that picture onto the screen at full sharpness and adds the galaxy's
+//             finest detail, its grain of unresolved stars, pixel for pixel.
 //   STARS     draws every star as a soft point that twinkles on its own and rises
 //             along the galaxy, wrapping round out of sight. It also draws the project
 //             stars, which hold their place while the sky streams past them.
@@ -176,25 +179,8 @@ uniform float uWidth;
 uniform float uBend;
 `
 
-export const COMPOSITE_FRAGMENT = /* glsl */ `
-${PRECISION}
-uniform sampler2D uGalaxy;
-uniform vec2 uCanvas;    // canvas size, device pixels
-uniform float uPx;       // device pixels per CSS pixel
-uniform float uPeriod;   // strip length, in units of uMin
-uniform vec4 uFlow;      // how far each slice has flowed up the band, units of uMin: far clouds, dust, nearer clouds, wisps
-uniform float uLight;    // galaxy brightness, including the fade-in
-uniform float uUnroll;   // 0..1 as the galaxy lights up from its core outward
-uniform float uDeep;     // 0..1 as the night deepens over minutes
-uniform float uMood;     // -1 cool .. 1 warm, a very slow swell
-uniform float uTime;
-uniform float uLife;     // how much the dust drifts and the light shimmers
-uniform vec2 uHorizon;   // where the sky fades into the land (fractions of the frame)
-${GALAXY_UNIFORMS}
-${VIEW_UNIFORMS}
-${NOISE}
-${BAND}
-
+// Shared by the two galaxy shaders: where a pixel falls in the band, and reading the strip there.
+const STRIP_LOOKUP = /* glsl */ `
 // The galaxy is a stack of slices at different depths. Each shifts and flows by its own
 // amount, so they slide over one another and the band reads as a volume, not a ribbon.
 const float LIGHT_DEPTH = 0.10;
@@ -216,6 +202,33 @@ vec4 strip(float along, float across) {
   return texture2D(uGalaxy, vec2(fract(along / uPeriod), clamp(across / (2.0 * ${STRIP_HALF}) + 0.5, 0.0, 1.0)));
 }
 
+// The strip only reaches so far across; past its edge there is no texture, only glow.
+float insideStrip(float across) {
+  return 1.0 - smoothstep(0.80, 1.0, abs(across) / ${STRIP_HALF});
+}
+`
+
+export const COMPOSITE_FRAGMENT = /* glsl */ `
+${PRECISION}
+uniform sampler2D uGalaxy;
+uniform vec2 uCanvas;    // size of the picture being drawn, in its own pixels
+uniform float uPx;       // those pixels per CSS pixel
+uniform float uPeriod;   // strip length, in units of uMin
+uniform vec4 uFlow;      // how far each slice has flowed up the band, units of uMin: far clouds, dust, nearer clouds, wisps
+uniform float uLight;    // galaxy brightness, including the fade-in
+uniform float uUnroll;   // 0..1 as the galaxy lights up from its core outward
+uniform float uDeep;     // 0..1 as the night deepens over minutes
+uniform float uMood;     // -1 cool .. 1 warm, a very slow swell
+uniform float uTime;
+uniform float uLife;     // how much the dust drifts and the light shimmers
+uniform vec2 uHorizon;   // where the sky fades into the land (fractions of the frame)
+${GALAXY_UNIFORMS}
+${VIEW_UNIFORMS}
+${NOISE}
+${BAND}
+
+${STRIP_LOOKUP}
+
 void main() {
   vec2 screen = vec2(gl_FragCoord.x, uCanvas.y - gl_FragCoord.y) / uPx;
   float lowSky = 1.0 - smoothstep(uHorizon.x, uHorizon.y, screen.y / uFrame.y);
@@ -231,8 +244,7 @@ void main() {
 
   // The band's shape stays where it is. What it is made of slides up through it.
   vec4 clouds = strip(u - uFlow.x, band.y);
-  // The strip only reaches so far across; past its edge there is no texture, only glow.
-  float inStrip = 1.0 - smoothstep(0.80, 1.0, abs(band.y) / ${STRIP_HALF});
+  float inStrip = insideStrip(band.y);
   float t = u / uLen; // 0 at the core, 1 where the band leaves the top
   float a = band.y + 0.09 * (clouds.a - 0.5);
   // The band's edges swell and thin along its length. Two slow waves that each fit the
@@ -243,7 +255,6 @@ void main() {
   // The outer glow widens as eyes adjust to the dark.
   float halo = exp(-reachSq / mix(14.0, 21.0, uDeep)) * (1.0 - smoothstep(30.0, 49.0, reachSq));
   float density = mix(0.62, clouds.r * 1.4, inStrip);
-  float grain = clouds.b * inStrip;
 
   // The moving parts only matter inside the band itself, not out in its faint halo.
   float seen = 1.0;
@@ -265,7 +276,6 @@ void main() {
     vec2 nearBand = bandBehind(screen, CLOUD_DEPTH) + push * 0.7;
     vec4 nearClouds = strip(nearBand.x * 0.83 - uFlow.z + uPeriod * 0.41, -nearBand.y * 0.92);
     density *= mix(1.0, 0.56 + 0.63 * nearClouds.r * 1.4, within);
-    grain = mix(grain, max(grain, nearClouds.b), 0.5 * within);
     blush = smoothstep(0.52, 0.80, nearClouds.a) * within;
 
     // The dust sits nearer still: it flows faster and drifts like smoke.
@@ -296,7 +306,6 @@ void main() {
   float light = (inBand * density + (0.13 + 0.07 * uDeep) * halo) * bandAlongFade(t) + 0.42 * coreGlow * (0.55 + 0.35 * density);
   vec3 colour = tint * light;
   colour += rose * smoothstep(0.60, 0.78, clouds.a) * inBand * (1.0 - coreGlow) * 0.20;
-  colour += vec3(0.86, 0.90, 1.0) * grain * (0.85 + 0.30 * uDeep) * clamp(light * 1.6, 0.0, 1.0);
   colour = 1.0 - exp(-colour * 0.78);
 
   // The galaxy lights up from its core outward as the page opens.
@@ -314,12 +323,52 @@ void main() {
 }
 `
 
+export const FINISH_FRAGMENT = /* glsl */ `
+${PRECISION}
+uniform sampler2D uSky;     // the galaxy's soft light, drawn a little coarser than the screen
+uniform sampler2D uGalaxy;  // the strip, for its grain
+uniform vec2 uCanvas;       // canvas size, device pixels
+uniform float uPx;          // device pixels per CSS pixel
+uniform float uPeriod;
+uniform vec4 uFlow;
+uniform float uDeep;
+${GALAXY_UNIFORMS}
+${VIEW_UNIFORMS}
+${NOISE}
+${STRIP_LOOKUP}
+
+void main() {
+  vec4 sky = texture2D(uSky, gl_FragCoord.xy / uCanvas);
+  // Most of the sky is outside the galaxy; stop early there.
+  if (sky.a <= 0.0) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+
+  // The grain of unresolved stars is the finest thing in the galaxy, so it is read here,
+  // one screen pixel at a time: once from the far clouds and once from the nearer ones.
+  vec2 screen = vec2(gl_FragCoord.x, uCanvas.y - gl_FragCoord.y) / uPx;
+  vec2 far = bandBehind(screen, LIGHT_DEPTH);
+  vec2 near = bandBehind(screen, CLOUD_DEPTH);
+  float grain = strip(far.x - uFlow.x, far.y).b * insideStrip(far.y);
+  float nearGrain = strip(near.x * 0.83 - uFlow.z + uPeriod * 0.41, -near.y * 0.92).b * insideStrip(near.y * 0.92);
+  grain = max(grain, 0.6 * nearGrain);
+
+  // It shows where the galaxy is lit and sinks where dust covers it.
+  float lit = max(sky.r, max(sky.g, sky.b));
+  vec3 colour = sky.rgb + vec3(0.86, 0.90, 1.0) * grain * (0.56 + 0.20 * uDeep) * clamp(lit * 2.6, 0.0, 1.0);
+  colour += (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
+  colour = max(colour, 0.0);
+  gl_FragColor = vec4(colour, clamp(max(sky.a, max(colour.r, max(colour.g, colour.b))), 0.0, 1.0));
+}
+`
+
 export const STAR_VERTEX = /* glsl */ `
 // Ordinary stars: aPos = where they start, as a distance along the galaxy (CSS px, wraps
 // at uTrack.x) and across it. Project stars and the far galaxy: aPos = where they are on
 // screen right now.
 attribute vec2 aPos;
-attribute vec4 aLook;   // radius (CSS px), magnitude 0..1, twinkle phase, twinkle speed
+attribute vec4 aLook;   // width of its core (CSS px), magnitude 0..1, twinkle phase, twinkle speed
 attribute vec3 aColour;
 // depth 0 far .. 1 near; kind (0 field star, -1 band star, -2 far galaxy, above 0 project
 // star); when it emerges as the night deepens (0 = there from the start); where it is in
@@ -348,9 +397,10 @@ ${VIEW_UNIFORMS}
 ${NOISE}
 ${BAND}
 varying vec3 vColour;
-varying float vSharpness;
-varying float vHalo;
-varying float vGlint;
+// An ordinary star's shape: its core's width as a share of the sprite, how strong its
+// halo is, how strong its glint is, and how white-hot its core burns. The far galaxy
+// keeps its tilt in the first of these.
+varying vec4 vShape;
 varying float vProject;  // 0 for ordinary stars; above 0 draws a project star; below 0 the far galaxy
 varying float vHalf;     // half the sprite's width, CSS pixels
 
@@ -358,7 +408,7 @@ void main() {
   float shimmer = sin(uTime * aLook.w + aLook.z) * sin(uTime * aLook.w * 0.37 + aLook.z * 2.3);
   vec2 screen;
   float size;
-  vGlint = 0.0;
+  vShape = vec4(0.0);
 
   if (aDepth.y > 0.0) {
     // A project star: the same light as its neighbours, only brighter. It holds its
@@ -367,8 +417,6 @@ void main() {
     size = min(uMaxPoint, 128.0 * uPx);
     vProject = aDepth.y;
     vHalf = size / (2.0 * uPx);
-    vSharpness = 0.0;
-    vHalo = 0.0;
     vColour = vec3(aLook.y * (1.0 + uTwinkle * (0.09 * shimmer + 0.07 * sin(uTime * 1.05 + aLook.z))));
   } else if (aDepth.y < -1.5) {
     // The far galaxy: one faint smudge, another island of stars a long way behind ours.
@@ -376,8 +424,7 @@ void main() {
     size = min(uMaxPoint, aLook.x * 2.0 * uPx);
     vProject = -1.0;
     vHalf = size / (2.0 * uPx);
-    vSharpness = aLook.z; // its tilt
-    vHalo = 0.0;
+    vShape.x = aLook.z; // its tilt
     vColour = aColour * aLook.y * uHush;
   } else {
     // Each star is on a journey towards the viewer: 0 as it appears, 1 as it passes.
@@ -434,18 +481,26 @@ void main() {
     float passage = mix(1.0, smoothstep(0.0, 0.22, journey) * (1.0 - smoothstep(0.88, 1.0, journey)) * mix(0.78, 1.22, journey), travelling);
     float clarity = mix(uClarity, 1.0, aLook.y);
 
+    // A star in a sharp photograph is a tight, hot core with a faint halo round it, and
+    // the brighter the star the further the halo reaches. The core is drawn as fine as
+    // the screen allows; when the screen cannot draw it that fine it dims instead of blurring.
     float grown = mix(1.0, mix(0.86, 1.16, journey), travelling);
-    float radius = aLook.x * uPx * uStarSize * grown;
-    // The few brightest get a soft glow and a fine glint, so the sky has stars between
-    // a dot and a project star.
-    float standout = smoothstep(0.80, 1.0, aLook.y * mix(1.0, mix(0.86, 1.12, journey), travelling));
-    size = max(3.0, radius * 7.0) * (1.0 + 1.5 * standout);
-    vSharpness = (size * size) / (8.0 * radius * radius);
-    vHalo = smoothstep(0.55, 1.0, aLook.y) * 0.16;
-    vGlint = standout;
+    float wanted = aLook.x * uStarSize * grown * uPx;
+    float core = max(wanted, 0.55);
+    float magnitude = aLook.y * mix(1.0, mix(0.86, 1.12, journey), travelling);
+    float wings = smoothstep(0.28, 0.95, magnitude);
+    // The few brightest also get a fine glint, so the sky has stars between a dot and a project star.
+    float standout = smoothstep(0.84, 1.0, magnitude);
+    size = max(3.0, 2.0 * core * mix(3.2, 7.5, wings) * (1.0 + 1.0 * standout));
+    vShape = vec4(2.0 * core / size, 0.30 * wings + 0.10 * standout, standout, 0.5 * smoothstep(0.70, 1.0, magnitude));
     vProject = 0.0;
     vHalf = 0.0;
-    vColour = aColour * (uBrightness * twinkle * haze * horizon * appear * passage * clarity * uHush * flow * (1.0 + 0.9 * uPull * lit));
+    // Low, twinkling stars also flicker in colour, as starlight does through unsteady air.
+    float hue = uTime * aLook.w * 1.7 + aLook.z * 3.0;
+    vec3 flicker = 1.0 + uTwinkle * min(unsteady, 0.85) * 0.30 * vec3(sin(hue), sin(hue + 2.1), sin(hue + 4.2));
+    float bright = uBrightness * twinkle * haze * horizon * appear * passage * clarity * uHush * flow * (1.0 + 0.9 * uPull * lit);
+    // Brighter stars are pushed past white, so their cores hold a crisp disc and their colour shows round it.
+    vColour = aColour * flicker * (bright * (wanted / core) * (1.0 + 2.2 * magnitude * sqrt(magnitude)));
   }
 
   gl_Position = vec4(screen.x / uFrame.x * 2.0 - 1.0, 1.0 - screen.y / uFrame.y * 2.0, 0.0, 1.0);
@@ -456,9 +511,7 @@ void main() {
 export const STAR_FRAGMENT = /* glsl */ `
 ${PRECISION}
 varying vec3 vColour;
-varying float vSharpness;
-varying float vHalo;
-varying float vGlint;
+varying vec4 vShape;
 varying float vProject;
 varying float vHalf;
 
@@ -483,19 +536,24 @@ void main() {
   } else if (vProject < 0.0) {
     // The far galaxy: a tilted disc that falls off gently, with a slightly brighter heart.
     vec2 p = c * vHalf;
-    float tilt = vSharpness;
+    float tilt = vShape.x;
     vec2 q = vec2(p.x * cos(tilt) + p.y * sin(tilt), (p.y * cos(tilt) - p.x * sin(tilt)) * 2.9);
     float disc = exp(-length(q) / (0.21 * vHalf));
     float heart = exp(-dot(q, q) / (0.012 * vHalf * vHalf));
     float edge = 1.0 - smoothstep(0.5, 1.0, r2);
     colour = vColour * (0.55 * disc + 0.45 * heart) * edge;
   } else {
+    // Distances in core widths.
+    float x2 = r2 / (vShape.x * vShape.x);
+    float core = exp(-0.5 * x2);
+    float fall = 1.0 + x2 / 3.0;
+    float halo = vShape.y / (fall * sqrt(fall));
+    vec2 a = abs(c) / vShape.x;
+    float glint = exp(-a.y * a.y * 2.4) * exp(-a.x / 4.0) + exp(-a.x * a.x * 2.4) * exp(-a.y / 4.0);
     float edge = 1.0 - smoothstep(0.55, 1.0, r2);
-    vec2 a = abs(c);
-    float thin = vSharpness * 2.2;
-    float glint = exp(-a.y * a.y * thin) * exp(-a.x * 4.6) + exp(-a.x * a.x * thin) * exp(-a.y * 4.6);
-    float glow = exp(-sqrt(r2) * 5.5);
-    colour = vColour * (exp(-r2 * vSharpness) + vHalo * exp(-r2 * 5.0) + vGlint * (0.20 * glow + 0.34 * glint)) * edge;
+    // The core of a bright star burns white; its colour lives in the halo round it.
+    vec3 hot = vec3(max(vColour.r, max(vColour.g, vColour.b)));
+    colour = (mix(vColour, hot, vShape.w) * core + vColour * (halo + 0.15 * vShape.z * glint)) * edge;
   }
 
   gl_FragColor = vec4(colour, max(colour.r, max(colour.g, colour.b)));
