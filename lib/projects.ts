@@ -58,7 +58,8 @@ export const projects: Project[] = [
 export const upcomingStar = {
   name: "Coming soon",
   tagline: "Something new is forming.",
-  star: { x: 51, y: 57, mobileX: 52, mobileY: 55 },
+  // High in the open sky, clear of the gap in the mountains where the sun sets.
+  star: { x: 50, y: 20, mobileX: 50, mobileY: 20 },
 }
 
 export const site = {

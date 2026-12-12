@@ -1,0 +1,273 @@
+/* The living lake scene (components/hero/lake): controls first, then presentation. */
+.hero-frame-lake {
+  /*
+   * Controls. 1 is the designed strength, 0 switches the effect off. Edits show up live.
+   * To review one time of day, add ?time=dawn, ?time=day, ?time=dusk or ?time=night to the address.
+   */
+  --lake-waves: 1;                 /* the lake's own slow movement */
+  --lake-ripples: 1;               /* rings left by the pointer or a finger */
+  --lake-glitter: 1;               /* sparkle on the water under the sun */
+  --lake-speed: 1;                 /* how fast the water moves */
+  --lake-sun-size: 1;
+  --lake-cloud-near-seconds: 300;  /* time for the near clouds to cross once; larger = slower */
+  --lake-cloud-far-seconds: 560;
+  --lake-cloud-near-top: 3%;       /* where each cloud strip sits, from the top of the painting */
+  --lake-cloud-far-top: 31%;
+
+  /* The night sky over this scene: the galaxy rises out of the gap between the mountains. */
+  --sky-galaxy-core-x: 0.515;
+  --sky-galaxy-core-y: 0.64;
+
+  background: #0b0f24;
+}
+
+.lake-scene {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  --lake-night: 1;
+  --lake-dawn: 0;
+  --lake-day: 0;
+  --lake-dusk: 0;
+}
+
+/* One box the size of the painting, scaled by the engine to cover the frame. */
+.lake-stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%);
+}
+
+.lake-plate {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  opacity: 0;
+}
+
+.lake-water {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+
+.lake-scene[data-lake-water="live"] .lake-water {
+  opacity: 1;
+}
+
+/* Everything in here sits behind the mountains. */
+.lake-behind-skyline {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask: url("/lake/sky-mask.png") center / cover no-repeat;
+  mask: url("/lake/sky-mask.png") center / cover no-repeat;
+}
+
+/* The night sky comes up as the scene turns to night (the engine sets --lake-sky-night on html). */
+.lake-stars {
+  opacity: var(--lake-sky-night, 1);
+}
+
+.lake-sun {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+  --lake-sun-radius: 40px;
+  --lake-sun-core: 255, 253, 240;
+  --lake-sun-glow: 255, 250, 225;
+}
+
+.lake-sun i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.lake-sun-halo {
+  width: calc(var(--lake-sun-radius) * 16);
+  height: calc(var(--lake-sun-radius) * 16);
+  background: radial-gradient(
+    circle,
+    rgba(var(--lake-sun-glow), 0.6) 0%,
+    rgba(var(--lake-sun-glow), 0.3) 14%,
+    rgba(var(--lake-sun-glow), 0.1) 36%,
+    rgba(var(--lake-sun-glow), 0) 68%
+  );
+}
+
+.lake-sun-disc {
+  width: calc(var(--lake-sun-radius) * 2.5);
+  height: calc(var(--lake-sun-radius) * 2.5);
+  background: radial-gradient(
+    circle,
+    rgb(var(--lake-sun-core)) 0%,
+    rgb(var(--lake-sun-core)) 60%,
+    rgba(var(--lake-sun-core), 0.8) 70%,
+    rgba(var(--lake-sun-core), 0) 100%
+  );
+}
+
+.lake-strip {
+  position: absolute;
+  left: 0;
+}
+
+.lake-strip-far {
+  top: var(--lake-cloud-far-top);
+  width: 115%;
+}
+
+.lake-strip-near {
+  top: var(--lake-cloud-near-top);
+  width: 135%;
+}
+
+.lake-track {
+  display: flex;
+  width: 200%;
+  will-change: transform;
+  animation: lake-drift calc(var(--lake-cloud-near-seconds) * 1s) linear infinite;
+  animation-delay: -96s;
+}
+
+.lake-strip-far .lake-track {
+  animation-duration: calc(var(--lake-cloud-far-seconds) * 1s);
+  animation-delay: -150s;
+}
+
+.lake-copy {
+  position: relative;
+  flex: none;
+  width: 50%;
+  aspect-ratio: 2400 / 616;
+}
+
+.lake-strip-far .lake-copy {
+  aspect-ratio: 2400 / 312;
+}
+
+/* Each strip is painted once per time of day; the engine blends them. */
+.lake-cloud {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+}
+
+.lake-cloud-night { opacity: var(--lake-night); }
+.lake-cloud-dawn { opacity: var(--lake-dawn); }
+.lake-cloud-day { opacity: var(--lake-day); }
+.lake-cloud-dusk { opacity: var(--lake-dusk); }
+
+@keyframes lake-drift {
+  from { transform: translate3d(-50%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lake-track {
+    animation-play-state: paused;
+  }
+}
+
+/*
+ * The page over the lake. Lettering follows the light of the sky: white on a dark sky,
+ * deep ink on a bright one. The engine sets these on html while the lake is mounted:
+ * --lake-ink and --lake-halo (colours), --lake-halo-strength, and --lake-sky-night with its
+ * opposite --lake-sky-day (0 to 1: how strongly the night sky shows).
+ */
+html[data-lake] .site-wordmark {
+  background: none;
+  -webkit-text-fill-color: rgb(var(--lake-ink));
+  color: rgb(var(--lake-ink));
+  filter: drop-shadow(0 0 14px rgba(var(--lake-halo), var(--lake-halo-strength)));
+}
+
+html[data-lake] .site-wordmark-kicker {
+  color: rgba(var(--lake-ink), 0.78);
+  text-shadow: 0 0 10px rgba(var(--lake-halo), var(--lake-halo-strength));
+}
+
+/* Project names are glass lettering (.glass-text in globals.css). Over the lake the glass
+   takes the ink of the hour, so it stays clear against a bright sky as well as a dark one. */
+html[data-lake] .project-star .glass-text {
+  color: rgba(var(--lake-ink), 0.86);
+  filter: drop-shadow(0 1px 1.5px rgba(var(--lake-halo), 0.45)) drop-shadow(0 0 14px rgba(var(--lake-halo), var(--lake-halo-strength)));
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  html[data-lake] .project-star .glass-text {
+    background-image: linear-gradient(
+      180deg,
+      rgba(var(--lake-ink), 0.98) 0%,
+      rgba(var(--lake-ink), 0.68) 38%,
+      rgba(var(--lake-ink), 0.5) 58%,
+      rgba(var(--lake-ink), 0.86) 100%
+    );
+    -webkit-text-stroke-color: rgba(var(--lake-ink), 0.42);
+  }
+}
+
+html[data-lake] .group:hover .glass-text,
+html[data-lake] .group:focus-visible .glass-text {
+  filter: drop-shadow(0 1px 1.5px rgba(var(--lake-halo), 0.45)) drop-shadow(0 0 18px rgba(var(--lake-halo), 0.95));
+}
+
+html[data-lake] .project-star-tagline {
+  color: rgb(var(--lake-ink));
+  text-shadow:
+    0 0 10px rgba(var(--lake-halo), 0.9),
+    0 0 22px rgba(var(--lake-halo), var(--lake-halo-strength));
+}
+
+html[data-lake] .glass-label-plain {
+  color: rgb(var(--lake-ink));
+  text-shadow: 0 0 14px rgba(var(--lake-halo), var(--lake-halo-strength));
+}
+
+html[data-lake] [data-sky-line] {
+  stroke: rgba(var(--lake-ink), calc(0.17 - 0.09 * var(--lake-sky-day, 0)));
+}
+
+/* The corner links sit over the rocks and the water, which stay darker than the sky. */
+html[data-lake] .quiet-link {
+  text-shadow: 0 1px 10px rgba(10, 14, 40, 0.6);
+}
+
+/* By day the night sky is gone, so each project star shows its own light instead. */
+html[data-lake][data-sky-live] .project-star .project-star-halo,
+html[data-lake][data-sky-live] .project-star .project-star-core {
+  opacity: var(--lake-sky-day);
+}
+
+html[data-lake][data-sky-live] .project-star .project-star-glint {
+  opacity: calc(0.75 * var(--lake-sky-day));
+}
+
+html[data-lake] .project-star > span:first-child {
+  filter: drop-shadow(0 0 4px rgba(30, 60, 130, var(--lake-star-shade, 0)));
+}
+
+/* Panels were made for a dark sky. Over a bright one they take a deeper tint so white text stays clear. */
+html[data-lake] .glass-panel {
+  background:
+    linear-gradient(rgba(12, 16, 44, calc(0.18 + 0.44 * var(--lake-sky-day, 0))), rgba(12, 16, 44, calc(0.22 + 0.46 * var(--lake-sky-day, 0)))),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 60%, rgba(10, 16, 50, 0.12) 100%);
+}
+
+/* The moon is not part of this scene yet: it would sit in front of the clouds. */
+html[data-lake] .hero-moon-layer {
+  display: none;
+}

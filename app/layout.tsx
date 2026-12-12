@@ -12,6 +12,7 @@ import "./styles/hero-landscape-controls.css"
 import "./styles/hero-sky.css"
 import "./styles/hero-moon.css"
 import "./styles/hero-effects.css"
+import "./styles/hero-lake.css"
 
 export const metadata: Metadata = {
   title: "Keeda Scully Projects",
