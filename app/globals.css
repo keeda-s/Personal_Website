@@ -369,6 +369,17 @@ body:has(main[data-sheet-open="true"]) .hero-frame {
   filter: brightness(0.72);
 }
 
+/* The names and lines step back while a project's card is open in the middle,
+   so nothing peeks out from behind it. The stars stay: the sky draws them. */
+[data-constellation] {
+  transition: opacity 500ms ease;
+}
+
+main[data-sheet-open="true"] [data-constellation] {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* ==========================================================================
    /villa subtree — additive only.
    Light, warm palette scoped to `.villa-scope` so the repo's dark
@@ -436,6 +447,38 @@ html.villa-js [data-reveal="pending"] {
   color: rgba(255, 255, 255, 0.95);
   border-color: rgba(255, 255, 255, 0.26);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%);
+}
+
+/* Glass lettering: a project's name under its star, with no plate behind it.
+   The letters themselves are the glass: a see-through fill that catches light
+   along the top, a fine bright rim, and a soft glow so they sit in the sky. */
+.glass-text {
+  font-family: var(--font-playfair);
+  letter-spacing: 0.035em;
+  color: rgba(255, 255, 255, 0.82);
+  filter: drop-shadow(0 1px 1.5px rgba(3, 6, 30, 0.55)) drop-shadow(0 0 14px rgba(196, 214, 255, 0.38));
+  transition: filter 400ms ease;
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .glass-text {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(232, 239, 255, 0.62) 38%,
+      rgba(214, 226, 255, 0.34) 58%,
+      rgba(255, 255, 255, 0.8) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: 0.6px rgba(255, 255, 255, 0.42);
+  }
+}
+
+.group:hover .glass-text,
+.group:focus-visible .glass-text {
+  filter: drop-shadow(0 1px 1.5px rgba(3, 6, 30, 0.55)) drop-shadow(0 0 16px rgba(214, 228, 255, 0.7)) brightness(1.22);
 }
 
 /* The same glass for buttons that carry interface text, not a project name. */
