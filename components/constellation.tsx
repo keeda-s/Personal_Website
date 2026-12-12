@@ -85,7 +85,7 @@ export const Constellation = ({ onStarClick }: ConstellationProps) => {
         y: (area.height * (wide.matches ? star.y : star.mobileY)) / 100,
       }))
       limits = anchors.map((anchor, index) => {
-        const label = anchor.querySelector<HTMLElement>(".glass-label")
+        const label = anchor.querySelector<HTMLElement>(".glass-text")
         const half = (label?.offsetWidth ?? 0) / 2
         const centre = area.left + rest[index].x
         return {
@@ -119,7 +119,7 @@ export const Constellation = ({ onStarClick }: ConstellationProps) => {
   }, [])
 
   return (
-    <div ref={rootRef} className="relative h-full w-full">
+    <div ref={rootRef} data-constellation className="relative h-full w-full">
       {/* Faint lines joining the stars. Solid between projects, dashed to the one still forming. */}
       <motion.svg
         aria-hidden="true"
@@ -151,7 +151,7 @@ export const Constellation = ({ onStarClick }: ConstellationProps) => {
               <span className="project-star-glint project-star-glint-v" />
               <span className="project-star-core size-1.5 rounded-full bg-white shadow-[0_0_12px_3px_rgba(225,232,255,0.95)]" />
             </span>
-            <span className="glass-label whitespace-nowrap px-[18px] pb-1.5 pt-[7px] text-lg md:px-5 md:text-xl">
+            <span className="glass-text whitespace-nowrap pb-1 text-[21px] leading-tight md:text-[25px]">
               {project.name}
             </span>
             <span className="project-star-tagline hidden max-w-[230px] text-center text-[13px] leading-normal md:block">
