@@ -145,7 +145,8 @@
     html.bright .pstar .pname { background: linear-gradient(180deg, #fff 0%, rgba(246,249,255,.92) 40%, rgba(232,240,255,.8) 60%, #fff 100%); -webkit-background-clip: text; background-clip: text; }
   }
   html.bright .pstar.on .pname { filter: drop-shadow(0 1px 1.5px rgba(8,22,52,.75)) drop-shadow(0 0 16px rgba(10,34,80,.5)) brightness(1.08); }
-  html.bright .local-time, html.bright .wordmark, html.bright .mywork { text-shadow: 0 1px 2px rgba(6,20,44,.55), 0 0 14px rgba(6,24,56,.4); }
+  html.bright .local-time, html.bright .wordmark, html.bright .mywork { text-shadow: 0 1px 2px rgba(6,20,44,.6), 0 0 14px rgba(6,24,56,.45); }
+  html.bright .local-time { text-shadow: 0 1px 2px rgba(6,20,44,.8), 0 0 10px rgba(6,24,56,.7), 0 0 22px rgba(6,24,56,.4); }
   /* a project's own pane of glass: beside the scene on wide screens, up from the bottom on phones */
   .thread { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; opacity: 0; transition: opacity .5s; }
   .thread.on { opacity: 1; }
@@ -166,7 +167,7 @@
   .sheet-x:hover { background: rgba(10,16,30,.6); }
   .sheet-x:focus { outline: none; } .sheet-x:focus-visible { outline: 1px solid rgba(255,255,255,.45); outline-offset: -6px; border-radius: 50%; }
   .sheet-x svg { display: block; margin: auto; }
-  .sheet-media { margin: -8px -8px 22px; border-radius: 16px; overflow: hidden; aspect-ratio: 2 / 1; background: #fefbf6; }
+  .sheet-media { margin: 30px -8px 22px; border-radius: 16px; overflow: hidden; aspect-ratio: 2 / 1; background: #fefbf6; }
   .sheet-media:empty { display: none; }
   .sheet-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .sheet-status { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: rgba(255,255,255,.8); }
@@ -189,7 +190,7 @@
     .sheet.open { transform: none; }
     .sheet-title { font-size: 38px; }
     .sheet-tag { font-size: 16px; }
-    .sheet-media { aspect-ratio: 2.6 / 1; margin: -6px -6px 16px; }
+    .sheet-media { aspect-ratio: 2.6 / 1; margin: 34px -6px 16px; }
     .sheet-media img { object-fit: contain; }
     .sheet-title { margin-top: 10px; }
     .sheet-rule { margin: 16px 0; }
@@ -225,7 +226,8 @@
     .wordmark { top: calc(18px + env(safe-area-inset-top, 0px)); left: calc(20px + env(safe-area-inset-left, 0px)); font-size: 16px; }
     .mywork { top: calc(19px + env(safe-area-inset-top, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); font-size: 14px; }
     .pstar .pname { font-size: 15px; letter-spacing: .04em; top: 16px; }
-    .pstar .pline { top: 37px; font-size: 12.5px; white-space: normal; width: 150px; text-align: center; line-height: 1.3; }
+    .pstar.on canvas { transform: scale(1.08); }
+    .pstar .pline { top: 39px; font-size: 12.5px; white-space: normal; width: 150px; text-align: center; line-height: 1.3; }
     .pstar .hit { left: -34px; top: -30px; width: 68px; height: 78px; border-radius: 34px; }   /* a finger-sized target */
     .local-time { right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); font-size: 12px; opacity: .9; }
     .controls { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; padding: 5px 9px; border-radius: 10px; opacity: .72; }
@@ -329,7 +331,7 @@ readControls();
 
 // ---------- layout: the stage covers the window ----------
 let scale = 1, OX = 0, OY = 0, EXT = 0;
-const PORTRAIT_SPAN = .5, PORTRAIT_CX = .548, PORTRAIT_HZ = .565, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
+const PORTRAIT_SPAN = .52, PORTRAIT_CX = .527, PORTRAIT_HZ = .585, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
 const layout = () => {
   const w = innerWidth, h = innerHeight;
   const cover = Math.max(w / STAGE_W, h / STAGE_H);
@@ -495,7 +497,7 @@ void main(){
   float d2 = density(P + normalize(SDIR) * .12, w, detail * .6);
   float light = clamp(.55 + 1.9 * (d - d2), 0., 1.25);
   float core = d * d;
-  vec3 col = mix(AMB * .78, SUNC, light) * (1. - .22 * core);
+  vec3 col = mix(AMB * .9 + HAZE * .18, SUNC, light) * (1. - .12 * core);   // the shadow side keeps some sky in it
   // storm cloud: heavy, dark underneath, little light getting through
   float g = dot(col, vec3(.33));
   col = mix(col, vec3(g) * vec3(.80, .84, .92) * (.62 - .25 * core), STORM * .85);
@@ -610,14 +612,15 @@ void main(){
     // the top of the cloud mass: a billowing edge, not the painting's border
     float topE = smoothstep(-.02, .16, su.y + (n - .5) * .16);
     // under the lip, once it is over us: the low dark base, churning and streaked with rain
-    float base = smoothstep(.80, 1.02, su.y + (n - .5) * .1) * smoothstep(.25, .6, t);
-    vec3 bc = vec3(.20, .23, .29) * (.75 + .5 * fbm2(v * vec2(A, 1.) * 6. + vec2(T * .05, T * .02)));
-    bc *= .93 + .14 * n2(vec2(v.x * A * 40. + v.y * 8., T * .4));
+    float base = smoothstep(.74, 1.06, su.y + (n - .5) * .22) * smoothstep(.25, .6, t);
+    vec3 bc = mix(vec3(.20, .23, .29), vec3(.36, .42, .47), day2) * (.75 + .5 * fbm2(v * vec2(A, 1.) * 6. + vec2(T * .05, T * .02)));
+    bc *= .96 + .08 * n2(vec2(v.x * A * 9. + v.y * 3., T * .2));
     sc = mix(sc, bc, base);
     // the trailing edge: clear sky opens at the horizon and climbs, with the cloud's underside lit where it ends
     float backY = HZ + .02 - smoothstep(.70, .98, t) * (HZ + .28);
     float d = v.y - backY + (n - .5) * .07;
-    float clearing = smoothstep(-.015, .035, d);
+    float clearing = smoothstep(-.03, .06, d + (fbm2(v * vec2(A, 1.) * 9. + T * .02) - .5) * .05);
+    sc = mix(sc, sc * 1.35 + vec3(.05, .06, .07), day2 * over * .6);   // by day the storm is dim, not night
     sc = mix(sc, sc * 1.25 + vec3(.10, .09, .08) * day2, exp(-abs(d) * 30.) * smoothstep(.70, .8, t));
     float form = topE * (1. - clearing) * SKYP.x;
     vec3 tint = mix(vec3(.10, .12, .18), vec3(1.), day2) * mix(vec3(1.), normalize(SUNC + .001) * 1.73, .25 * (1. - day2) * step(.05, day2));
@@ -979,11 +982,18 @@ void main(){
       halo /= 8.;
     }
     float edge = clamp(halo - mine * .85, 0., 1.) * (1. - smoothstep(.05, .3, skyA)) * (1. - smoothstep(.02, .2, sa));   // the rim: where the structure's light spills just past its outline
-    c *= 1. - .3 * gmax * (1. - max(mine, edge * .8));
+    c *= 1. - .38 * gmax * (1. - max(mine, edge * .8));
     c += vec3(1., .84, .58) * (mine * .035 * NIGHT + edge * .16) * (.9 + .1 * sin(T * 2.4)) * (1. + .6 * NIGHT);
   }
   // the water below the painting deepens towards us at night, which also hides the fold
   c *= 1. - .5 * smoothstep(.97, 1.5, v.y) * (W.x + .5 * W.w);
+  // the waterline: rock darkened where the water wets it, and a thin lap of foam that comes and goes along it
+  { float lgt = W.z + .6 * (W.y + W.w) + .15 * W.x;
+    float wet = shore * (1. - smoothstep(.0, .45, m));
+    c *= 1. - .2 * wet;
+    float lap = shore * smoothstep(.05, .35, m) * (1. - smoothstep(.45, .95, m));
+    float fn = n2(vec2(v.x * 700., T * .5)) + .35 * sin(T * 1.1 + v.x * 90.);
+    c += vec3(.92, .96, 1.) * lap * smoothstep(.55, .95, fn) * .16 * lgt * (1. - WX.x * .5); }
   // land: the noon painting loses its late-afternoon pink, and the pale boulder no longer outshines the hut
   { float isl = (1. - smoothstep(.0, .3, m)) * (1. - skyA);
     c *= mix(vec3(1.), vec3(.90, .98, 1.06), isl * W.z * (1. - WX.x));
@@ -2018,7 +2028,7 @@ function placeMoon(weightsNow, stormLevel) {
       if (ps.sx == null) continue;
       const hw = ps.name.length * 5.4 + MOON_R * scale + 10;              // half the name's width, plus the moon
       const dx = sx - ps.sx, dy = sy - (ps.sy + 14);
-      if (Math.abs(dx) < hw && dy > -MOON_R * scale - 34 && dy < MOON_R * scale + 46) sx = ps.sx + (dx < 0 ? -hw : hw);
+      if (Math.abs(dx) < hw + 30 && dy > -MOON_R * scale - 40 && dy < MOON_R * scale + 84) sx = ps.sx + (dx < 0 ? -hw : hw);
     }
     sx = Math.max(MOON_R * scale + 8, Math.min(innerWidth - MOON_R * scale - 8, sx));
     moonPos.x = (sx - ox0) / S; moonPos.y = (sy - oy0) / (STAGE_H * scale);
@@ -2301,8 +2311,9 @@ function starLayout() {
     // each star stands in the open sky straight above the thing it built: Looksy over the tower, Rig2Rescue over the ropes, the next one over the poles
     // they share the band from just under the header to just above the tower, spread out in height so names and pitches never meet
     const X = (u) => Math.max(62, Math.min(W - 72, ox + u * STAGE_W * scale));
-    const b0 = Math.max(top + 10, H * .13), b1 = Math.max(b0 + 120, Math.min(H * .38, oy + .25 * STAGE_H * scale - 70)), Yb = (k) => b0 + (b1 - b0) * k;
-    out.Rig2Rescue = [X(.655), Yb(0)]; out.Looksy = [X(.482), Yb(.5)]; out["Next project"] = [X(.745), Yb(1)];
+    // a gentle arc: Looksy low on the left, Rig2Rescue high in the middle, the next one low on the right, all clear of the tower
+    const b0 = Math.max(top + 8, H * .12), b1 = Math.max(b0 + 64, Math.min(H * .36, oy + .245 * STAGE_H * scale - 78)), Yb = (k) => b0 + (b1 - b0) * k;
+    out.Looksy = [Math.max(64, W * .24), Yb(.62)]; out.Rig2Rescue = [W * .55, Yb(0)]; out["Next project"] = [Math.min(W - 74, W * .8), Yb(.78)];
   } else {
     const bottom = Math.max(top + 90, oy + HZ * STAGE_H * scale - 52), h = bottom - top;     // the sky either side of the island
     out.Looksy = [W * .16, top + h * .42]; out.Rig2Rescue = [W * .63, top + h * .06]; out["Next project"] = [W * .87, top + h * .40];
@@ -2349,10 +2360,10 @@ function placeStars(w) {
   const si = on ? SETTLE.star[on.name] : null;
   if (on && si != null && SETTLE.on[si] > .9 && storm.level < .5) {
     const [tu, tv] = STRUCT_TOP[si], x2 = ox + tu * STAGE_W * scale, y2 = oy + tv * STAGE_H * scale - 6;
-    const x1 = on.sx, y1 = on.sy + 6, len = Math.hypot(x2 - x1, y2 - y1);
+    const plEl = on.el.querySelector(".pline"), x1 = on.sx, y1 = on.sy + plEl.offsetTop + plEl.offsetHeight + 8, len = Math.hypot(x2 - x1, y2 - y1);
     { // keep the thread off the name and its line
       const nm = on.el.querySelector(".pname"), pl = on.el.querySelector(".pline"), hw = Math.max(nm.offsetWidth, pl.offsetWidth) / 2 + 8, hole = document.getElementById("threadHole");
-      hole.setAttribute("x", x1 - hw); hole.setAttribute("y", on.sy + 12); hole.setAttribute("width", 2 * hw); hole.setAttribute("height", 52); }
+      hole.setAttribute("x", x1 - hw); hole.setAttribute("y", on.sy + 12); hole.setAttribute("width", 0); hole.setAttribute("height", 0); }
     if (y2 - y1 > 30) {
       const L = document.getElementById("threadL"), G = document.getElementById("threadG");
       L.setAttribute("x1", x1); L.setAttribute("y1", y1); L.setAttribute("x2", x2); L.setAttribute("y2", y2);
