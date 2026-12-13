@@ -193,6 +193,31 @@
   .sheet-foot a:hover { background: rgba(255,255,255,.2); }
   .sheet-next { margin-left: auto; min-height: 44px; border: 0; background: none; color: rgba(255,255,255,.72); font: inherit; font-size: 12.5px; letter-spacing: .08em; cursor: pointer; }
   .sheet-next:hover { color: #fff; }
+  .sheet-media:has(button) { background: #eceeee; }
+  .sheet-media button { all: unset; display: block; position: relative; width: 100%; height: 100%; cursor: pointer; }
+  .sheet-media button img { transition: transform .8s cubic-bezier(.2,.7,.2,1); }
+  .sheet-media button:hover img { transform: scale(1.03); }
+  .sheet-media button span { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 9px; white-space: nowrap;
+    padding: 9px 16px 9px 10px; border-radius: 999px; background: rgba(20,24,30,.78); color: #fff; font-size: 12.5px; letter-spacing: .05em; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+  .sheet-media button span i { width: 22px; height: 22px; border-radius: 50%; background: #f04a0a; display: grid; place-items: center; }
+  .sheet-media button:focus-visible { outline: 2px solid #fff; outline-offset: -4px; border-radius: 16px; }
+  .sheet-foot button.try { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: 999px; color: #fff; font: inherit; font-size: 13.5px; letter-spacing: .04em; cursor: pointer;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.24); box-shadow: inset 0 1px 0 rgba(255,255,255,.2); transition: background .3s; }
+  .sheet-foot button.try:hover { background: rgba(255,255,255,.2); }
+  .trainer { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(6,10,18,.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    opacity: 0; pointer-events: none; transition: opacity .45s ease; }
+  .trainer.open { opacity: 1; pointer-events: auto; }
+  .trainer-box { position: relative; width: min(1120px, calc(100vw - 48px)); height: min(760px, calc(100vh - 48px)); border-radius: 22px; overflow: hidden; background: #eceeee;
+    box-shadow: 0 30px 80px rgba(0,0,0,.45); transform: translateY(18px) scale(.985); transition: transform .5s cubic-bezier(.2,.7,.2,1); }
+  .trainer.open .trainer-box { transform: none; }
+  .trainer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity .5s; }
+  .trainer.ready iframe { opacity: 1; }
+  .trainer-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #5b6168; font-size: 13px; letter-spacing: .08em; }
+  .trainer-wait::before { content: ""; position: absolute; width: 34px; height: 34px; margin-top: -60px; border-radius: 50%; border: 3px solid #d4d8d8; border-top-color: #f04a0a; animation: tspin 1s linear infinite; }
+  @keyframes tspin { to { transform: rotate(360deg); } }
+  @media (max-width: 699px), (max-height: 519px) {
+    .trainer-box { width: 100vw; height: 100%; border-radius: 0; }
+  }
   @media (max-width: 699px), (max-height: 519px) {
     .sheet { left: 10px; right: 10px; top: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 78%; padding: 22px 22px 16px;
       transform: translateY(28px); border-radius: 26px; }
@@ -201,6 +226,7 @@
     .sheet-tag { font-size: 16px; }
     .sheet-media { aspect-ratio: 2.6 / 1; margin: 34px -6px 16px; }
     .sheet-media img { object-fit: contain; }
+    .sheet-media button img { object-fit: cover; }
     .sheet-title { margin-top: 10px; }
     .sheet-rule { margin: 16px 0; }
     .sheet-about { font-size: 13.5px; line-height: 1.65; }
@@ -285,6 +311,7 @@
     </div>
     <div class="sheet-foot"><span id="sheetLinks"></span><button class="sheet-next" id="sheetNext"></button></div>
   </aside>
+  <div class="trainer" id="trainer" role="dialog" aria-modal="true" aria-label="Knot trainer" aria-hidden="true"><div class="trainer-box"><div class="trainer-wait">Loading the rope</div></div></div>
   <div class="moon-card" id="moonCard" role="dialog" aria-label="Moon and sea conditions"></div>
   <details class="controls" id="controls">
     <summary>Preview controls</summary>
@@ -2276,7 +2303,7 @@ const PROJECTS = {
     tag: "An AI agent that finds the products in social media posts.",
     about: "Send Looksy a post or reel on Instagram and it spots the items in it, then finds where to buy them. It runs entirely inside Instagram messages, so there is nothing to install.",
     tech: ["Computer vision", "LLM agents", "Supabase", "n8n", "Instagram API"], links: [["Try it on Instagram", "https://instagram.com/trylooksy"]] },
-  Rig2Rescue: { status: "In development", cls: "dev", stats: "rig2rescue", slug: "rig2rescue",
+  Rig2Rescue: { status: "In development", cls: "dev", stats: "rig2rescue", slug: "rig2rescue", img: "project-rig2rescue.webp", trainer: "knot-trainer.html",
     tag: "A rope access training game, with 3D knot tying inside it.",
     about: "Rig2Rescue trains the skills rope access and rescue technicians rely on. Inside the game, each knot is a 3D rope you tie step by step, then dress and set, with notes on what it is for and what to check before loading.",
     tech: ["Unity", "three.js", "Python", "Supabase"], links: [] },
@@ -2326,13 +2353,17 @@ function openProject(ps) {
   clearTimeout(starTimer);
   PSTARS.forEach((o) => o !== ps && o.el.classList.remove("on")); ps.el.classList.add("on");
   const P = PROJECTS[ps.name];
-  $s("sheetMedia").innerHTML = P.img ? `<img alt="" src="${P.img}">` : "";
+  $s("sheetMedia").innerHTML = !P.img ? "" : P.trainer
+    ? `<button type="button" aria-label="Open the 3D knot trainer"><img alt="" src="${P.img}"><span><i><svg width="9" height="10" viewBox="0 0 9 10"><path d="M0 0l9 5-9 5z" fill="#fff"/></svg></i>Tie the figure eight in 3D</span></button>`
+    : `<img alt="" src="${P.img}">`;
+  if (P.trainer) $s("sheetMedia").firstChild.onclick = (e) => { e.stopPropagation(); openTrainer(P.trainer); };
   $s("sheetStatus").innerHTML = `<i class="${P.cls}"></i>`; $s("sheetStatus").append(P.status);
   $s("sheetTitle").textContent = ps.name; $s("sheetTag").textContent = P.tag; $s("sheetAbout").textContent = P.about;
   $s("sheetTech").textContent = P.tech.join(" \u00b7 ");
   sheet.dataset.open = ps.name; showStats(P, ps.name);
   try { const q = new URLSearchParams(location.search); q.set("p", P.slug); history.replaceState(null, "", location.pathname + "?" + q); } catch (e) {}
   $s("sheetLinks").innerHTML = "";
+  if (P.trainer) { const b = document.createElement("button"); b.className = "try"; b.type = "button"; b.textContent = "Try the knot trainer"; b.onclick = (e) => { e.stopPropagation(); openTrainer(P.trainer); }; $s("sheetLinks").appendChild(b); }
   for (const [label, href] of P.links) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.innerHTML = `<span></span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M7 17 17 7M8 7h9v9"/></svg>`; a.firstChild.textContent = label; $s("sheetLinks").appendChild(a); }
   const i = PSTARS.indexOf(ps), next = PSTARS[(i + 1) % PSTARS.length];
   $s("sheetNext").textContent = "Next \u00b7 " + next.name; $s("sheetNext").onclick = (e) => { e.stopPropagation(); openProject(next); };
@@ -2347,7 +2378,26 @@ function closeSheet() {
 }
 $s("sheetX").addEventListener("click", (e) => { e.stopPropagation(); closeSheet(); });
 sheet.addEventListener("pointerdown", (e) => e.stopPropagation());
-addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+// the knot trainer from the Rig2Rescue repo, loaded only when asked for (it is 1.7 MB)
+const trainer = $s("trainer");
+trainer.addEventListener("pointerdown", (e) => e.stopPropagation());
+function openTrainer(src) {
+  const box = trainer.firstChild;
+  if (!box.querySelector("iframe")) {
+    const f = document.createElement("iframe"); f.title = "Rig2Rescue knot trainer"; f.allow = "fullscreen";
+    f.onload = () => { trainer.classList.add("ready"); try { f.focus(); } catch (e) {} };
+    f.src = src; box.appendChild(f);
+  } else setTimeout(() => { try { box.querySelector("iframe").focus(); } catch (e) {} }, 100);
+  trainer.classList.add("open"); trainer.setAttribute("aria-hidden", "false"); document.body.classList.add("trainer-up");
+}
+function closeTrainer() {
+  if (!trainer.classList.contains("open")) return false;
+  trainer.classList.remove("open"); trainer.setAttribute("aria-hidden", "true"); document.body.classList.remove("trainer-up");
+  setTimeout(() => $s("sheetX").focus({ preventScroll: true }), 60); return true;
+}
+trainer.addEventListener("click", (e) => { if (e.target === trainer) closeTrainer(); });
+addEventListener("message", (e) => { if (e.data && e.data.island === "close-trainer") closeTrainer(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeTrainer()) closeSheet(); });
 // a share link (?p=looksy, ?p=rig2rescue, ?p=next) opens straight onto that project
 { const want = params.get("p"); const name = want && Object.keys(PROJECTS).find((k) => PROJECTS[k].slug === want);
   if (name) { SETTLE.hinted = true; setTimeout(() => { const ps = PSTARS.find((o) => o.name === name); if (ps) openProject(ps); }, 1400); } }
