@@ -38,7 +38,7 @@
   .scene { position: fixed; inset: 0; overflow: hidden; }
   .sky-base { position: absolute; inset: 0; }
   .stage {
-    position: absolute; left: 50%; top: 50%; width: 1928px; height: 1072px;
+    position: absolute; left: 0; top: 0; width: 1928px; height: 1072px;
     transform-origin: 0 0;
   }
   .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -46,10 +46,13 @@
     position: absolute; inset: 0;
     /* second layer: a hole where the moon is, so stars pass behind it, never over it */
     --moon-hole: radial-gradient(circle var(--moon-r, 0px) at var(--moon-x, -99px) var(--moon-y, -99px), rgba(0,0,0,var(--moon-keep, 0)) 96%, #000 100%);
-    -webkit-mask: url(masks2-sky.png) center / cover no-repeat, var(--moon-hole);
-    -webkit-mask-composite: source-in;
-    mask: url(masks2-sky.png) center / cover no-repeat, var(--moon-hole);
-    mask-composite: intersect;
+    /* the painting's sky, plus any open sky above the painting (upright phones show more sky than the frame holds) */
+    --sky-pos: var(--sx, 0px) var(--sy, 0px) / var(--sw, 100%) var(--sh, 100%) no-repeat;
+    --ext: linear-gradient(#000, #000) 0 0 / 100% var(--ext-h, 0px) no-repeat;
+    -webkit-mask: var(--moon-hole), url(masks4-sky.png) var(--sky-pos), var(--ext);
+    -webkit-mask-composite: source-in, source-over, source-over;
+    mask: var(--moon-hole), url(masks4-sky.png) var(--sky-pos), var(--ext);
+    mask-composite: intersect, add, add;
   }
   .stars .hero-frame { position: absolute; inset: 0; }
   /* the sky's own layout rules from the site (app/styles/hero-sky.css); without them the canvas showed at twice its size, which blurred it */
@@ -135,6 +138,13 @@
   .pstar.on .pname { filter: drop-shadow(0 1px 1.5px rgba(3,6,30,.55)) drop-shadow(0 0 16px rgba(214,228,255,.75)) brightness(1.22); }
   .pstar.on .pline { opacity: 1; transform: translate(-50%, 0); }
   .pstar.soon .pname { opacity: .7; }
+  /* bright skies (day, dawn): the glass letters get more body and a deeper shadow so they stay readable on pale blue */
+  html.bright .pstar .pname { filter: drop-shadow(0 1px 1.5px rgba(8,22,52,.7)) drop-shadow(0 0 12px rgba(10,34,80,.42)); }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    html.bright .pstar .pname { background: linear-gradient(180deg, #fff 0%, rgba(246,249,255,.92) 40%, rgba(232,240,255,.8) 60%, #fff 100%); -webkit-background-clip: text; background-clip: text; }
+  }
+  html.bright .pstar.on .pname { filter: drop-shadow(0 1px 1.5px rgba(8,22,52,.75)) drop-shadow(0 0 16px rgba(10,34,80,.5)) brightness(1.08); }
+  html.bright .local-time, html.bright .wordmark, html.bright .mywork { text-shadow: 0 1px 2px rgba(6,20,44,.55), 0 0 14px rgba(6,24,56,.4); }
   .moon-card {
     position: absolute; z-index: 7; width: 248px; padding: 14px 16px 12px; border-radius: 16px;
     color: #fff; font-size: 13px; line-height: 1.45;
@@ -152,6 +162,7 @@
   .moon-card .note { opacity: .6; font-size: 12px; margin-top: 8px; }
   .moon-card button { font: inherit; font-size: 12px; color: #fff; opacity: .75; background: none; border: 0; padding: 8px 0 0; text-decoration: underline; cursor: pointer; }
   .stage canvas.rain { pointer-events: none; }
+  .shit { position: absolute; z-index: 4; cursor: pointer; display: none; }
   /* while a card is open the other names step back, so nothing shows through it */
   .pstar { transition: opacity .4s; }
   body.card-up .pstar:not(.on) { opacity: .18; }
@@ -163,13 +174,13 @@
     .pstar .pname { font-size: 15px; letter-spacing: .04em; top: 16px; }
     .pstar .pline { top: 37px; font-size: 11px; }
     .pstar .hit { left: -34px; top: -30px; width: 68px; height: 78px; border-radius: 34px; }   /* a finger-sized target */
-    .local-time { right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); font-size: 12px; opacity: .8; }
+    .local-time { right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); font-size: 12px; opacity: .9; }
     .controls { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; padding: 5px 9px; border-radius: 10px; opacity: .72; }
     .controls[open] { opacity: 1; }
     .moon-card { width: min(248px, calc(100vw - 32px)); }
   }
   .stage canvas.bolt { pointer-events: none; }
-  .stage canvas.bolt.far { -webkit-mask: url(masks2-open.png) 0 0 / 100% 100% no-repeat; mask: url(masks2-open.png) 0 0 / 100% 100% no-repeat; }
+  .stage canvas.bolt.far { -webkit-mask: url(masks4-open.png) 0 0 / 100% 100% no-repeat; mask: url(masks4-open.png) 0 0 / 100% 100% no-repeat; }
 </style>
 <script>if(location.search.indexOf("controls")>-1)document.documentElement.classList.add("show-controls")</script>
 </head>
@@ -249,17 +260,31 @@ const readControls = () => {
 readControls();
 
 // ---------- layout: the stage covers the window ----------
-let scale = 1;
+let scale = 1, OX = 0, OY = 0;
+const PORTRAIT_SPAN = .46, PORTRAIT_CX = .56;   // upright phones: how much of the frame's width to show, centred on the island
 const layout = () => {
   const w = innerWidth, h = innerHeight;
-  scale = Math.max(w / STAGE_W, h / STAGE_H);
-  stage.style.transform = `translate(${-STAGE_W * scale / 2}px, ${-STAGE_H * scale / 2}px) scale(${scale})`;
+  const cover = Math.max(w / STAGE_W, h / STAGE_H);
+  if (w / h < 1) {
+    // upright phone or tablet: frame the island (not the middle of a wide painting), sit it low, and let the open sky above hold the stars
+    scale = Math.min(cover, Math.max(w / (PORTRAIT_SPAN * STAGE_W), h * .5 / STAGE_H));
+    OX = Math.min(0, Math.max(w - STAGE_W * scale, w / 2 - PORTRAIT_CX * STAGE_W * scale));
+    OY = h - STAGE_H * scale;
+  } else { scale = cover; OX = w / 2 - STAGE_W * scale / 2; OY = h / 2 - STAGE_H * scale / 2; }
+  stage.style.transform = `translate(${OX}px, ${OY}px) scale(${scale})`;
+  const st = document.getElementById("stars").style, ext = Math.max(0, OY);
+  st.setProperty("--sx", OX + "px"); st.setProperty("--sy", OY + "px");
+  st.setProperty("--sw", STAGE_W * scale + "px"); st.setProperty("--sh", STAGE_H * scale + "px");
+  st.setProperty("--ext-h", (ext > 0 ? ext + 2 : 0) + "px");
+  // clouds, rain and the storm deck fade out at the painting's top edge instead of stopping there
+  const fade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
+  for (const id of ["clouds", "rain"]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = fade; c.style.maskImage = fade; } }
   sizeCanvases();
   placePerson();
 };
 // the person on the rock: a hit area over them, and where their words appear
 function placePerson() {
-  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2;
+  const ox = OX, oy = OY;
   const X = (u) => ox + u * STAGE_W * scale, Y = (v) => oy + v * STAGE_H * scale;
   const hit = document.getElementById("personHit"), say = document.getElementById("say");
   if (!hit) return;
@@ -539,6 +564,9 @@ const WORLD_FRAG = `
 precision highp float;
 varying vec2 v;
 uniform sampler2D PLATE, MASK, SEA, SPARK, PATCH, PMASK, BOATM;
+uniform sampler2D STRUCT, SMASK;  // the settlement: each structure painted in every light (five tiles, top to bottom), and their masks (r home, g tower, b ropes, a poles)
+uniform vec4 SBOX, SON, SGLOW;     // where they sit; how far each has been built (0..1); a glow when its star is hovered
+uniform vec4 STOP, SBOT;           // each structure's top and bottom in the tile, so it rises from the ground
 uniform sampler2D VILT;             // the villager: four pictures side by side (sitting looking out, looking left, looking up, at the window)
 uniform vec4 VBOX, VIL;             // where they sit in the frame; how much of each picture shows
 uniform sampler2D PN, PA, PD, PS;  // the island painted at night, dawn, dusk and under a storm
@@ -547,7 +575,7 @@ uniform sampler2D CHAR;            // the person on the rock: two poses side by 
 uniform vec4 BOXC;                 // where that picture sits in the frame
 uniform vec2 LOOK;                 // x: how far they have turned to look up (0..1), y: picture loaded           // their colour against the day painting, blurred: four tiles, top to bottom
 uniform vec2 RELIT;                // x: painted light loaded (0/1), y: the house is built (painted light shows it)
-const vec4 BOAT = vec4(.505, .612, .21, .066);   // the outrigger canoe, which rocks gently on its mooring
+const vec4 BOAT = vec4(.5294, .5990, .1537, .0684);   // the outrigger canoe, which rocks gently on its mooring
 uniform vec4 BOX;               // where a building is changing, in the frame
 uniform float BON;
 uniform vec4 W;                 // night, dawn, day, dusk
@@ -600,10 +628,27 @@ vec3 grade(vec3 c){
 }
 vec3 lamp(vec2 p, vec2 at, float size){ vec2 d = (p - at) * vec2(A, 1.); float r = length(d);
   return vec3(1., .66, .32) * (exp(-r * r / (size * size)) * 1.2 + exp(-r / (size * 4.)) * .18); }
+float sHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float sNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(sHash(i), sHash(i + vec2(1., 0.)), f.x), mix(sHash(i + vec2(0., 1.)), sHash(i + vec2(1., 1.)), f.x), f.y); }
+// how much of each structure shows here: built up from the ground, its edge soft and a little uneven
+vec4 sReveal(vec2 su){
+  vec4 h = clamp((SBOT - su.y) / max(SBOT - STOP, vec4(.001)), 0., 1.);      // 0 at its foot, 1 at its top
+  float n = sNoise(su * vec2(60., 40.)) * .10;
+  return smoothstep(h - .02, h + .04, SON * 1.12 - .06 + n * step(SON, vec4(.999)));
+}
+float sAlpha(vec2 uv){
+  vec2 su = (uv - SBOX.xy) / SBOX.zw;
+  if (su.x <= 0. || su.x >= 1. || su.y <= 0. || su.y >= 1. || SON.x + SON.y + SON.z + SON.w < .001) return 0.;
+  vec4 mk = texture2D(SMASK, su) * sReveal(su);
+  return max(max(mk.r, mk.g), max(mk.b, mk.a));
+}
 void main(){
   vec4 mk = texture2D(MASK, v);
-  float m = mk.r, skyA = mk.g, shore = mk.b;
+  float sav = sAlpha(v);
+  float m = mk.r * (1. - sav), skyA = mk.g * (1. - sav), shore = mk.b * (1. - sav);
   float alpha = 1. - skyA;
+  alpha = max(alpha, sav);   // a tower stands against the sky
   // the person on the rock rises above the horizon, so their head must not be cut away with the sky
   vec2 cu0 = (v - BOXC.xy) / BOXC.zw;
   if (LOOK.y > .5 && cu0.x > 0. && cu0.x < 1. && cu0.y > 0. && cu0.y < 1.)
@@ -652,7 +697,7 @@ void main(){
     }
     vec2 off = vec2(slope.x * .4, slope.y) * (.0030 + .010 * q) * m;
     u = v + off; u.y = max(u.y, HZ + .003);
-    u = mix(v, u, smoothstep(.15, .7, texture2D(MASK, u).r));
+    u = mix(v, u, smoothstep(.15, .7, texture2D(MASK, u).r) * (1. - sav));
   }
   vec2 bu = (v - BOAT.xy) / BOAT.zw;
   if (bu.x > 0. && bu.x < 1. && bu.y > 0. && bu.y < 1.) {
@@ -668,6 +713,17 @@ void main(){
   }
   vec3 c = texture2D(PLATE, u).rgb;
   if (pw > 0.) c = mix(c, pc, pw * pa);
+  // the settlement, painted in the day light
+  float sa = 0.; vec2 su = (u - SBOX.xy) / SBOX.zw; vec4 smk = vec4(0.);
+  if (su.x > 0. && su.x < 1. && su.y > 0. && su.y < 1. && SON.x + SON.y + SON.z + SON.w > .001) {
+    smk = texture2D(SMASK, su) * sReveal(su);
+    sa = max(max(smk.r, smk.g), max(smk.b, smk.a));
+    if (sa > .001) {
+      vec3 sd = texture2D(STRUCT, vec2(su.x, su.y * .2)).rgb;
+      sd *= 1. + .35 * dot(smk, SGLOW);                                    // its star is hovered
+      c = mix(c, sd, sa);
+    }
+  }
   // the villager on the deck or at the window: painted in the day light, relit below like the wall behind them
   vec3 vcol = c; float va = 0.;
   if (VIL.x + VIL.y + VIL.z + VIL.w > .002) {
@@ -689,6 +745,15 @@ void main(){
     vec3 lit = rn * W.x + ra * W.y + c * W.z + rd * W.w;
     lit = mix(lit, rs * stormLit, sw);
     if (pw > 0. && RELIT.y < .5) lit = mix(lit, grade(c), pw * pa);      // the house going up is only in the day painting
+    if (sa > .001) {
+      float sy = su.y * .2;
+      vec3 sn = texture2D(STRUCT, vec2(su.x, sy + .2)).rgb, sw2 = texture2D(STRUCT, vec2(su.x, sy + .4)).rgb;
+      vec3 sk = texture2D(STRUCT, vec2(su.x, sy + .6)).rgb, ss = texture2D(STRUCT, vec2(su.x, sy + .8)).rgb;
+      vec3 sl = sn * W.x + sw2 * W.y + c * W.z + sk * W.w;
+      sl = mix(sl, ss * stormLit, sw);
+      sl *= 1. + .35 * dot(smk, SGLOW);
+      lit = mix(lit, sl, sa);
+    }
     if (va > .001) {
       // the wall behind them, pixel by pixel, where they match it; the local light, blurred, on the figure itself
       vec3 kp = clamp(lit / max(c, vec3(.03)), 0., 4.);
@@ -699,7 +764,7 @@ void main(){
       float dv = clamp(length(vcol - c) * 5., 0., 1.);
       // at night the figure is in shadow except where the lantern beside them reaches
       vec3 kf = mix(vec3(dot(kb, vec3(.333))), kb, .6) * (1. - .5 * W.x);
-      float ld = length((u - vec2(.4635, .4905)) * vec2(A, 1.));
+      float ld = length((u - vec2(.5113, .4460)) * vec2(A, 1.));
       kf += vec3(1., .62, .30) * 1.1 * (W.x + .4 * W.w) * exp(-ld / .03);
       lit = mix(lit, vcol * mix(kp, kf, dv), va);
     }
@@ -791,7 +856,7 @@ void main(){
 
   // lamps on the island at night, and their streaks on the water
   if (NIGHT > .01 && C2.z > 0.) {
-    vec3 L = lamp(v, vec2(.4635, .4905), .0045) + lamp(v, vec2(.4865, .3245), .004);
+    vec3 L = lamp(v, vec2(.5113, .4460), .0045) * smoothstep(.85, 1., SON.x) + lamp(v, vec2(.4749, .2923), .004) * smoothstep(.85, 1., SON.y);
     c += L * NIGHT * C2.z * (1. - m * .7) * (1. - .7 * RELIT.x);         // the night painting has its own lamps
     if (m > .004) {
       float wob = slope.x * .006;
@@ -834,7 +899,7 @@ function sizeCanvases() {
 
 const small = innerWidth < 820;
 const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-Promise.all([load(small ? "plate2-s.webp" : "plate2.webp"), load(params.has("person") ? "masks3.png" : "masks2.png"), load("boat-mask.png")]).then(([plate, masks, boat]) => {
+Promise.all([load(small ? "plate3-s.webp" : "plate3.webp"), load("masks4.png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
   texture(wgl, 0, plate);
   texture(wgl, 1, masks);
   texture(wgl, 4, boat); wgl.uniform1i(wu.BOATM, 4);
@@ -845,8 +910,11 @@ Promise.all([load(small ? "plate2-s.webp" : "plate2.webp"), load(params.has("per
   // painted light: loaded after the scene is running; until then the day painting is tinted in code
   if (!params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14) {
     const sfx = small ? "-s" : "";
+    if (wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 16) Promise.all([load(`struct${sfx}.webp`), load("struct-mask.png")]).then(([a, m]) => {
+      texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.STRUCT, 14); wgl.uniform1i(wu.SMASK, 15); SETTLE.ready = 1;
+    }).catch(() => {});
     if (!params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.VILT, 13); villager.ready = 1; }).catch(() => {});
-    Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`plate2-${k}${sfx}.webp`)).concat(load("plate2-ratio.png"))).then((imgs) => {
+    Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`plate3-${k}${sfx}.webp`)).concat(load("plate3-ratio.png"))).then((imgs) => {
       imgs.forEach((img, i) => texture(wgl, 8 + i, img));
       wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PN, 8); wgl.uniform1i(wu.PA, 9); wgl.uniform1i(wu.PD, 10); wgl.uniform1i(wu.PS, 11); wgl.uniform1i(wu.RATIO, 12);
       relitReady = 1;
@@ -854,6 +922,38 @@ Promise.all([load(small ? "plate2-s.webp" : "plate2.webp"), load(params.has("per
   }
 });
 let relitReady = 0;
+// ---------- the settlement: the island starts as bare rock and its tree, and each piece of work adds a structure ----------
+// order of arrival: the home hut and canoe, then one structure per project (a star each, except home)
+const SETTLE = { box: [0.452398, 0.244141, 0.329578, 0.440755],
+  top: [.2674, .0074, .2363, .2777], bot: [.9911, .5332, .8730, .8139],
+  // which star lights which structure
+  star: { Looksy: 1, Rig2Rescue: 2, "Next project": 3 },
+  on: [0, 0, 0, 0], glow: [0, 0, 0, 0], ready: 0, t0: -1 };
+// the real state of the work: every structure stands (the poles are the next project, started)
+const SETTLED = [1, 1, 1, 1]; window.__settle = SETTLE;
+// first visit: the island's short history plays once (bare, then each arrives); ?settle replays it, ?bare holds it bare
+const SETTLE_PLAN = [[3.0, 4.0], [8.2, 3.2], [12.6, 2.6], [16.2, 2.4]];   // start and length (s) for home, tower, ropes, poles
+(function () {
+  let seen = false; try { seen = localStorage.getItem("island-settled") === "1"; } catch (e) {}
+  SETTLE.history = params.has("settle") || (!seen && !params.has("bare"));
+  if (!SETTLE.history && !params.has("bare")) SETTLE.on = SETTLED.slice();
+})();
+function stepSettle(dt) {
+  if (params.has("bare")) { SETTLE.on = [0, 0, 0, 0]; return; }
+  if (SETTLE.history && SETTLE.ready) {
+    if (SETTLE.t0 < 0) SETTLE.t0 = clock;
+    const t = clock - SETTLE.t0;
+    for (let i = 0; i < 4; i++) {
+      const [a, l] = SETTLE_PLAN[i]; const x = Math.max(0, Math.min(1, (t - a) / l));
+      SETTLE.on[i] = SETTLED[i] * x * x * (3 - 2 * x);
+    }
+    if (t > SETTLE_PLAN[3][0] + SETTLE_PLAN[3][1] + .5) { SETTLE.history = false; try { localStorage.setItem("island-settled", "1"); } catch (e) {} }
+  }
+  // a hovered star lights its structure
+  const hov = document.querySelector(".pstar.on");
+  const want = [0, 0, 0, 0]; if (hov) { const i = SETTLE.star[hov.dataset.name]; if (i != null) want[i] = 1; }
+  for (let i = 0; i < 4; i++) SETTLE.glow[i] += (want[i] - SETTLE.glow[i]) * Math.min(1, dt * 4);
+}
 const LINES = {
   any: ["Hi, I'm Keeda.", "I come out here to think up what to build next.", "The stars up there are the things I've made."],
   night: ["The water glows at night. Run your hand through it."],
@@ -870,11 +970,12 @@ function speak() {
 document.getElementById("personHit").addEventListener("click", (e) => { e.stopPropagation(); speak(); });
 // The villager: now and then leans out of the hut window, or comes out and sits on the deck for a while,
 // looking out to sea, glancing towards your cursor, and up at the stars (always up at a star you hover)
-const villager = { ready: 0, box: [2530 / 5504, 1420 / 3072, 270 / 5504, 290 / 3072], w: [0, 0, 0, 0],
+const villager = { ready: 0, box: [.5135, .4218, .0712, .1367], w: [0, 0, 0, 0],
   state: "away", until: 10 + Math.random() * 12, next: "window", pose: "sit", poseUntil: 0, mx: -1, my: -1, lastMove: -99 };
 addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { villager.mx = e.clientX; villager.my = e.clientY; villager.lastMove = clock; } });
 function stepVillager(dt, night) {
-  const V = villager, built = build.state === "after" || build.state === "off";
+  const V = villager, built = SETTLE.on[0] > .999;
+  if (V.next === "window") V.next = "deck";
   if (params.has("villager")) { if (V.state === "away") { V.state = params.get("villager") === "window" ? "window" : "deck"; V.until = 1e9; } }
   else if (!built || storm.level > .25) { if (V.state !== "away") { V.state = "away"; V.until = clock + rand(20, 40); } }
   else if (clock > V.until) {
@@ -1538,7 +1639,7 @@ function stepBuild() {
   }
   if (build.state === "playing" && build.video.readyState >= 2) uploadTex(6, build.tex, build.video);
 }
-setupBuild();
+// (the old hut timelapse is retired: the island now settles structure by structure)
 
 // ---------- pointer: rings on the water ----------
 const drops = []; let lastDrop = 0;
@@ -1778,7 +1879,7 @@ function placeMoon(weightsNow, stormLevel) {
   moonPos = { x: 0.12 + 0.76 * t, y: HZ - 0.03 - 0.40 * Math.sin(Math.PI * t), up };
   if (document.documentElement.dataset.layout && document.documentElement.dataset.layout !== "wide") {
     // a phone sees only the middle of the frame: run its path across what is on screen, and never under a project's name
-    const ox0 = innerWidth / 2 - STAGE_W * scale / 2, oy0 = innerHeight / 2 - STAGE_H * scale / 2, S = STAGE_W * scale;
+    const ox0 = OX, oy0 = OY, S = STAGE_W * scale;
     let sx = innerWidth * (.1 + .8 * t), sy = oy0 + moonPos.y * STAGE_H * scale;
     sy = Math.max(sy, 70 + safeTop() + MOON_R * scale);
     for (let pass = 0; pass < 3; pass++) for (const ps of PSTARS) {
@@ -1791,7 +1892,7 @@ function placeMoon(weightsNow, stormLevel) {
     moonPos.x = (sx - ox0) / S; moonPos.y = (sy - oy0) / (STAGE_H * scale);
   }
   const vis = up * (0.25 + 0.75 * Math.min(1, weightsNow[0] * 1.3 + 0.35 * (weightsNow[1] + weightsNow[3]))) * (1 - stormLevel);
-  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2;
+  const ox = OX, oy = OY;
   moonCanvas.style.transform = `translate(${ox + (moonPos.x * STAGE_W - MOON_R * 2) * scale}px, ${oy + (moonPos.y * STAGE_H - MOON_R * 2) * scale}px) scale(${scale})`;
   moonCanvas.style.opacity = vis.toFixed(3);
   moonPos.vis = vis;
@@ -1921,7 +2022,7 @@ SPOTS.forEach((sp) => {
 });
 let spotHover = null, nextPing = 14, pingIndex = 0;
 function placeSpots() {
-  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2;
+  const ox = OX, oy = OY;
   for (const sp of SPOTS) {
     const [x, y, w, h] = sp.box, pad = 10;
     sp.el.style.left = ox + x * STAGE_W * scale - pad + "px"; sp.el.style.top = oy + y * STAGE_H * scale - pad + "px";
@@ -1986,6 +2087,7 @@ function drawStar(c, col, k) {
 PSTARS.forEach((ps, i) => {
   ps.el = document.createElement("div"); ps.el.className = "pstar" + (ps.soon ? " soon" : "");
   ps.el.innerHTML = `<canvas width="144" height="144"></canvas><div class="hit"></div><div class="pname"></div><div class="pline"></div>`;
+  ps.el.dataset.name = ps.name;
   ps.el.querySelector(".pname").textContent = ps.name; ps.el.querySelector(".pline").textContent = ps.line;
   ps.canvas = ps.el.querySelector("canvas"); ps.ph = i * 2.1;
   ps.canvas.style.width = ps.canvas.style.height = 72 * ps.size + "px";
@@ -2027,15 +2129,16 @@ addEventListener("pointerdown", (e) => {
 // A phone sees only part of it: they then share out the open sky that is actually on screen,
 // between the header and the top of the tower (upright) or the horizon beside the island (sideways).
 function starLayout() {
-  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2;
+  const ox = OX, oy = OY;
   const W = innerWidth, H = innerHeight, out = {};
-  const mode = W < 700 && W / H < 1 ? "upright" : H < 520 ? "sideways" : "wide";
+  const mode = W / H < 1 ? "upright" : H < 520 ? "sideways" : "wide";
   document.documentElement.dataset.layout = mode;
-  if (mode === "wide") { for (const ps of PSTARS) out[ps.name] = [ox + ps.x * STAGE_W * scale, oy + ps.y * STAGE_H * scale]; return out; }
+  if (mode === "wide") { for (const ps of PSTARS) out[ps.name] = [Math.max(80, Math.min(W - 90, ox + ps.x * STAGE_W * scale)), oy + ps.y * STAGE_H * scale]; return out; }
   const top = (mode === "upright" ? 76 : 58) + safeTop();
   if (mode === "upright") {
-    const bottom = Math.max(top + 120, oy + .345 * STAGE_H * scale - 28), h = bottom - top;   // just above the tower's roof
-    out.Looksy = [W * .25, top + h * .46]; out.Rig2Rescue = [W * .64, top + h * .10]; out["Next project"] = [W * .77, top + h * .88];
+    // each star stands in the open sky straight above the thing it built: Looksy over the tower, Rig2Rescue over the ropes, the next one over the poles
+    const X = (u) => Math.max(58, Math.min(W - 62, ox + u * STAGE_W * scale)), Yb = (v, k) => { const b = Math.max(top + 90, oy + v * STAGE_H * scale - 34); return top + (b - top) * k; };
+    out.Looksy = [X(.482), Yb(.25, .52)]; out.Rig2Rescue = [X(.655), Yb(.35, .16)]; out["Next project"] = [X(.745), Yb(.37, .74)];
   } else {
     const bottom = Math.max(top + 90, oy + HZ * STAGE_H * scale - 52), h = bottom - top;     // the sky either side of the island
     out.Looksy = [W * .16, top + h * .42]; out.Rig2Rescue = [W * .63, top + h * .06]; out["Next project"] = [W * .87, top + h * .40];
@@ -2043,8 +2146,27 @@ function starLayout() {
   return out;
 }
 const safeTop = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-top")) || 0;
+const SHIT = [["Looksy", 1, [.0055, .1753]], ["Rig2Rescue", 2, [.4719, .7398]], ["Next project", 3, [.7365, .9934]]].map(([name, i, xr]) => {
+  const el = document.createElement("div"); el.className = "shit"; el.setAttribute("role", "button"); el.setAttribute("aria-label", name);
+  document.getElementById("scene").appendChild(el);
+  const ps = () => PSTARS.find((o) => o.name === name);
+  el.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch") { clearTimeout(starTimer); ps().el.classList.add("on"); } });
+  el.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") starCloseSoon(); });
+  el.addEventListener("pointerdown", (e) => { e.stopPropagation(); openProject(ps()); });
+  return { el, i, xr };
+});
+function placeStructureHits() {
+  const ox = OX, oy = OY, B = SETTLE.box;
+  for (const h of SHIT) {
+    const x0 = B[0] + h.xr[0] * B[2], x1 = B[0] + h.xr[1] * B[2], y0 = B[1] + SETTLE.top[h.i] * B[3], y1 = B[1] + SETTLE.bot[h.i] * B[3];
+    const st = h.el.style; st.left = ox + x0 * STAGE_W * scale + "px"; st.top = oy + y0 * STAGE_H * scale + "px";
+    st.width = (x1 - x0) * STAGE_W * scale + "px"; st.height = (y1 - y0) * STAGE_H * scale + "px";
+    st.display = SETTLE.on[h.i] > .99 ? "block" : "none";
+  }
+}
 function placeStars(w) {
-  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2, narrow = innerWidth < 700;
+  placeStructureHits();
+  const ox = OX, oy = OY, narrow = innerWidth < 700;
   // brightest at night; by day they still show, faint, the way Venus does
   const k = 0.55 + 0.45 * Math.min(1, w[0] + 0.5 * (w[1] + w[3]));
   const L = starLayout();
@@ -2082,9 +2204,10 @@ function frame(t) {
   const sunGlowX = 0.80;
   const rgb = (c) => `rgb(${c.map((x) => Math.round(x)).join(",")})`;
   skyBase.style.background =
-    `radial-gradient(60% 40% at ${sunGlowX * 100}% ${HZ * 100}%, rgba(255,170,100,${(w[3] * 0.55).toFixed(3)}), rgba(255,170,100,0) 70%),` +
-    `radial-gradient(70% 45% at 30% ${HZ * 100}%, rgba(255,190,170,${(w[1] * 0.45).toFixed(3)}), rgba(255,190,170,0) 70%),` +
-    `linear-gradient(to bottom, ${rgb(top)} 0%, ${rgb(mid)} ${HZ * 62}%, ${rgb(hz)} ${HZ * 100}%, ${rgb(hz)} 100%)`;
+    `radial-gradient(60% 40% at ${OX + sunGlowX * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,170,100,${(w[3] * 0.55).toFixed(3)}), rgba(255,170,100,0) 70%),` +
+    `radial-gradient(70% 45% at ${OX + .3 * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,190,170,${(w[1] * 0.45).toFixed(3)}), rgba(255,190,170,0) 70%),` +
+    `linear-gradient(to bottom, ${rgb(top.map((x) => x * (OY > 0 ? .78 : 1)))} 0px, ${rgb(top)} ${Math.max(0, OY)}px, ${rgb(mid)} ${OY + HZ * .62 * STAGE_H * scale}px, ${rgb(hz)} ${OY + HZ * STAGE_H * scale}px, ${rgb(hz)} 100%)`;
+  document.documentElement.classList.toggle("bright", (w[2] + .6 * (w[1] + w[3])) * (1 - st) > .5);
   document.getElementById("stars").style.opacity = (Math.pow(night, 1.3) * (1 - st)).toFixed(3);
   const moonPath = placeMoon(w, st);
   placeSpots(); placeStars(w);
@@ -2138,6 +2261,11 @@ function frame(t) {
   wgl.activeTexture(wgl.TEXTURE7); wgl.bindTexture(wgl.TEXTURE_2D, build.maskTex);
   wgl.uniform4f(wu.BOX, BOX[0], BOX[1], BOX[2], BOX[3]); wgl.uniform1f(wu.BON, build.state === "off" ? 0 : 1);
   wgl.uniform2f(wu.RELIT, relitReady, build.state === "after" || build.state === "off" ? 1 : 0);
+  stepSettle(dt);
+  { const k = SETTLE.ready ? 1 : 0, o = SETTLE.on, g = SETTLE.glow;
+    wgl.uniform4f(wu.SBOX, SETTLE.box[0], SETTLE.box[1], SETTLE.box[2], SETTLE.box[3]);
+    wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
+    wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
   wgl.uniform4f(wu.VBOX, villager.box[0], villager.box[1], villager.box[2], villager.box[3]);
