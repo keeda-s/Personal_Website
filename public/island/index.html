@@ -61,6 +61,7 @@
   .hero-meteor { position: absolute; height: 1.5px; border-radius: 999px; opacity: 0;
     background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(196,214,255,.5) 62%, #fff 100%);
     filter: drop-shadow(0 0 4px rgba(190,215,255,.7)); transform-origin: 0 50%; will-change: transform, opacity; }
+  .scrim { position: absolute; left: 0; right: 0; top: 0; height: 110px; z-index: 4; pointer-events: none; background: linear-gradient(rgba(4,10,26,.22), rgba(4,10,26,0)); }
   .wordmark, .mywork {
     position: absolute; top: 22px; left: 26px; z-index: 5; font-family: "Playfair Display", Georgia, serif;
     color: rgba(255,255,255,.92); font-size: 17px; letter-spacing: .03em;
@@ -133,11 +134,11 @@
       -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-text-stroke: .6px rgba(255,255,255,.45); }
   }
   .pstar .pline { position: absolute; left: 0; top: 42px; transform: translate(-50%, -3px); white-space: nowrap; pointer-events: none;
-    font-size: 12px; color: rgba(255,255,255,.8); text-shadow: 0 1px 10px rgba(0,0,0,.45); opacity: 0; transition: opacity .3s, transform .3s; }
+    font-size: 14px; letter-spacing: .01em; color: rgba(255,255,255,.95); text-shadow: 0 1px 2px rgba(0,8,24,.65), 0 0 14px rgba(0,8,24,.5); opacity: 0; transition: opacity .3s, transform .3s; }
   .pstar.on canvas { transform: scale(1.35); filter: brightness(1.25); }
   .pstar.on .pname { filter: drop-shadow(0 1px 1.5px rgba(3,6,30,.55)) drop-shadow(0 0 16px rgba(214,228,255,.75)) brightness(1.22); }
   .pstar.on .pline { opacity: 1; transform: translate(-50%, 0); }
-  .pstar.soon .pname { opacity: .7; }
+  .pstar.soon .pname { opacity: .85; }
   /* bright skies (day, dawn): the glass letters get more body and a deeper shadow so they stay readable on pale blue */
   html.bright .pstar .pname { filter: drop-shadow(0 1px 1.5px rgba(8,22,52,.7)) drop-shadow(0 0 12px rgba(10,34,80,.42)); }
   @supports ((-webkit-background-clip: text) or (background-clip: text)) {
@@ -148,20 +149,24 @@
   /* a project's own pane of glass: beside the scene on wide screens, up from the bottom on phones */
   .thread { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; opacity: 0; transition: opacity .5s; }
   .thread.on { opacity: 1; }
+  body.sheet-up .thread { opacity: 0; }
   .thread line { stroke-dasharray: var(--len, 400); stroke-dashoffset: var(--len, 400); transition: stroke-dashoffset .9s cubic-bezier(.2,.7,.2,1); }
   .thread.on line { stroke-dashoffset: 0; }
-  .sheet { position: fixed; z-index: 20; right: 20px; top: 50%; width: 400px; max-height: calc(100% - 40px); overflow-y: auto; box-sizing: border-box;
+  .sheet { position: fixed; z-index: 20; right: 20px; top: 50%; width: 400px; max-height: calc(100% - 40px); display: flex; flex-direction: column; box-sizing: border-box;
     padding: 34px 34px 26px; border-radius: 26px; color: #fff;
     background: linear-gradient(160deg, rgba(var(--tint, 30,40,70), .40), rgba(var(--tint, 30,40,70), .22));
     border: 1px solid rgba(255,255,255,.16); box-shadow: 0 30px 80px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18);
     -webkit-backdrop-filter: blur(22px) saturate(1.35); backdrop-filter: blur(22px) saturate(1.35);
     opacity: 0; pointer-events: none; transform: translate(24px, -50%); transition: opacity .45s, transform .7s cubic-bezier(.2,.7,.2,1); }
   .sheet.open { opacity: 1; pointer-events: auto; transform: translate(0, -50%); }
-  .sheet-x { position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; border: 0; background: none; color: rgba(255,255,255,.75); font-size: 15px; cursor: pointer; }
-  .sheet-x:hover { color: #fff; }
+  .sheet-body { overflow-y: auto; min-height: 0; margin: 0 -6px; padding: 0 6px; scrollbar-width: none; }
+  .sheet-body::-webkit-scrollbar { display: none; }
+  .sheet-x { position: absolute; z-index: 2; right: 14px; top: 14px; width: 36px; height: 36px; border: 0; border-radius: 50%; color: #fff; cursor: pointer;
+    background: rgba(10,16,30,.42); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+  .sheet-x:hover { background: rgba(10,16,30,.6); }
   .sheet-x:focus { outline: none; } .sheet-x:focus-visible { outline: 1px solid rgba(255,255,255,.45); outline-offset: -6px; border-radius: 50%; }
   .sheet-x svg { display: block; margin: auto; }
-  .sheet-media { margin: -8px -8px 22px; border-radius: 16px; overflow: hidden; aspect-ratio: 2 / 1; background: rgba(255,255,255,.06); }
+  .sheet-media { margin: -8px -8px 22px; border-radius: 16px; overflow: hidden; aspect-ratio: 2 / 1; background: #fefbf6; }
   .sheet-media:empty { display: none; }
   .sheet-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .sheet-status { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: rgba(255,255,255,.8); }
@@ -172,22 +177,27 @@
   .sheet-rule { height: 1px; margin: 22px 0; background: linear-gradient(90deg, rgba(255,255,255,.3), transparent); }
   .sheet-about { margin: 0; font-size: 14px; font-weight: 300; line-height: 1.75; color: rgba(255,255,255,.82); }
   .sheet-tech { margin: 18px 0 0; font-size: 12px; letter-spacing: .04em; line-height: 1.6; color: rgba(255,255,255,.66); }
-  .sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 26px; flex-wrap: wrap; }
+  .sheet-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 22px; flex-wrap: wrap; }
   .sheet-foot a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: 999px; color: #fff; text-decoration: none; font-size: 13.5px; letter-spacing: .04em;
     background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.24); box-shadow: inset 0 1px 0 rgba(255,255,255,.2); transition: background .3s; }
   .sheet-foot a:hover { background: rgba(255,255,255,.2); }
   .sheet-next { margin-left: auto; min-height: 44px; border: 0; background: none; color: rgba(255,255,255,.72); font: inherit; font-size: 12.5px; letter-spacing: .08em; cursor: pointer; }
   .sheet-next:hover { color: #fff; }
   @media (max-width: 699px), (max-height: 519px) {
-    .sheet { left: 10px; right: 10px; top: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 80%; padding: 30px 24px 20px;
+    .sheet { left: 10px; right: 10px; top: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 78%; padding: 22px 22px 16px;
       transform: translateY(28px); border-radius: 26px; }
     .sheet.open { transform: none; }
     .sheet-title { font-size: 38px; }
     .sheet-tag { font-size: 16px; }
-    .sheet-media { aspect-ratio: 2.6 / 1; margin-bottom: 18px; }
+    .sheet-media { aspect-ratio: 2.6 / 1; margin: -6px -6px 16px; }
+    .sheet-media img { object-fit: contain; }
+    .sheet-title { margin-top: 10px; }
+    .sheet-rule { margin: 16px 0; }
+    .sheet-about { font-size: 13.5px; line-height: 1.65; }
+    .sheet-foot { padding-top: 14px; }
   }
   @media (max-height: 519px) { .sheet { left: auto; width: 380px; max-height: calc(100% - 20px); top: 10px; bottom: 10px; } }
-  body.sheet-up .pstar:not(.on), body.sheet-up .local-time { opacity: .25; }
+  body.sheet-up .pstar:not(.on), body.sheet-up .local-time { opacity: .1; }
   .moon-card {
     position: absolute; z-index: 7; width: 248px; padding: 14px 16px 12px; border-radius: 16px;
     color: #fff; font-size: 13px; line-height: 1.45;
@@ -215,7 +225,7 @@
     .wordmark { top: calc(18px + env(safe-area-inset-top, 0px)); left: calc(20px + env(safe-area-inset-left, 0px)); font-size: 16px; }
     .mywork { top: calc(19px + env(safe-area-inset-top, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); font-size: 14px; }
     .pstar .pname { font-size: 15px; letter-spacing: .04em; top: 16px; }
-    .pstar .pline { top: 37px; font-size: 11px; }
+    .pstar .pline { top: 37px; font-size: 12.5px; white-space: normal; width: 150px; text-align: center; line-height: 1.3; }
     .pstar .hit { left: -34px; top: -30px; width: 68px; height: 78px; border-radius: 34px; }   /* a finger-sized target */
     .local-time { right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); font-size: 12px; opacity: .9; }
     .controls { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; padding: 5px 9px; border-radius: 10px; opacity: .72; }
@@ -240,6 +250,7 @@
   </div>
   <div class="person-hit" id="personHit" role="button" aria-label="Say hello"></div>
   <div class="say" id="say" aria-live="polite"></div>
+  <div class="scrim"></div>
   <div class="wordmark">Keeda's idea-isms</div>
   <div class="mywork">My work</div>
   <div id="pstars"></div>
@@ -247,9 +258,10 @@
   <div class="moon-ring" id="moonRing"></div>
   <div id="spots"></div>
   <div class="moon-card spot-card" id="spotCard" role="dialog"></div>
-  <svg class="thread" id="thread" aria-hidden="true"><defs><linearGradient id="threadG" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".7" stop-color="#ffe9c4" stop-opacity=".35"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></linearGradient></defs><line id="threadL" stroke="url(#threadG)" stroke-width="1.1" stroke-linecap="round"/></svg>
+  <svg class="thread" id="thread" aria-hidden="true"><defs><linearGradient id="threadG" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".75" stop-color="#ffe9c4" stop-opacity=".55"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></linearGradient><mask id="threadM" maskUnits="userSpaceOnUse"><rect x="-9999" y="-9999" width="99999" height="99999" fill="#fff"/><rect id="threadHole" rx="10" fill="#000"/></mask></defs><line id="threadL" mask="url(#threadM)" stroke="url(#threadG)" stroke-width="1.5" stroke-linecap="round"/></svg>
   <aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-hidden="true">
     <button class="sheet-x" id="sheetX" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="sheet-body">
     <div class="sheet-media" id="sheetMedia"></div>
     <p class="sheet-status" id="sheetStatus"></p>
     <h2 class="sheet-title" id="sheetTitle"></h2>
@@ -257,6 +269,7 @@
     <div class="sheet-rule"></div>
     <p class="sheet-about" id="sheetAbout"></p>
     <p class="sheet-tech" id="sheetTech"></p>
+    </div>
     <div class="sheet-foot"><span id="sheetLinks"></span><button class="sheet-next" id="sheetNext"></button></div>
   </aside>
   <div class="moon-card" id="moonCard" role="dialog" aria-label="Moon and sea conditions"></div>
@@ -315,17 +328,20 @@ const readControls = () => {
 readControls();
 
 // ---------- layout: the stage covers the window ----------
-let scale = 1, OX = 0, OY = 0;
-const PORTRAIT_SPAN = .53, PORTRAIT_CX = .555;   // upright phones: how much of the frame's width to show, centred on the island
+let scale = 1, OX = 0, OY = 0, EXT = 0;
+const PORTRAIT_SPAN = .5, PORTRAIT_CX = .548, PORTRAIT_HZ = .565, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
 const layout = () => {
   const w = innerWidth, h = innerHeight;
   const cover = Math.max(w / STAGE_W, h / STAGE_H);
   if (w / h < 1) {
     // upright phone or tablet: frame the island (not the middle of a wide painting), sit it low, and let the open sky above hold the stars
-    scale = Math.min(cover, Math.max(w / (PORTRAIT_SPAN * STAGE_W), h * .5 / STAGE_H));
+    // the waterline sits a little below the middle; water continues below the painting if the screen is taller than it
+    scale = Math.min(cover, Math.max(w / (PORTRAIT_SPAN * STAGE_W), h * .42 / STAGE_H));
     OX = Math.min(0, Math.max(w - STAGE_W * scale, w / 2 - PORTRAIT_CX * STAGE_W * scale));
-    OY = h - STAGE_H * scale;
-  } else { scale = cover; OX = w / 2 - STAGE_W * scale / 2; OY = h / 2 - STAGE_H * scale / 2; }
+    OY = Math.min(h * PORTRAIT_HZ - HZ * STAGE_H * scale, h - STAGE_H * scale * .9);
+    OY = Math.max(OY, h - STAGE_H * scale * (1 + MAX_EXT));
+    EXT = Math.max(0, (h - OY) / (STAGE_H * scale) - 1);
+  } else { scale = cover; OX = w / 2 - STAGE_W * scale / 2; OY = h / 2 - STAGE_H * scale / 2; EXT = 0; }
   stage.style.transform = `translate(${OX}px, ${OY}px) scale(${scale})`;
   const st = document.getElementById("stars").style, ext = Math.max(0, OY);
   st.setProperty("--sx", OX + "px"); st.setProperty("--sy", OY + "px");
@@ -393,6 +409,8 @@ const cloudSeed = rnd(dayNumber + 7) * 100;
 
 // ---------- WebGL helpers ----------
 const VERT = `attribute vec2 p; varying vec2 v; void main(){ v = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0.,1.); }`;
+// the world can reach below the painting (upright phones): v.y then runs past 1 into water continued from the painting's near edge
+const WVERT = `attribute vec2 p; varying vec2 v; uniform float EXT; void main(){ v = vec2(p.x*.5+.5, (.5-p.y*.5)*(1.+EXT)); gl_Position = vec4(p,0.,1.); }`;
 function makeGL(canvas) {
   const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: false });
   if (!gl) return null;
@@ -402,11 +420,11 @@ function makeGL(canvas) {
   gl.__quad = buf;
   return gl;
 }
-function program(gl, frag) {
+function program(gl, frag, vert = VERT) {
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
     if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
   const p = gl.createProgram();
-  gl.attachShader(p, sh(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, frag));
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vert)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, frag));
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   gl.useProgram(p);
@@ -643,8 +661,10 @@ uniform vec3 HAZE;
 uniform vec4 WX;                // storm, lightning flash, rain, 0
 uniform vec3 MOON;              // moon x, y in the frame, strength of its path on the water
 uniform vec3 STRIKE;            // where lightning hits the sea, and how bright
+uniform float EXT, MIRK;        // how far the world reaches below the painting, and how the painting's near water is folded down to fill it
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
 ${NOISE}
+vec2 mir(vec2 x) { return vec2(x.x, x.y > .99 ? .99 - (x.y - .99) * MIRK : x.y); }
 vec2 wave(vec2 P, float q, vec2 dir, float lam, float spd, float amp, float off){
   float fade = smoothstep(.0025, .012, lam * q * q / F);
   return dir * cos(dot(P, dir) * 6.2832 / lam + T * spd + off) * amp * fade;
@@ -699,7 +719,7 @@ float sAlpha(vec2 uv){
   return max(max(mk.r, mk.g), max(mk.b, mk.a));
 }
 void main(){
-  vec4 mk = texture2D(MASK, v);
+  vec4 mk = texture2D(MASK, mir(v));
   float sav = sAlpha(v);
   float m = mk.r * (1. - sav), skyA = mk.g * (1. - sav), shore = mk.b * (1. - sav);
   float alpha = 1. - skyA;
@@ -750,9 +770,9 @@ void main(){
       float near = smoothstep(.18, .6, q);
       slope += rs * WX.z * near * 1.6; r2 += rs * WX.z * near * .5;
     }
-    vec2 off = vec2(slope.x * .4, slope.y) * (.0030 + .010 * q) * m;
+    vec2 off = vec2(slope.x * .4, slope.y) * (.0030 + .010 * min(q, (1. - HZ) * F)) * m * MIRK / max(MIRK + 1.5 * max(v.y - 1., 0.), .001);   // below the painting the folded water bends less, so it never smears
     u = v + off; u.y = max(u.y, HZ + .003);
-    u = mix(v, u, smoothstep(.15, .7, texture2D(MASK, u).r) * (1. - sav));
+    u = mix(v, u, smoothstep(.15, .7, texture2D(MASK, mir(u)).r) * (1. - sav));
   }
   vec2 bu = (v - BOAT.xy) / BOAT.zw;
   if (bu.x > 0. && bu.x < 1. && bu.y > 0. && bu.y < 1.) {
@@ -766,16 +786,18 @@ void main(){
       u = mix(u, piv + d / vec2(A, 1.) - vec2(0., bob), bw);
     }
   }
-  vec3 c = texture2D(PLATE, u).rgb;
+  vec2 um = mir(u);
+  vec3 c = texture2D(PLATE, um).rgb;
   if (pw > 0.) c = mix(c, pc, pw * pa);
   // the settlement, painted in the day light
-  float sa = 0.; vec2 su = (u - SBOX.xy) / SBOX.zw; vec4 smk = vec4(0.);
+  float sa = 0.; vec2 su = (u - SBOX.xy) / SBOX.zw; vec4 smk = vec4(0.), gmk = vec4(0.);
   if (su.x > 0. && su.x < 1. && su.y > 0. && su.y < 1. && SON.x + SON.y + SON.z + SON.w > .001) {
     smk = texture2D(SMASK, su) * sReveal(su);
+    gmk = smk * vec4(1., smoothstep(.37, .29, su.y), 1., 1.);
     sa = max(max(smk.r, smk.g), max(smk.b, smk.a));
     if (sa > .001) {
       vec3 sd = texture2D(STRUCT, vec2(su.x, su.y * .2)).rgb;
-      sd *= 1. + .5 * dot(smk, SGLOW);                                    // its star is hovered
+      sd *= 1. + .1 * dot(gmk, SGLOW);                                    // its star is hovered
       c = mix(c, sd, sa);
     }
   }
@@ -794,7 +816,7 @@ void main(){
   vec3 seaK = vec3(1.);                 // how the light on the sea differs from the day painting (animals take it too)
   if (RELIT.x > .5) {
     // painted light for each time of day; the sea takes only their colour (blurred), so its own detail stays put
-    vec3 rn = texture2D(PN, u).rgb, ra = texture2D(PA, u).rgb, rd = texture2D(PD, u).rgb, rs = texture2D(PS, u).rgb;
+    vec3 rn = texture2D(PN, um).rgb, ra = texture2D(PA, um).rgb, rd = texture2D(PD, um).rgb, rs = texture2D(PS, um).rgb;
     float stormLit = W.z + .75 * (W.y + W.w) + .28 * W.x;
     float sw = WX.x * .9;
     vec3 lit = rn * W.x + ra * W.y + c * W.z + rd * W.w;
@@ -806,7 +828,7 @@ void main(){
       vec3 sk = texture2D(STRUCT, vec2(su.x, sy + .6)).rgb, ss = texture2D(STRUCT, vec2(su.x, sy + .8)).rgb;
       vec3 sl = sn * W.x + sw2 * W.y + c * W.z + sk * W.w;
       sl = mix(sl, ss * stormLit, sw);
-      sl *= 1. + .5 * dot(smk, SGLOW);
+      sl *= 1. + .1 * dot(gmk, SGLOW) * (.4 + .6 * NIGHT);
       lit = mix(lit, sl, sa);
     }
     if (va > .001) {
@@ -839,7 +861,7 @@ void main(){
     // fish, sharks, dolphins and the whale shark, seen through the moving surface
     vec2 ua = mix(v, u, .55);                     // the animals bend with the surface, a little less than the sand
     vec4 f = texture2D(SEA, vec2(ua.x, 1. - ua.y));   // render targets are stored upside down
-    float fa = f.a * m * smoothstep(.02, .10, q);
+    float fa = f.a * m * smoothstep(.02, .10, q) * step(ua.y, 1.);
     vec3 animal = f.rgb / max(f.a, .001);
     animal *= mix(vec3(dot(seaK, vec3(.333))), seaK, .5);
     vec3 seen = mix(animal, c * vec3(.55, .80, .86), .22 + .45 * WX.x);   // some of the water's colour between us and them (much more when a storm churns it)
@@ -896,12 +918,12 @@ void main(){
     float glint = smoothstep(.22, .5, n);
     c += vec3(1., .78, .46) * glint * col * SUN.z * .55 * m * (1. - WX.x);
     // the moon's path on the water
-    float mc = exp(-pow((v.x - MOON.x) / (.007 + .10 * (v.y - HZ)), 2.));
-    c += vec3(.72, .80, .95) * smoothstep(.12, .5, n) * mc * MOON.z * 1.5 * m * (1. - WX.x);
+    float mc = exp(-pow((v.x - MOON.x) / (.007 + .10 * (min(v.y, 1.) - HZ)), 2.));
+    c += vec3(.72, .80, .95) * smoothstep(.12, .5, n) * mc * MOON.z * 1.5 * m * (1. - WX.x) * (1. - .4 * smoothstep(.98, 1.4, v.y));
     // the night sky's faint light on the water
     c += vec3(.05, .08, .14) * NIGHT * m * (.4 + .6 * smoothstep(.0, .2, -slope.y + .05)) * (1. - smoothstep(.0, .3, q));
     // phosphorescence: each speck, and the light it throws on the sand, fish and whale shark around it
-    vec4 sk = texture2D(SPARK, vec2(u.x, 1. - u.y));
+    vec4 sk = texture2D(SPARK, vec2(u.x, 1. - u.y)) * step(u.y, 1.);
     vec3 murk = mix(c, vec3(.90, .91, .84) * (day * .92 + .05), .85);
     c = mix(c, murk, smoothstep(0., .9, sk.a) * .8 * m);                                                 // stirred-up sand
     c += vec3(.9, .96, 1.) * sk.b * (1.6 * day + .4) * m;                                            // loose scales catching the light
@@ -930,17 +952,20 @@ void main(){
   // a hovered star: its structure flares with a warm halo, the rest of the island steps back
   float gmax = max(max(SGLOW.x, SGLOW.y), max(SGLOW.z, SGLOW.w));
   if (gmax > .002) {
-    float mine = dot(smk, SGLOW) * sa, halo = 0.;
+    float mine = dot(gmk, SGLOW) * sa, halo = 0.;
     if (su.x > -.05 && su.x < 1.05 && su.y > -.05 && su.y < 1.05) {
       for (int i = 0; i < 8; i++) {
         float an = float(i) * .7854; vec2 o = vec2(cos(an), sin(an) * A) * .010 / SBOX.zw;
-        halo += dot(texture2D(SMASK, su + o) * sReveal(su + o), SGLOW);
+        halo += dot(texture2D(SMASK, su + o) * sReveal(su + o) * vec4(1., smoothstep(.37, .29, su.y + o.y), 1., 1.), SGLOW);
       }
       halo /= 8.;
     }
-    c *= 1. - .2 * gmax * (1. - mine);
-    c += vec3(1., .84, .58) * (mine * .09 + halo * (1. - mine) * .16) * (.9 + .1 * sin(T * 2.4)) * (1. + .6 * NIGHT);
+    float edge = clamp(halo - mine * .85, 0., 1.) * (1. - smoothstep(.05, .3, skyA)) * (1. - smoothstep(.02, .2, sa));   // the rim: where the structure's light spills just past its outline
+    c *= 1. - .3 * gmax * (1. - max(mine, edge * .8));
+    c += vec3(1., .84, .58) * (mine * .035 * NIGHT + edge * .16) * (.9 + .1 * sin(T * 2.4)) * (1. + .6 * NIGHT);
   }
+  // the water below the painting deepens towards us at night, which also hides the fold
+  c *= 1. - .5 * smoothstep(.97, 1.5, v.y) * (W.x + .5 * W.w);
   // land: the noon painting loses its late-afternoon pink, and the pale boulder no longer outshines the hut
   { float isl = (1. - smoothstep(.0, .3, m)) * (1. - skyA);
     c *= mix(vec3(1.), vec3(.90, .98, 1.06), isl * W.z * (1. - WX.x));
@@ -963,14 +988,15 @@ const cgl = makeGL(cloudCanvas), wgl = makeGL(worldCanvas);
 if (!cgl || !wgl) { document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:40%;width:100%;text-align:center'>This preview needs WebGL.</p>"); return; }
 const cu = program(cgl, CLOUD_FRAG);
 const stormSky = { ready: 0, amount: 0, zoom: 1.16 };
-const wu = program(wgl, WORLD_FRAG);
+const wu = program(wgl, WORLD_FRAG, WVERT);
 
 let quality = 1, cloudQuality = 0.5;
 function sizeCanvases() {
   const dpr = Math.min(devicePixelRatio || 1, 1.75);
   const px = STAGE_W * scale * dpr;
-  const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A);
-  if (worldCanvas.width !== wW) { worldCanvas.width = wW; worldCanvas.height = wH; }
+  const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A * (1 + EXT));
+  if (worldCanvas.width !== wW || worldCanvas.height !== wH) { worldCanvas.width = wW; worldCanvas.height = wH; }
+  worldCanvas.style.height = (100 * (1 + EXT)).toFixed(3) + "%";
   const cW = Math.round(Math.min(px * cloudQuality, 1600)), cH = Math.round(cW / A);
   if (cloudCanvas.width !== cW) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
 }
@@ -1027,6 +1053,15 @@ function stepSettle(dt) {
     }
     if (t > SETTLE_PLAN[3][0] + SETTLE_PLAN[3][1] + .5) { SETTLE.history = false; try { localStorage.setItem("island-settled", "1"); } catch (e) {} }
   }
+  // once per visit, after the island has settled, Looksy's star flares by itself for a moment, so it is clear the stars are the way in
+  if (!SETTLE.hinted && !SETTLE.history && SETTLE.ready && SETTLE.on[1] > .99) {
+    if (SETTLE.hintAt == null) SETTLE.hintAt = clock + 4;
+    if (clock > SETTLE.hintAt) {
+      SETTLE.hinted = true;
+      const ps = PSTARS[0];
+      if (!document.querySelector(".pstar.on") && !sheet.dataset.open) { ps.el.classList.add("on"); setTimeout(() => { if (sheet.dataset.open !== ps.name && !ps.el.matches(":hover")) ps.el.classList.remove("on"); }, 3200); }
+    }
+  }
   // a hovered star lights its structure
   const hov = document.querySelector(".pstar.on");
   const want = [0, 0, 0, 0]; if (hov) { const i = SETTLE.star[hov.dataset.name]; if (i != null) want[i] = 1; }
@@ -1069,7 +1104,7 @@ function stepVillager(dt, night) {
   }
   let pose = V.pose;
   if (V.state === "deck" && clock - V.lastMove < 6) {          // follow the cursor while it moves
-    const rc = worldCanvas.getBoundingClientRect();
+    const rc = stage.getBoundingClientRect();
     const px = rc.left + (V.box[0] + V.box[2] * .5) * rc.width, py = rc.top + (V.box[1] + V.box[3] * .3) * rc.height;
     pose = V.my < py - rc.height * .22 ? "up" : V.mx < px - rc.width * .03 ? "left" : "sit";
   }
@@ -1595,7 +1630,7 @@ function drawAboveWater() {
   gl.disable(gl.DEPTH_TEST);
 }
 function drawSeaLayer() {
-  const gl = wgl, W = worldCanvas.width, H = worldCanvas.height;
+  const gl = wgl, W = worldCanvas.width, H = Math.round(W / A);   // the painting's part only
   sizeTarget(gl, seaTarget, W, H, 2); sizeTarget(gl, sparkTarget, W, H, 3);
   gl.bindFramebuffer(gl.FRAMEBUFFER, seaTarget.fb); gl.viewport(0, 0, W, H);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1724,7 +1759,7 @@ const drops = []; let lastDrop = 0;
 addEventListener("pointermove", (e) => {
   const r = stage.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1) return;
+  if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1 + EXT) return;
   const qq = (y - HZ) * F, P = [(x - .5) * A * F / qq, 1 / qq];
   const now = performance.now() / 1000;
   if (now - lastDrop > 0.12) { lastDrop = now; drops.push([P[0], P[1], clock, 0.55]); if (drops.length > MAX_DROPS) drops.shift(); }
@@ -1733,7 +1768,7 @@ addEventListener("pointermove", (e) => {
 addEventListener("pointerdown", (e) => {
   const r = stage.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1 || e.target.closest(".controls") || e.target.closest(".moon-card") || spotAt(e)) return;
+  if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1 + EXT || e.target.closest(".controls") || e.target.closest(".moon-card") || spotAt(e)) return;
   const qq = (y - HZ) * F; drops.push([(x - .5) * A * F / qq, 1 / qq, clock, 1.0]); if (drops.length > MAX_DROPS) drops.shift();
 });
 
@@ -2176,7 +2211,11 @@ PSTARS.forEach((ps, i) => {
   hit.addEventListener("pointerenter", () => ps.el.classList.add("on"));
   hit.addEventListener("pointerleave", (e) => { if (e.pointerType === "touch") return; starCloseSoon(); if (sheet.dataset.open !== ps.name) ps.el.classList.remove("on"); });
   hit.addEventListener("pointerenter", () => clearTimeout(starTimer));
-  hit.addEventListener("pointerdown", (e) => { e.stopPropagation(); openProject(ps); });
+  hit.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    if (e.pointerType === "touch" && !ps.el.classList.contains("on") && !sheet.dataset.open) { PSTARS.forEach((o) => o.el.classList.remove("on")); ps.el.classList.add("on"); clearTimeout(starTimer); starTimer = setTimeout(() => ps.el.classList.remove("on"), 6000); return; }
+    openProject(ps);
+  });
   pstarsEl.appendChild(ps.el);
 });
 let starTimer = 0;
@@ -2242,8 +2281,10 @@ function starLayout() {
   const top = (mode === "upright" ? 76 : 58) + safeTop();
   if (mode === "upright") {
     // each star stands in the open sky straight above the thing it built: Looksy over the tower, Rig2Rescue over the ropes, the next one over the poles
-    const X = (u) => Math.max(58, Math.min(W - 62, ox + u * STAGE_W * scale)), Yb = (v, k) => { const b = Math.max(top + 90, oy + v * STAGE_H * scale - 34); return top + (b - top) * k; };
-    out.Looksy = [X(.482), Yb(.25, .5)]; out.Rig2Rescue = [X(.655), Yb(.35, .24)]; out["Next project"] = [X(.745), Yb(.37, .62)];
+    // they share the band from just under the header to just above the tower, spread out in height so names and pitches never meet
+    const X = (u) => Math.max(62, Math.min(W - 72, ox + u * STAGE_W * scale));
+    const b0 = Math.max(top + 10, H * .13), b1 = Math.max(b0 + 120, Math.min(H * .38, oy + .25 * STAGE_H * scale - 70)), Yb = (k) => b0 + (b1 - b0) * k;
+    out.Rig2Rescue = [X(.655), Yb(0)]; out.Looksy = [X(.482), Yb(.5)]; out["Next project"] = [X(.745), Yb(1)];
   } else {
     const bottom = Math.max(top + 90, oy + HZ * STAGE_H * scale - 52), h = bottom - top;     // the sky either side of the island
     out.Looksy = [W * .16, top + h * .42]; out.Rig2Rescue = [W * .63, top + h * .06]; out["Next project"] = [W * .87, top + h * .40];
@@ -2290,7 +2331,10 @@ function placeStars(w) {
   const si = on ? SETTLE.star[on.name] : null;
   if (on && si != null && SETTLE.on[si] > .9 && storm.level < .5) {
     const [tu, tv] = STRUCT_TOP[si], x2 = ox + tu * STAGE_W * scale, y2 = oy + tv * STAGE_H * scale - 6;
-    const x1 = on.sx, y1 = on.sy + 46, len = Math.hypot(x2 - x1, y2 - y1);
+    const x1 = on.sx, y1 = on.sy + 6, len = Math.hypot(x2 - x1, y2 - y1);
+    { // keep the thread off the name and its line
+      const nm = on.el.querySelector(".pname"), pl = on.el.querySelector(".pline"), hw = Math.max(nm.offsetWidth, pl.offsetWidth) / 2 + 8, hole = document.getElementById("threadHole");
+      hole.setAttribute("x", x1 - hw); hole.setAttribute("y", on.sy + 12); hole.setAttribute("width", 2 * hw); hole.setAttribute("height", 52); }
     if (y2 - y1 > 30) {
       const L = document.getElementById("threadL"), G = document.getElementById("threadG");
       L.setAttribute("x1", x1); L.setAttribute("y1", y1); L.setAttribute("x2", x2); L.setAttribute("y2", y2);
@@ -2394,6 +2438,7 @@ function frame(t) {
     wgl.uniform4f(wu.BOXC, person.box[0], person.box[1], person.box[2], person.box[3]);
     wgl.uniform2f(wu.LOOK, person.look * person.look * (3 - 2 * person.look), person.ready); }
   wgl.uniform4f(wu.W, w[0], w[1], w[2], w[3]);
+  wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
   wgl.uniform4fv(wu.D, dropData);
   wgl.uniform4f(wu.C, controls.waves, controls.ripples, controls.caustics, controls.cloudShadows);
