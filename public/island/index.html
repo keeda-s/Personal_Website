@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <base href="/island/">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Island prototype</title>
+<title>Keeda's idea-isms</title>
 <meta name="claude:search" content="A living scene of a small thatched village on a rocky island in clear tropical water, drawn live in the browser. Water, clouds, sea life, weather and light change with the time of day; a hut gets built, storms roll in, and hovering the moon shows its phase with local sea conditions. Like an ambient diorama or a calm screensaver you sit and watch.">
 <link rel="stylesheet" href="sky-controls.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -63,6 +63,7 @@
     color: rgba(255,255,255,.92); font-size: 17px; letter-spacing: .03em;
     text-shadow: 0 1px 12px rgba(0,0,0,.25);
   }
+  html:not(.show-controls) .controls { display: none !important; }
   .controls {
     position: absolute; left: 14px; bottom: 14px; z-index: 6;
     font-size: 12px; color: #fff;
@@ -170,6 +171,7 @@
   .stage canvas.bolt { pointer-events: none; }
   .stage canvas.bolt.far { -webkit-mask: url(masks2-open.png) 0 0 / 100% 100% no-repeat; mask: url(masks2-open.png) 0 0 / 100% 100% no-repeat; }
 </style>
+<script>if(location.search.indexOf("controls")>-1)document.documentElement.classList.add("show-controls")</script>
 </head>
 <body>
 <div class="scene" id="scene">
