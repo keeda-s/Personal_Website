@@ -145,6 +145,49 @@
   }
   html.bright .pstar.on .pname { filter: drop-shadow(0 1px 1.5px rgba(8,22,52,.75)) drop-shadow(0 0 16px rgba(10,34,80,.5)) brightness(1.08); }
   html.bright .local-time, html.bright .wordmark, html.bright .mywork { text-shadow: 0 1px 2px rgba(6,20,44,.55), 0 0 14px rgba(6,24,56,.4); }
+  /* a project's own pane of glass: beside the scene on wide screens, up from the bottom on phones */
+  .thread { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; opacity: 0; transition: opacity .5s; }
+  .thread.on { opacity: 1; }
+  .thread line { stroke-dasharray: var(--len, 400); stroke-dashoffset: var(--len, 400); transition: stroke-dashoffset .9s cubic-bezier(.2,.7,.2,1); }
+  .thread.on line { stroke-dashoffset: 0; }
+  .sheet { position: fixed; z-index: 20; right: 20px; top: 50%; width: 400px; max-height: calc(100% - 40px); overflow-y: auto; box-sizing: border-box;
+    padding: 34px 34px 26px; border-radius: 26px; color: #fff;
+    background: linear-gradient(160deg, rgba(var(--tint, 30,40,70), .40), rgba(var(--tint, 30,40,70), .22));
+    border: 1px solid rgba(255,255,255,.16); box-shadow: 0 30px 80px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18);
+    -webkit-backdrop-filter: blur(22px) saturate(1.35); backdrop-filter: blur(22px) saturate(1.35);
+    opacity: 0; pointer-events: none; transform: translate(24px, -50%); transition: opacity .45s, transform .7s cubic-bezier(.2,.7,.2,1); }
+  .sheet.open { opacity: 1; pointer-events: auto; transform: translate(0, -50%); }
+  .sheet-x { position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; border: 0; background: none; color: rgba(255,255,255,.75); font-size: 15px; cursor: pointer; }
+  .sheet-x:hover { color: #fff; }
+  .sheet-x:focus { outline: none; } .sheet-x:focus-visible { outline: 1px solid rgba(255,255,255,.45); outline-offset: -6px; border-radius: 50%; }
+  .sheet-x svg { display: block; margin: auto; }
+  .sheet-media { margin: -8px -8px 22px; border-radius: 16px; overflow: hidden; aspect-ratio: 2 / 1; background: rgba(255,255,255,.06); }
+  .sheet-media:empty { display: none; }
+  .sheet-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .sheet-status { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: rgba(255,255,255,.8); }
+  .sheet-status i { width: 6px; height: 6px; border-radius: 50%; background: #6ee7b7; box-shadow: 0 0 10px #6ee7b7; }
+  .sheet-status i.dev { background: #fde68a; box-shadow: 0 0 10px #fde68a; } .sheet-status i.soon { background: rgba(255,255,255,.6); box-shadow: none; }
+  .sheet-title { margin: 14px 0 0; font-family: "Playfair Display", Georgia, serif; font-weight: 500; font-size: 46px; line-height: 1; letter-spacing: .02em; }
+  .sheet-tag { margin: 12px 0 0; font-size: 17px; font-weight: 300; line-height: 1.45; color: rgba(255,255,255,.92); }
+  .sheet-rule { height: 1px; margin: 22px 0; background: linear-gradient(90deg, rgba(255,255,255,.3), transparent); }
+  .sheet-about { margin: 0; font-size: 14px; font-weight: 300; line-height: 1.75; color: rgba(255,255,255,.82); }
+  .sheet-tech { margin: 18px 0 0; font-size: 12px; letter-spacing: .04em; line-height: 1.6; color: rgba(255,255,255,.66); }
+  .sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 26px; flex-wrap: wrap; }
+  .sheet-foot a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: 999px; color: #fff; text-decoration: none; font-size: 13.5px; letter-spacing: .04em;
+    background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.24); box-shadow: inset 0 1px 0 rgba(255,255,255,.2); transition: background .3s; }
+  .sheet-foot a:hover { background: rgba(255,255,255,.2); }
+  .sheet-next { margin-left: auto; min-height: 44px; border: 0; background: none; color: rgba(255,255,255,.72); font: inherit; font-size: 12.5px; letter-spacing: .08em; cursor: pointer; }
+  .sheet-next:hover { color: #fff; }
+  @media (max-width: 699px), (max-height: 519px) {
+    .sheet { left: 10px; right: 10px; top: auto; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); width: auto; max-height: 80%; padding: 30px 24px 20px;
+      transform: translateY(28px); border-radius: 26px; }
+    .sheet.open { transform: none; }
+    .sheet-title { font-size: 38px; }
+    .sheet-tag { font-size: 16px; }
+    .sheet-media { aspect-ratio: 2.6 / 1; margin-bottom: 18px; }
+  }
+  @media (max-height: 519px) { .sheet { left: auto; width: 380px; max-height: calc(100% - 20px); top: 10px; bottom: 10px; } }
+  body.sheet-up .pstar:not(.on), body.sheet-up .local-time { opacity: .25; }
   .moon-card {
     position: absolute; z-index: 7; width: 248px; padding: 14px 16px 12px; border-radius: 16px;
     color: #fff; font-size: 13px; line-height: 1.45;
@@ -204,6 +247,18 @@
   <div class="moon-ring" id="moonRing"></div>
   <div id="spots"></div>
   <div class="moon-card spot-card" id="spotCard" role="dialog"></div>
+  <svg class="thread" id="thread" aria-hidden="true"><defs><linearGradient id="threadG" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".7" stop-color="#ffe9c4" stop-opacity=".35"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/></linearGradient></defs><line id="threadL" stroke="url(#threadG)" stroke-width="1.1" stroke-linecap="round"/></svg>
+  <aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-hidden="true">
+    <button class="sheet-x" id="sheetX" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="sheet-media" id="sheetMedia"></div>
+    <p class="sheet-status" id="sheetStatus"></p>
+    <h2 class="sheet-title" id="sheetTitle"></h2>
+    <p class="sheet-tag" id="sheetTag"></p>
+    <div class="sheet-rule"></div>
+    <p class="sheet-about" id="sheetAbout"></p>
+    <p class="sheet-tech" id="sheetTech"></p>
+    <div class="sheet-foot"><span id="sheetLinks"></span><button class="sheet-next" id="sheetNext"></button></div>
+  </aside>
   <div class="moon-card" id="moonCard" role="dialog" aria-label="Moon and sea conditions"></div>
   <details class="controls" id="controls">
     <summary>Preview controls</summary>
@@ -261,7 +316,7 @@ readControls();
 
 // ---------- layout: the stage covers the window ----------
 let scale = 1, OX = 0, OY = 0;
-const PORTRAIT_SPAN = .46, PORTRAIT_CX = .56;   // upright phones: how much of the frame's width to show, centred on the island
+const PORTRAIT_SPAN = .53, PORTRAIT_CX = .555;   // upright phones: how much of the frame's width to show, centred on the island
 const layout = () => {
   const w = innerWidth, h = innerHeight;
   const cover = Math.max(w / STAGE_W, h / STAGE_H);
@@ -720,7 +775,7 @@ void main(){
     sa = max(max(smk.r, smk.g), max(smk.b, smk.a));
     if (sa > .001) {
       vec3 sd = texture2D(STRUCT, vec2(su.x, su.y * .2)).rgb;
-      sd *= 1. + .35 * dot(smk, SGLOW);                                    // its star is hovered
+      sd *= 1. + .5 * dot(smk, SGLOW);                                    // its star is hovered
       c = mix(c, sd, sa);
     }
   }
@@ -751,7 +806,7 @@ void main(){
       vec3 sk = texture2D(STRUCT, vec2(su.x, sy + .6)).rgb, ss = texture2D(STRUCT, vec2(su.x, sy + .8)).rgb;
       vec3 sl = sn * W.x + sw2 * W.y + c * W.z + sk * W.w;
       sl = mix(sl, ss * stormLit, sw);
-      sl *= 1. + .35 * dot(smk, SGLOW);
+      sl *= 1. + .5 * dot(smk, SGLOW);
       lit = mix(lit, sl, sa);
     }
     if (va > .001) {
@@ -787,8 +842,8 @@ void main(){
     float fa = f.a * m * smoothstep(.02, .10, q);
     vec3 animal = f.rgb / max(f.a, .001);
     animal *= mix(vec3(dot(seaK, vec3(.333))), seaK, .5);
-    vec3 seen = mix(animal, c * vec3(.55, .80, .86), .22);   // some of the water's colour between us and them
-    c = mix(c, seen, fa);
+    vec3 seen = mix(animal, c * vec3(.55, .80, .86), .22 + .45 * WX.x);   // some of the water's colour between us and them (much more when a storm churns it)
+    c = mix(c, seen, fa * (1. - .55 * WX.x));
     { vec2 cpa = P * vec2(1.6, 2.6) + slope * .15;
       c += vec3(.8, .97, 1.) * caustic(cpa * 3.1) * .14 * fa * C.z * day * (W.z + .6 * W.y + .5 * W.w) * (1. - WX.x * .85); }   // sunlight rippling over their backs
     // moving light on the sea floor, strongest close by and in clear shallows
@@ -872,6 +927,29 @@ void main(){
     float ref = exp(-pow((v.x - STRIKE.x + slope.x * .004) / .0035, 2.)) * step(STRIKE.y, v.y) * exp(-(v.y - STRIKE.y) * 18.);
     c += vec3(.75, .80, 1.) * STRIKE.z * ref * (.5 + .5 * n2(vec2(v.y * 700., T * 9.))) * .8;
   }
+  // a hovered star: its structure flares with a warm halo, the rest of the island steps back
+  float gmax = max(max(SGLOW.x, SGLOW.y), max(SGLOW.z, SGLOW.w));
+  if (gmax > .002) {
+    float mine = dot(smk, SGLOW) * sa, halo = 0.;
+    if (su.x > -.05 && su.x < 1.05 && su.y > -.05 && su.y < 1.05) {
+      for (int i = 0; i < 8; i++) {
+        float an = float(i) * .7854; vec2 o = vec2(cos(an), sin(an) * A) * .010 / SBOX.zw;
+        halo += dot(texture2D(SMASK, su + o) * sReveal(su + o), SGLOW);
+      }
+      halo /= 8.;
+    }
+    c *= 1. - .2 * gmax * (1. - mine);
+    c += vec3(1., .84, .58) * (mine * .09 + halo * (1. - mine) * .16) * (.9 + .1 * sin(T * 2.4)) * (1. + .6 * NIGHT);
+  }
+  // land: the noon painting loses its late-afternoon pink, and the pale boulder no longer outshines the hut
+  { float isl = (1. - smoothstep(.0, .3, m)) * (1. - skyA);
+    c *= mix(vec3(1.), vec3(.90, .98, 1.06), isl * W.z * (1. - WX.x));
+    float lum = dot(c, vec3(.3, .59, .11));
+    c -= isl * (1. - sa) * .5 * max(lum - .6, 0.); }
+  // the distant islands on the horizon fall into shadow at night (they were painted catching light)
+  float farBand = smoothstep(HZ - .045, HZ - .012, v.y) * (1. - smoothstep(HZ + .004, HZ + .012, v.y));
+  float farLand = farBand * (1. - smoothstep(.0, .3, m)) * (1. - sa) * (1. - smoothstep(.25, .30, v.x) * (1. - smoothstep(.80, .85, v.x)));
+  c *= 1. - .55 * farLand * (W.x + .5 * W.y * 0. + .3 * W.w);
   // far haze settles on the distant water and islands
   float far = 1. - smoothstep(.0, .035, abs(v.y - HZ));
   c = mix(c, HAZE, far * .35 * (1. - W.x * .6) * m);
@@ -1877,10 +1955,11 @@ function placeMoon(weightsNow, stormLevel) {
   if (mode === "pinned" || fast) H = ((phase * 6 + 12 - transit / 2) % 12) - 6;   // previews: keep it in view
   const up = Math.abs(H) < 6 ? 1 : 0, t = (H + 6) / 12;
   moonPos = { x: 0.12 + 0.76 * t, y: HZ - 0.03 - 0.40 * Math.sin(Math.PI * t), up };
-  if (document.documentElement.dataset.layout && document.documentElement.dataset.layout !== "wide") {
-    // a phone sees only the middle of the frame: run its path across what is on screen, and never under a project's name
+  if (document.documentElement.dataset.layout) {
+    // a phone sees only the middle of the frame: run its path across what is on screen; on any screen, never under a project's name
     const ox0 = OX, oy0 = OY, S = STAGE_W * scale;
-    let sx = innerWidth * (.1 + .8 * t), sy = oy0 + moonPos.y * STAGE_H * scale;
+    const wide = document.documentElement.dataset.layout === "wide";
+    let sx = wide ? ox0 + moonPos.x * S : innerWidth * (.1 + .8 * t), sy = oy0 + moonPos.y * STAGE_H * scale;
     sy = Math.max(sy, 70 + safeTop() + MOON_R * scale);
     for (let pass = 0; pass < 3; pass++) for (const ps of PSTARS) {
       if (ps.sx == null) continue;
@@ -2009,8 +2088,8 @@ drawMoon(); setInterval(drawMoon, 60000);
 
 // ---------- the island's projects: each one is a thing you can point at and open ----------
 const SPOTS = [
-  { name: "Looksy", line: "Live", box: [.512, .39, .128, .165], ready: () => build.state === "after" && params.has("spots") },
-  { name: "Rig2Rescue", line: "In development", box: [.466, .295, .046, .19], ready: () => params.has("spots") },
+  { name: "Looksy", line: "Finds the products in any Instagram post", box: [.512, .39, .128, .165], ready: () => build.state === "after" && params.has("spots") },
+  { name: "Rig2Rescue", line: "A rope access training game, in development", box: [.466, .295, .046, .19], ready: () => params.has("spots") },
   { name: "Next project", line: "Coming soon", box: [.512, .612, .19, .062], ready: () => params.has("spots") },
 ];   // rings on island things: kept for comparison behind ?spots; the projects live in the sky
 const spotsEl = document.getElementById("spots"), spotCard = document.getElementById("spotCard");
@@ -2064,9 +2143,9 @@ addEventListener("pointerdown", (e) => {
 
 // ---------- the projects as stars ----------
 const PSTARS = [
-  { name: "Looksy", line: "Live", x: .285, y: .15, mx: .22, my: .15, col: [255, 228, 186], size: 1.06 },
-  { name: "Rig2Rescue", line: "In development", x: .655, y: .10, mx: .62, my: .06, col: [196, 218, 255], size: .94 },
-  { name: "Next project", line: "Soon", x: .845, y: .29, mx: .84, my: .20, col: [214, 226, 255], size: .6, soon: true },
+  { name: "Looksy", line: "Finds the products in any Instagram post", x: .285, y: .15, mx: .22, my: .15, col: [255, 228, 186], size: 1.06 },
+  { name: "Rig2Rescue", line: "A rope access training game, in development", x: .655, y: .10, mx: .62, my: .06, col: [196, 218, 255], size: .94 },
+  { name: "Next project", line: "Something new is forming", x: .845, y: .29, mx: .84, my: .20, col: [214, 226, 255], size: .6, soon: true },
 ];
 const pstarsEl = document.getElementById("pstars");
 function drawStar(c, col, k) {
@@ -2095,7 +2174,7 @@ PSTARS.forEach((ps, i) => {
   drawStar(ps.canvas, ps.col.join(","), 1);
   const hit = ps.el.querySelector(".hit");
   hit.addEventListener("pointerenter", () => ps.el.classList.add("on"));
-  hit.addEventListener("pointerleave", (e) => { if (e.pointerType === "touch") return; starCloseSoon(); if (spotCard.dataset.open !== ps.name) ps.el.classList.remove("on"); });
+  hit.addEventListener("pointerleave", (e) => { if (e.pointerType === "touch") return; starCloseSoon(); if (sheet.dataset.open !== ps.name) ps.el.classList.remove("on"); });
   hit.addEventListener("pointerenter", () => clearTimeout(starTimer));
   hit.addEventListener("pointerdown", (e) => { e.stopPropagation(); openProject(ps); });
   pstarsEl.appendChild(ps.el);
@@ -2103,27 +2182,53 @@ PSTARS.forEach((ps, i) => {
 let starTimer = 0;
 function starCloseSoon() {
   clearTimeout(starTimer);
-  starTimer = setTimeout(() => { spotCard.classList.remove("open"); spotCard.dataset.open = ""; PSTARS.forEach((o) => o.el.classList.remove("on")); }, 450);
+  starTimer = setTimeout(() => { PSTARS.forEach((o) => o.name !== sheet.dataset.open && o.el.classList.remove("on")); }, 450);
 }
 spotCard.addEventListener("pointerenter", () => clearTimeout(starTimer));
 spotCard.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch" && PSTARS.some((o) => o.name === spotCard.dataset.open)) starCloseSoon(); });
+const PROJECTS = {
+  Looksy: { status: "Live", cls: "", img: "project-looksy.webp",
+    tag: "An AI agent that finds the products in social media posts.",
+    about: "Send Looksy a post or reel on Instagram and it spots the items in it, then finds where to buy them. It runs entirely inside Instagram messages, so there is nothing to install.",
+    tech: ["Computer vision", "LLM agents", "Supabase", "n8n", "Instagram API"], links: [["Try it on Instagram", "https://instagram.com/trylooksy"]] },
+  Rig2Rescue: { status: "In development", cls: "dev",
+    tag: "A rope access training game, with 3D knot tying inside it.",
+    about: "Rig2Rescue trains the skills rope access and rescue technicians rely on. Inside the game, each knot is a 3D rope you tie step by step, then dress and set, with notes on what it is for and what to check before loading.",
+    tech: ["Unity", "three.js", "Python", "Supabase"], links: [] },
+  "Next project": { status: "Coming soon", cls: "soon",
+    tag: "Something new is forming.",
+    about: "The bamboo frame on the island is going up for it. When it ships, it gets its own star and its own place on the island.",
+    tech: [], links: [] },
+};
+const sheet = document.getElementById("sheet");
+const $s = (id) => document.getElementById(id);
 function openProject(ps) {
   clearTimeout(starTimer);
   PSTARS.forEach((o) => o !== ps && o.el.classList.remove("on")); ps.el.classList.add("on");
-  spotCard.innerHTML = "";
-  const h = document.createElement("h3"); h.textContent = ps.name;
-  const sub = document.createElement("div"); sub.className = "sub"; sub.textContent = ps.line;
-  const note = document.createElement("div"); note.className = "note"; note.textContent = "On the site this opens the project's card, as it does now.";
-  spotCard.append(h, sub, note);
-  const r = ps.el.getBoundingClientRect();
-  if (innerWidth < 700) { spotCard.style.left = (innerWidth - (spotCard.offsetWidth || 280)) / 2 + "px"; spotCard.style.top = Math.min(innerHeight - 180, r.top + 70) + "px"; }
-  else { spotCard.style.left = Math.max(12, Math.min(innerWidth - 260, r.left - 124)) + "px"; spotCard.style.top = Math.min(innerHeight - 160, r.top + 64) + "px"; }
-  spotCard.classList.add("open"); spotCard.dataset.open = ps.name;
+  const P = PROJECTS[ps.name];
+  $s("sheetMedia").innerHTML = P.img ? `<img alt="" src="${P.img}">` : "";
+  $s("sheetStatus").innerHTML = `<i class="${P.cls}"></i>`; $s("sheetStatus").append(P.status);
+  $s("sheetTitle").textContent = ps.name; $s("sheetTag").textContent = P.tag; $s("sheetAbout").textContent = P.about;
+  $s("sheetTech").textContent = P.tech.join(" \u00b7 ");
+  $s("sheetLinks").innerHTML = "";
+  for (const [label, href] of P.links) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.innerHTML = `<span></span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M7 17 17 7M8 7h9v9"/></svg>`; a.firstChild.textContent = label; $s("sheetLinks").appendChild(a); }
+  const i = PSTARS.indexOf(ps), next = PSTARS[(i + 1) % PSTARS.length];
+  $s("sheetNext").textContent = "Next \u00b7 " + next.name; $s("sheetNext").onclick = (e) => { e.stopPropagation(); openProject(next); };
+  sheet.classList.add("open"); sheet.setAttribute("aria-hidden", "false"); sheet.dataset.open = ps.name; document.body.classList.add("sheet-up");
+  sheet.scrollTop = 0; setTimeout(() => $s("sheetX").focus({ preventScroll: true }), 60);
 }
+function closeSheet() {
+  if (!sheet.dataset.open) return;
+  sheet.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); sheet.dataset.open = ""; document.body.classList.remove("sheet-up");
+  PSTARS.forEach((o) => o.el.classList.remove("on"));
+}
+$s("sheetX").addEventListener("click", (e) => { e.stopPropagation(); closeSheet(); });
+sheet.addEventListener("pointerdown", (e) => e.stopPropagation());
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
 addEventListener("pointerdown", (e) => {
   if (e.target.closest && (e.target.closest(".pstar") || e.target.closest(".moon-card"))) return;
+  if (sheet.dataset.open) { closeSheet(); return; }
   PSTARS.forEach((o) => o.el.classList.remove("on"));
-  if (spotCard.dataset.open && PSTARS.some((o) => o.name === spotCard.dataset.open)) { spotCard.classList.remove("open"); spotCard.dataset.open = ""; }
 });
 // Where the three stars sit. A wide screen shows the whole painting, so they keep their places in it.
 // A phone sees only part of it: they then share out the open sky that is actually on screen,
@@ -2138,7 +2243,7 @@ function starLayout() {
   if (mode === "upright") {
     // each star stands in the open sky straight above the thing it built: Looksy over the tower, Rig2Rescue over the ropes, the next one over the poles
     const X = (u) => Math.max(58, Math.min(W - 62, ox + u * STAGE_W * scale)), Yb = (v, k) => { const b = Math.max(top + 90, oy + v * STAGE_H * scale - 34); return top + (b - top) * k; };
-    out.Looksy = [X(.482), Yb(.25, .52)]; out.Rig2Rescue = [X(.655), Yb(.35, .16)]; out["Next project"] = [X(.745), Yb(.37, .74)];
+    out.Looksy = [X(.482), Yb(.25, .5)]; out.Rig2Rescue = [X(.655), Yb(.35, .24)]; out["Next project"] = [X(.745), Yb(.37, .62)];
   } else {
     const bottom = Math.max(top + 90, oy + HZ * STAGE_H * scale - 52), h = bottom - top;     // the sky either side of the island
     out.Looksy = [W * .16, top + h * .42]; out.Rig2Rescue = [W * .63, top + h * .06]; out["Next project"] = [W * .87, top + h * .40];
@@ -2168,7 +2273,7 @@ function placeStars(w) {
   placeStructureHits();
   const ox = OX, oy = OY, narrow = innerWidth < 700;
   // brightest at night; by day they still show, faint, the way Venus does
-  const k = 0.55 + 0.45 * Math.min(1, w[0] + 0.5 * (w[1] + w[3]));
+  const k = (0.55 + 0.45 * Math.min(1, w[0] + 0.5 * (w[1] + w[3]))) * (1 - .6 * storm.level);   // an overcast sky veils them
   const L = starLayout();
   for (const ps of PSTARS) {
     const [x, y] = L[ps.name];
@@ -2180,7 +2285,21 @@ function placeStars(w) {
       : 0.9 + 0.1 * Math.pow(Math.max(0, Math.sin(clock * 1.3)), 8) + 0.06 * Math.pow(Math.max(0, Math.sin(clock * 1.3 - .5)), 8);
     ps.canvas.style.opacity = (k * tw).toFixed(3);
   }
+  // a thread of light from the lit star down to the thing it built
+  const on = PSTARS.find((o) => o.el.classList.contains("on")), th = document.getElementById("thread");
+  const si = on ? SETTLE.star[on.name] : null;
+  if (on && si != null && SETTLE.on[si] > .9 && storm.level < .5) {
+    const [tu, tv] = STRUCT_TOP[si], x2 = ox + tu * STAGE_W * scale, y2 = oy + tv * STAGE_H * scale - 6;
+    const x1 = on.sx, y1 = on.sy + 46, len = Math.hypot(x2 - x1, y2 - y1);
+    if (y2 - y1 > 30) {
+      const L = document.getElementById("threadL"), G = document.getElementById("threadG");
+      L.setAttribute("x1", x1); L.setAttribute("y1", y1); L.setAttribute("x2", x2); L.setAttribute("y2", y2);
+      G.setAttribute("x1", x1); G.setAttribute("y1", y1); G.setAttribute("x2", x2); G.setAttribute("y2", y2);
+      if (!th.classList.contains("on")) { th.style.setProperty("--len", len.toFixed(0)); th.getBoundingClientRect(); th.classList.add("on"); }
+    } else th.classList.remove("on");
+  } else th.classList.remove("on");
 }
+const STRUCT_TOP = [null, [.482, .25], [.655, .35], [.745, .37]];   // the top of the tower, the ropes' tripod and the bamboo frame, in the frame
 
 // ---------- the frame loop ----------
 let resizeNext = false, clock = 0, cloudClock = 0, last = performance.now(), slowFrames = 0, frameN = 0;
