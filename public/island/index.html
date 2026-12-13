@@ -176,6 +176,15 @@
   .sheet-title { margin: 14px 0 0; font-family: "Playfair Display", Georgia, serif; font-weight: 500; font-size: 46px; line-height: 1; letter-spacing: .02em; }
   .sheet-tag { margin: 12px 0 0; font-size: 17px; font-weight: 300; line-height: 1.45; color: rgba(255,255,255,.92); }
   .sheet-rule { height: 1px; margin: 22px 0; background: linear-gradient(90deg, rgba(255,255,255,.3), transparent); }
+  .sheet-stats { display: flex; flex-wrap: wrap; gap: 14px 26px; margin: 0 0 20px; }
+  .sheet-stats:empty { display: none; }
+  .sheet-stats div { display: flex; flex-direction: column-reverse; gap: 4px; min-width: 0; }
+  .sheet-stats dt { font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: rgba(255,255,255,.66); }
+  .sheet-stats dd { margin: 0; font-family: "Playfair Display", Georgia, serif; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; color: #fff; }
+  .sheet-stats dd small { display: block; margin-top: 6px; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px; line-height: 1.4; color: rgba(255,255,255,.72); max-width: 300px; }
+  .sheet-stats .live { width: 100%; flex-direction: row; align-items: center; gap: 8px; font-size: 11.5px; letter-spacing: .04em; color: rgba(255,255,255,.75); }
+  .sheet-stats .live i { width: 6px; height: 6px; border-radius: 50%; background: #6ee7b7; box-shadow: 0 0 8px #6ee7b7; animation: livepulse 2s ease-in-out infinite; }
+  @keyframes livepulse { 50% { opacity: .35; } }
   .sheet-about { margin: 0; font-size: 14px; font-weight: 300; line-height: 1.75; color: rgba(255,255,255,.82); }
   .sheet-tech { margin: 18px 0 0; font-size: 12px; letter-spacing: .04em; line-height: 1.6; color: rgba(255,255,255,.66); }
   .sheet-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 22px; flex-wrap: wrap; }
@@ -270,6 +279,7 @@
     <h2 class="sheet-title" id="sheetTitle"></h2>
     <p class="sheet-tag" id="sheetTag"></p>
     <div class="sheet-rule"></div>
+    <dl class="sheet-stats" id="sheetStats"></dl>
     <p class="sheet-about" id="sheetAbout"></p>
     <p class="sheet-tech" id="sheetTech"></p>
     </div>
@@ -1075,7 +1085,7 @@ const SETTLED = [1, 1, 1, 1]; window.__settle = SETTLE;
 const SETTLE_PLAN = [[3.0, 4.0], [8.2, 3.2], [12.6, 2.6], [16.2, 2.4]];   // start and length (s) for home, tower, ropes, poles
 (function () {
   let seen = false; try { seen = localStorage.getItem("island-settled") === "1"; } catch (e) {}
-  SETTLE.history = params.has("settle") || (!seen && !params.has("bare"));
+  SETTLE.history = params.has("settle") || (!seen && !params.has("bare") && !params.has("p"));
   if (!SETTLE.history && !params.has("bare")) SETTLE.on = SETTLED.slice();
 })();
 function stepSettle(dt) {
@@ -2262,20 +2272,55 @@ function starCloseSoon() {
 spotCard.addEventListener("pointerenter", () => clearTimeout(starTimer));
 spotCard.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch" && PSTARS.some((o) => o.name === spotCard.dataset.open)) starCloseSoon(); });
 const PROJECTS = {
-  Looksy: { status: "Live", cls: "", img: "project-looksy.webp",
+  Looksy: { status: "Live", cls: "", img: "project-looksy.webp", stats: "looksy", slug: "looksy",
     tag: "An AI agent that finds the products in social media posts.",
     about: "Send Looksy a post or reel on Instagram and it spots the items in it, then finds where to buy them. It runs entirely inside Instagram messages, so there is nothing to install.",
     tech: ["Computer vision", "LLM agents", "Supabase", "n8n", "Instagram API"], links: [["Try it on Instagram", "https://instagram.com/trylooksy"]] },
-  Rig2Rescue: { status: "In development", cls: "dev",
+  Rig2Rescue: { status: "In development", cls: "dev", stats: "rig2rescue", slug: "rig2rescue",
     tag: "A rope access training game, with 3D knot tying inside it.",
     about: "Rig2Rescue trains the skills rope access and rescue technicians rely on. Inside the game, each knot is a 3D rope you tie step by step, then dress and set, with notes on what it is for and what to check before loading.",
     tech: ["Unity", "three.js", "Python", "Supabase"], links: [] },
-  "Next project": { status: "Coming soon", cls: "soon",
+  "Next project": { status: "Coming soon", cls: "soon", slug: "next",
     tag: "Something new is forming.",
     about: "The bamboo frame on the island is going up for it. When it ships, it gets its own star and its own place on the island.",
     tech: [], links: [] },
 };
 const sheet = document.getElementById("sheet");
+// live numbers from the site's own API (on the real site; inside the preview there is no API, and the section simply stays away)
+const statCache = {};
+const ago = (iso) => { const s = Math.max(0, (Date.now() - new Date(iso)) / 1000); return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
+async function loadStats(kind) {
+  if (statCache[kind]) return statCache[kind];
+  const r = await fetch(kind === "looksy" ? "/api/looksy-stats" : "/api/rig2rescue-progress", { cache: "no-store" });
+  if (!r.ok) throw new Error(r.status);
+  const d = await r.json();
+  const out = [];
+  if (kind === "looksy" && typeof d.searches === "number") {
+    if (d.lastSearchAt) out.push({ live: "Last search " + ago(d.lastSearchAt) });
+    out.push({ label: "Searches", n: d.searches }, { label: "People", n: d.people }, { label: "Products spotted", n: d.productsSpotted });
+  } else if (kind === "rig2rescue" && typeof d.commitsLast30Days === "number") {
+    if (d.lastUpdate) out.push({ live: "Last worked on " + ago(d.lastUpdate) });
+    out.push({ label: "Updates in 30 days", n: d.commitsLast30Days });
+    if (d.latestChange) out.push({ label: "Latest change", text: d.latestChange });
+  }
+  if (!out.length) throw new Error("empty");
+  return (statCache[kind] = out);
+}
+function showStats(P, name) {
+  const el = $s("sheetStats"); el.innerHTML = "";
+  if (!P.stats) return;
+  loadStats(P.stats).then((rows) => {
+    if (sheet.dataset.open !== name) return;
+    for (const r of rows) {
+      const div = document.createElement("div");
+      if (r.live) { div.className = "live"; div.innerHTML = "<i></i><span></span>"; div.lastChild.textContent = r.live; el.appendChild(div); continue; }
+      const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = r.label;
+      if (r.text) { const sm = document.createElement("small"); sm.textContent = r.text; dd.appendChild(sm); div.style.width = "100%"; }
+      else { dd.textContent = "0"; const t0 = performance.now(), end = r.n; const tick = (t) => { const k = Math.min(1, (t - t0) / 1400), e = 1 - Math.pow(1 - k, 3); dd.textContent = Math.round(end * e).toLocaleString(); if (k < 1 && sheet.dataset.open === name) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+      div.append(dt, dd); el.appendChild(div);
+    }
+  }).catch(() => {});
+}
 const $s = (id) => document.getElementById(id);
 function openProject(ps) {
   clearTimeout(starTimer);
@@ -2285,6 +2330,8 @@ function openProject(ps) {
   $s("sheetStatus").innerHTML = `<i class="${P.cls}"></i>`; $s("sheetStatus").append(P.status);
   $s("sheetTitle").textContent = ps.name; $s("sheetTag").textContent = P.tag; $s("sheetAbout").textContent = P.about;
   $s("sheetTech").textContent = P.tech.join(" \u00b7 ");
+  sheet.dataset.open = ps.name; showStats(P, ps.name);
+  try { const q = new URLSearchParams(location.search); q.set("p", P.slug); history.replaceState(null, "", location.pathname + "?" + q); } catch (e) {}
   $s("sheetLinks").innerHTML = "";
   for (const [label, href] of P.links) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.innerHTML = `<span></span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M7 17 17 7M8 7h9v9"/></svg>`; a.firstChild.textContent = label; $s("sheetLinks").appendChild(a); }
   const i = PSTARS.indexOf(ps), next = PSTARS[(i + 1) % PSTARS.length];
@@ -2295,11 +2342,15 @@ function openProject(ps) {
 function closeSheet() {
   if (!sheet.dataset.open) return;
   sheet.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); sheet.dataset.open = ""; document.body.classList.remove("sheet-up");
+  try { const q = new URLSearchParams(location.search); q.delete("p"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); } catch (e) {}
   PSTARS.forEach((o) => o.el.classList.remove("on"));
 }
 $s("sheetX").addEventListener("click", (e) => { e.stopPropagation(); closeSheet(); });
 sheet.addEventListener("pointerdown", (e) => e.stopPropagation());
 addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+// a share link (?p=looksy, ?p=rig2rescue, ?p=next) opens straight onto that project
+{ const want = params.get("p"); const name = want && Object.keys(PROJECTS).find((k) => PROJECTS[k].slug === want);
+  if (name) { SETTLE.hinted = true; setTimeout(() => { const ps = PSTARS.find((o) => o.name === name); if (ps) openProject(ps); }, 1400); } }
 addEventListener("pointerdown", (e) => {
   if (e.target.closest && (e.target.closest(".pstar") || e.target.closest(".moon-card"))) return;
   if (sheet.dataset.open) { closeSheet(); return; }

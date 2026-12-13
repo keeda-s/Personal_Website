@@ -19,7 +19,7 @@ export async function GET() {
   try {
     const { data, error } = await supabase
       .from("user_searches")
-      .select("meta_user_id, products_detected")
+      .select("meta_user_id, products_detected, timestamp")
       .range(0, 49999)
 
     if (error) throw error
@@ -28,10 +28,19 @@ export async function GET() {
     const people = new Set(rows.map((row) => row.meta_user_id).filter(Boolean)).size
     const productsSpotted = rows.reduce((sum, row) => sum + (row.products_detected ?? 0), 0)
 
+    // Newest search time, as an ISO string (null when there are no rows).
+    let latest = 0
+    for (const row of rows) {
+      const t = row.timestamp ? Date.parse(row.timestamp) : NaN
+      if (!Number.isNaN(t) && t > latest) latest = t
+    }
+    const lastSearchAt = latest ? new Date(latest).toISOString() : null
+
     return NextResponse.json({
       searches: rows.length,
       people,
       productsSpotted,
+      lastSearchAt,
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to fetch Looksy stats."
