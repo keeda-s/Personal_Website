@@ -1,0 +1,2203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/island/">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Island prototype</title>
+<meta name="claude:search" content="A living scene of a small thatched village on a rocky island in clear tropical water, drawn live in the browser. Water, clouds, sea life, weather and light change with the time of day; a hut gets built, storms roll in, and hovering the moon shows its phase with local sea conditions. Like an ambient diorama or a calm screensaver you sit and watch.">
+<link rel="stylesheet" href="sky-controls.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap">
+<style>
+  /*
+   * Controls for the living island. Change these to tune the scene.
+   */
+  :root {
+    --island-waves: 1;          /* wave strength on the water; 0 = glassy */
+    --island-ripples: 1;        /* rings under the pointer */
+    --island-caustics: 1;       /* moving light on the sea floor */
+    --island-cloud-speed: 1;    /* how fast clouds drift and change shape */
+    --island-cloud-shadows: 1;  /* moving cloud shadows on the island and water */
+    --island-fish: 1;           /* 0 = no fish, sharks or whale shark */
+    --island-glow: 1;           /* phosphorescence at night */
+    --island-lights: 1;         /* lamps on the island at night */
+  }
+  /* The night sky over the island: the same controls as the site's sky. */
+  .hero-frame {
+    --sky-galaxy-core-x: 0.58;
+    --sky-galaxy-core-y: 0.52;
+    --sky-galaxy-top-x: 0.34;
+    --sky-horizon-fade-start: 0.42;
+    --sky-horizon-fade-end: 0.6;
+    --sky-adaptive-sharpness: 0;   /* the island scene is heavy, so frames run long; keep the stars at the screen's full sharpness */
+  }
+
+  html, body { margin: 0; height: 100%; background: #05070d; overflow: hidden; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .scene { position: fixed; inset: 0; overflow: hidden; }
+  .sky-base { position: absolute; inset: 0; }
+  .stage {
+    position: absolute; left: 50%; top: 50%; width: 1928px; height: 1072px;
+    transform-origin: 0 0;
+  }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stars {
+    position: absolute; inset: 0;
+    /* second layer: a hole where the moon is, so stars pass behind it, never over it */
+    --moon-hole: radial-gradient(circle var(--moon-r, 0px) at var(--moon-x, -99px) var(--moon-y, -99px), rgba(0,0,0,var(--moon-keep, 0)) 96%, #000 100%);
+    -webkit-mask: url(masks2-sky.png) center / cover no-repeat, var(--moon-hole);
+    -webkit-mask-composite: source-in;
+    mask: url(masks2-sky.png) center / cover no-repeat, var(--moon-hole);
+    mask-composite: intersect;
+  }
+  .stars .hero-frame { position: absolute; inset: 0; }
+  /* the sky's own layout rules from the site (app/styles/hero-sky.css); without them the canvas showed at twice its size, which blurred it */
+  .hero-night-sky { position: absolute; z-index: 4; inset: 0; overflow: hidden; pointer-events: none; }
+  .hero-night-sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .hero-meteor { position: absolute; height: 1.5px; border-radius: 999px; opacity: 0;
+    background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(196,214,255,.5) 62%, #fff 100%);
+    filter: drop-shadow(0 0 4px rgba(190,215,255,.7)); transform-origin: 0 50%; will-change: transform, opacity; }
+  .wordmark, .mywork {
+    position: absolute; top: 22px; left: 26px; z-index: 5; font-family: "Playfair Display", Georgia, serif;
+    color: rgba(255,255,255,.92); font-size: 17px; letter-spacing: .03em;
+    text-shadow: 0 1px 12px rgba(0,0,0,.25);
+  }
+  .controls {
+    position: absolute; left: 14px; bottom: 14px; z-index: 6;
+    font-size: 12px; color: #fff;
+    background: rgba(10,16,28,.42); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,.14); border-radius: 12px; padding: 8px 10px;
+    max-width: calc(100vw - 52px);
+  }
+  .controls summary { cursor: pointer; opacity: .8; list-style: none; }
+  .controls summary::-webkit-details-marker { display: none; }
+  .controls .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+  .controls button {
+    font: inherit; color: #fff; background: rgba(255,255,255,.1);
+    border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 4px 10px; cursor: pointer;
+  }
+  .controls button[aria-pressed="true"] { background: rgba(255,255,255,.32); }
+  .controls .label { opacity: .65; margin-right: 2px; }
+  .controls .clock { opacity: .7; margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .moon { position: absolute; left: 0; top: 0; pointer-events: none; mix-blend-mode: screen; transform-origin: 0 0; }
+  .local-time {
+    position: absolute; right: 24px; bottom: 20px; z-index: 5; font: inherit; font-size: 13px;
+    color: rgba(255,255,255,.78); padding: 6px 2px; pointer-events: none;
+    font-variant-numeric: tabular-nums; text-shadow: 0 1px 10px rgba(0,0,0,.35); letter-spacing: .02em;
+  }
+  /* the ring the moon wears when you point at it, as on the current site */
+  .moon-ring { position: absolute; left: 0; top: 0; z-index: 4; border-radius: 50%; pointer-events: none; opacity: 0; transform: scale(.82);
+    transition: opacity .22s ease, transform .22s ease; }
+  .moon-ring::before { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1px solid rgba(224,238,255,.30);
+    box-shadow: 0 0 32px rgba(190,220,255,.26), inset 0 0 18px rgba(190,220,255,.10); }
+  .moon-ring::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; filter: blur(2px);
+    background: radial-gradient(circle, rgba(210,230,255,.20), transparent 62%); }
+  .moon-ring.on { opacity: 1; transform: scale(1); }
+  /* things on the island you can open: a soft ring and the name when pointed at, and a gentle ping now and then */
+  .spot { position: absolute; z-index: 4; pointer-events: none; border-radius: 50%; }
+  .spot .ring { position: absolute; inset: 0; border-radius: inherit; border: 1px solid rgba(236,244,255,.34);
+    box-shadow: 0 0 26px rgba(200,225,255,.22), inset 0 0 22px rgba(200,225,255,.10);
+    opacity: 0; transform: scale(.9); transition: opacity .25s ease, transform .25s ease; }
+  .spot.on .ring { opacity: 1; transform: scale(1); }
+  .spot .ping { position: absolute; inset: 0; border-radius: inherit; border: 1px solid rgba(236,244,255,.5); opacity: 0; }
+  .spot.ping-now .ping { animation: spot-ping 2.6s ease-out; }
+  @keyframes spot-ping { 0% { opacity: 0; transform: scale(.7); } 25% { opacity: .55; } 100% { opacity: 0; transform: scale(1.35); } }
+  .spot .name { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translate(-50%, 4px); white-space: nowrap;
+    font-size: 15px; font-weight: 600; letter-spacing: .02em; color: rgba(255,255,255,.92);
+    text-shadow: 0 1px 14px rgba(0,0,0,.35), 0 0 18px rgba(200,225,255,.35); opacity: 0; transition: opacity .25s, transform .25s; }
+  .spot.on .name { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { .spot.ping-now .ping { animation: none; } }
+  .mywork { left: auto; right: 26px; font-size: 15px; opacity: .9; }
+  /* the projects: three stars that stay in the same place at every hour, with their names in glass */
+  .pstar { position: absolute; z-index: 5; width: 0; height: 0; cursor: pointer; }
+  .person-hit { position: absolute; z-index: 4; cursor: pointer; border-radius: 40% 40% 20% 20%; }
+  .say { position: absolute; z-index: 6; pointer-events: none; max-width: 240px; padding: 9px 13px; border-radius: 14px 14px 14px 4px;
+    font: 14px/1.35 "Playfair Display", Georgia, serif; color: rgba(255,255,255,.95); letter-spacing: .01em;
+    background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.22); box-shadow: 0 6px 28px rgba(0,10,30,.18);
+    -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+    opacity: 0; transform: translateY(6px) scale(.98); filter: blur(4px); transition: opacity .7s, transform .7s, filter .7s; }
+  .say.on { opacity: 1; transform: none; filter: none; transition: opacity .3s, transform .3s, filter .3s; }
+  .pstar canvas { position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; mix-blend-mode: screen; pointer-events: none;
+    transition: transform .35s ease, filter .35s ease; }
+  .pstar .hit { position: absolute; left: -26px; top: -26px; width: 52px; height: 72px; border-radius: 26px; }
+  .pstar .pname { position: absolute; left: 0; top: 18px; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+    font-family: "Playfair Display", Georgia, serif; font-size: 17px; font-weight: 500; letter-spacing: .035em;
+    color: rgba(255,255,255,.86); filter: drop-shadow(0 1px 1.5px rgba(3,6,30,.55)) drop-shadow(0 0 14px rgba(196,214,255,.38)); transition: filter .4s, opacity .4s; }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    .pstar .pname { background: linear-gradient(180deg, rgba(255,255,255,.98) 0%, rgba(232,239,255,.66) 38%, rgba(214,226,255,.40) 58%, rgba(255,255,255,.85) 100%);
+      -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-text-stroke: .6px rgba(255,255,255,.45); }
+  }
+  .pstar .pline { position: absolute; left: 0; top: 42px; transform: translate(-50%, -3px); white-space: nowrap; pointer-events: none;
+    font-size: 12px; color: rgba(255,255,255,.8); text-shadow: 0 1px 10px rgba(0,0,0,.45); opacity: 0; transition: opacity .3s, transform .3s; }
+  .pstar.on canvas { transform: scale(1.35); filter: brightness(1.25); }
+  .pstar.on .pname { filter: drop-shadow(0 1px 1.5px rgba(3,6,30,.55)) drop-shadow(0 0 16px rgba(214,228,255,.75)) brightness(1.22); }
+  .pstar.on .pline { opacity: 1; transform: translate(-50%, 0); }
+  .pstar.soon .pname { opacity: .7; }
+  .moon-card {
+    position: absolute; z-index: 7; width: 248px; padding: 14px 16px 12px; border-radius: 16px;
+    color: #fff; font-size: 13px; line-height: 1.45;
+    background: rgba(12,18,32,.38); backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    border: 1px solid rgba(255,255,255,.16); box-shadow: 0 12px 40px rgba(0,0,0,.25);
+    opacity: 0; transform: scale(1.04); filter: blur(6px); pointer-events: none;
+    transition: opacity .7s ease, transform .7s ease, filter .7s ease;    /* it dissolves away when you move off */
+  }
+  .moon-card.open { opacity: 1; transform: none; filter: none; pointer-events: auto; transition: opacity .25s, transform .25s, filter .25s; }
+  .moon-card h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
+  .moon-card .sub { opacity: .7; margin-bottom: 8px; }
+  .moon-card dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+  .moon-card dt { opacity: .62; }
+  .moon-card dd { margin: 0; }
+  .moon-card .note { opacity: .6; font-size: 12px; margin-top: 8px; }
+  .moon-card button { font: inherit; font-size: 12px; color: #fff; opacity: .75; background: none; border: 0; padding: 8px 0 0; text-decoration: underline; cursor: pointer; }
+  .stage canvas.rain { pointer-events: none; }
+  /* while a card is open the other names step back, so nothing shows through it */
+  .pstar { transition: opacity .4s; }
+  body.card-up .pstar:not(.on) { opacity: .18; }
+  /* phones: room around everything, safe areas respected, and the quiet things quieter */
+  :root { --safe-top: env(safe-area-inset-top, 0px); }
+  @media (max-width: 699px), (max-height: 519px) {
+    .wordmark { top: calc(18px + env(safe-area-inset-top, 0px)); left: calc(20px + env(safe-area-inset-left, 0px)); font-size: 16px; }
+    .mywork { top: calc(19px + env(safe-area-inset-top, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); font-size: 14px; }
+    .pstar .pname { font-size: 15px; letter-spacing: .04em; top: 16px; }
+    .pstar .pline { top: 37px; font-size: 11px; }
+    .pstar .hit { left: -34px; top: -30px; width: 68px; height: 78px; border-radius: 34px; }   /* a finger-sized target */
+    .local-time { right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); font-size: 12px; opacity: .8; }
+    .controls { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; padding: 5px 9px; border-radius: 10px; opacity: .72; }
+    .controls[open] { opacity: 1; }
+    .moon-card { width: min(248px, calc(100vw - 32px)); }
+  }
+  .stage canvas.bolt { pointer-events: none; }
+  .stage canvas.bolt.far { -webkit-mask: url(masks2-open.png) 0 0 / 100% 100% no-repeat; mask: url(masks2-open.png) 0 0 / 100% 100% no-repeat; }
+</style>
+</head>
+<body>
+<div class="scene" id="scene">
+  <div class="sky-base" id="skyBase"></div>
+  <div class="stars" id="stars"><div class="hero-frame"><div id="night-sky-host"></div></div></div>
+  <canvas id="moon" class="moon" width="192" height="192"></canvas>
+  <div class="stage" id="stage">
+    <canvas id="clouds"></canvas>
+    <canvas id="world"></canvas>
+    <canvas id="bolt" class="bolt"></canvas>
+    <canvas id="rain" class="rain"></canvas>
+  </div>
+  <div class="person-hit" id="personHit" role="button" aria-label="Say hello"></div>
+  <div class="say" id="say" aria-live="polite"></div>
+  <div class="wordmark">Keeda's idea-isms</div>
+  <div class="mywork">My work</div>
+  <div id="pstars"></div>
+  <div class="local-time" id="localTime"></div>
+  <div class="moon-ring" id="moonRing"></div>
+  <div id="spots"></div>
+  <div class="moon-card spot-card" id="spotCard" role="dialog"></div>
+  <div class="moon-card" id="moonCard" role="dialog" aria-label="Moon and sea conditions"></div>
+  <details class="controls" id="controls">
+    <summary>Preview controls</summary>
+    <div class="row"><span class="label">Time</span>
+      <button data-time="now" aria-pressed="true">Now</button>
+      <button data-time="1">Dawn</button>
+      <button data-time="2">Day</button>
+      <button data-time="3">Dusk</button>
+      <button data-time="0">Night</button>
+      <button id="fast" aria-pressed="false">Fast day</button>
+      <span class="clock" id="clock"></span>
+    </div>
+    <div class="row"><span class="label">Sea</span>
+      <button id="btnFish">Fish</button>
+      <button id="btnShark">Shark chase</button>
+      <button id="btnCatch">Shark catch</button>
+      <button id="btnWhale">Whale shark</button>
+      <button id="btnDolphins">Dolphins</button>
+    </div>
+    <div class="row"><span class="label">Island</span>
+      <button id="btnBuild">Build the hut</button>
+    </div>
+    <div class="row"><span class="label">Sky</span>
+      <button id="btnStorm" aria-pressed="false">Thunderstorm</button>
+    </div>
+  </details>
+</div>
+
+<script>
+(() => {
+"use strict";
+const STAGE_W = 1928, STAGE_H = 1072, A = STAGE_W / STAGE_H;
+const HZ = 0.5911;   // horizon height in the frame (0 top, 1 bottom)
+const F = 2.2;       // how wide the view is; matches the lake
+const MAX_DROPS = 12;
+const params = new URLSearchParams(location.search);
+
+const stage = document.getElementById("stage");
+const skyBase = document.getElementById("skyBase");
+const cssVar = (name, fallback) => {
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+  return Number.isFinite(v) ? v : fallback;
+};
+let controls = {};
+const readControls = () => {
+  controls = {
+    waves: cssVar("--island-waves", 1), ripples: cssVar("--island-ripples", 1),
+    caustics: cssVar("--island-caustics", 1), cloudSpeed: cssVar("--island-cloud-speed", 1),
+    cloudShadows: cssVar("--island-cloud-shadows", 1), fish: cssVar("--island-fish", 1),
+    glow: cssVar("--island-glow", 1), lights: cssVar("--island-lights", 1),
+  };
+  (params.get("set") || "").split(",").forEach((kv) => { const [k, v] = kv.split(":"); if (k in controls) controls[k] = +v; });
+};
+readControls();
+
+// ---------- layout: the stage covers the window ----------
+let scale = 1;
+const layout = () => {
+  const w = innerWidth, h = innerHeight;
+  scale = Math.max(w / STAGE_W, h / STAGE_H);
+  stage.style.transform = `translate(${-STAGE_W * scale / 2}px, ${-STAGE_H * scale / 2}px) scale(${scale})`;
+  sizeCanvases();
+  placePerson();
+};
+// the person on the rock: a hit area over them, and where their words appear
+function placePerson() {
+  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2;
+  const X = (u) => ox + u * STAGE_W * scale, Y = (v) => oy + v * STAGE_H * scale;
+  const hit = document.getElementById("personHit"), say = document.getElementById("say");
+  if (!hit) return;
+  hit.style.left = X(.15) + "px"; hit.style.top = Y(.515) + "px";
+  hit.style.width = (X(.265) - X(.15)) + "px"; hit.style.height = (Y(.80) - Y(.515)) + "px";
+  hit.style.display = X(.265) < 0 || !params.has("person") ? "none" : "";   // the person on the rock is shelved (keeda, 12:46): only with ?person
+  say.style.left = Math.max(12, X(.225)) + "px"; say.style.bottom = (innerHeight - Y(.50)) + "px";
+}
+
+// ---------- time of day: 0 night, 1 dawn, 2 day, 3 dusk ----------
+const KEYS = [[0, 0], [4.5, 0], [6, 1], [8, 2], [16.5, 2], [18.25, 3], [19.75, 4], [24, 4]];
+const phaseFromHour = (h) => {
+  for (let i = 1; i < KEYS.length; i++) {
+    if (h <= KEYS[i][0]) {
+      const [h0, p0] = KEYS[i - 1], [h1, p1] = KEYS[i];
+      return (p0 + (p1 - p0) * (h - h0) / (h1 - h0 || 1)) % 4;
+    }
+  }
+  return 0;
+};
+const localPhase = () => { const d = new Date(); return phaseFromHour(d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600); };
+const PIN = { night: 0, dawn: 1, day: 2, dusk: 3 };
+let mode = params.get("time") in PIN ? "pinned" : "now";
+let target = mode === "pinned" ? PIN[params.get("time")] : localPhase();
+let phase = target, fast = false;
+const weights = (p) => {
+  const w = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    let d = Math.abs(p - i); d = Math.min(d, 4 - d);
+    w[i] = Math.max(0, 1 - d);
+  }
+  const s = w[0] + w[1] + w[2] + w[3];
+  return w.map((x) => x / s);
+};
+const mixC = (w, list) => [0, 1, 2].map((k) => w[0] * list[0][k] + w[1] * list[1][k] + w[2] * list[2][k] + w[3] * list[3][k]);
+//                night            dawn             day              dusk
+const SKY_TOP  = [[4, 7, 18],      [70, 92, 140],   [84, 128, 176],  [38, 52, 100]];
+const SKY_MID  = [[9, 15, 34],     [178, 150, 168], [128, 166, 200], [176, 118, 128]];
+const SKY_HZ   = [[20, 29, 52],    [246, 196, 168], [196, 196, 196], [255, 168, 112]];
+const SUN_COL  = [[.20, .24, .36], [1, .84, .78],   [1, .97, .92],   [1, .66, .40]];
+const AMB_COL  = [[.05, .07, .12], [.56, .56, .70], [.72, .78, .88], [.42, .35, .46]];
+const SUN_DIR  = [[.2, .6],        [-.6, -1],       [-.35, -1],      [.55, 1]];
+
+// a different sky every day: how cloudy, picked by the date
+const dayNumber = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
+const rnd = (n) => { const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
+// about one day in six has a clear sky, not a cloud anywhere
+const clearDay = rnd(dayNumber + 3) < 0.17;
+const coverage = params.has("clouds") ? parseFloat(params.get("clouds")) : clearDay ? -0.1 : 0.36 + rnd(dayNumber) * 0.5; // below 0 = none, 1 heavy
+const cloudSeed = rnd(dayNumber + 7) * 100;
+
+// ---------- WebGL helpers ----------
+const VERT = `attribute vec2 p; varying vec2 v; void main(){ v = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0.,1.); }`;
+function makeGL(canvas) {
+  const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: false });
+  if (!gl) return null;
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.__quad = buf;
+  return gl;
+}
+function program(gl, frag) {
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, VERT)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, frag));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  gl.useProgram(p);
+  const loc = gl.getAttribLocation(p, "p");
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(p, info.name); }
+  u.__prog = p; u.__loc = loc;
+  return u;
+}
+function texture(gl, unit, source, repeat) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (source) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  return t;
+}
+
+const NOISE = `
+float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
+float h31(vec3 p){ p = fract(p*.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+float n3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x), mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x), f.y),
+             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x), mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x), f.y), f.z); }
+`;
+
+// ---------- clouds: drawn live, every frame; they drift, grow and dissolve ----------
+const CLOUD_FRAG = `
+precision highp float;
+varying vec2 v;
+uniform float T, COV, SEED, LOD;
+uniform vec3 SUNC, AMB, HAZE;
+uniform vec2 SDIR;
+uniform vec4 SUN;   // x, y, how much shows, size
+uniform float STORM;
+uniform vec4 DECK;  // the storm's dark base on the cloud plane: x, z, radius, how much
+uniform vec3 FLASH; // lightning: x, y, brightness
+uniform vec4 CELL;  // the storm cloud: x in the frame, size, boiling time, how much of it there is
+uniform sampler2D SKYS;  // a painted storm sky (a shelf cloud rolling over), from the top of the frame to just below the horizon
+uniform vec4 SKYP;       // x: how much of it has formed, y: how close it has come (zoom), z: loaded
+const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
+${NOISE}
+float fbm2(vec2 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*n2(p); p=p*2.02+vec2(3.1,1.7); a*=.5; } return s; }
+float fbm3(vec3 p, float detail){ float s=0., a=.5;
+  for(int i=0;i<6;i++){ float k = i < 3 ? 1. : detail; s+=a*(n3(p)*k + .5*(1.-k)); p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; } return s; }
+float density(vec2 P, vec2 w, float detail){
+  float n = fbm3(vec3(P + w, T*.010 + SEED), detail);
+  float c = mix(.66, .40, mix(COV, 1.02, STORM));
+  return smoothstep(c, c + .17, n + .05*n2(P*7.));
+}
+void main(){
+  float h = HZ - v.y;
+  if (h <= 0.) { gl_FragColor = vec4(0.); return; }
+  float q = h * F;
+  vec2 P = vec2((v.x - .5) * A / q, 1. / q) * 1.9;
+  P += vec2(T * .022, T * .006);                       // wind
+  float detail = clamp(q * 3.2, 0., 1.) * LOD;           // far clouds lose fine detail, as the eye does
+  vec2 w = vec2(fbm2(P*.7 + vec2(0., T*.003)), fbm2(P*.7 + vec2(5.2, 1.3) - T*.0025)) * .8;
+  float amount = smoothstep(-.05, .12, COV + STORM);       // a clear day has no cloud at all
+  float d = density(P, w, detail) * amount;
+  // sun or moon on the cloud: thinner towards the light = a bright edge
+  float d2 = density(P + normalize(SDIR) * .12, w, detail * .6);
+  float light = clamp(.55 + 1.9 * (d - d2), 0., 1.25);
+  float core = d * d;
+  vec3 col = mix(AMB * .78, SUNC, light) * (1. - .22 * core);
+  // storm cloud: heavy, dark underneath, little light getting through
+  float g = dot(col, vec3(.33));
+  col = mix(col, vec3(g) * vec3(.80, .84, .92) * (.62 - .25 * core), STORM * .85);
+  col += SUNC * .35 * (1. - d) * d * 4. * SUN.z;           // silver lining when the sun is low in front
+  // high, thin cloud
+  float ci = smoothstep(.55, .9, fbm2(vec2(P.x * .5, P.y * 2.2) * 1.6 + vec2(T * .006, 0.) + SEED)) * .35 * max(COV, 0.);
+  // haze near the horizon
+  float haze = 1. - smoothstep(.0, .12, h);
+  col = mix(col, HAZE, haze * .75);
+  float a = d * (1. - smoothstep(.0, .012, -h + .012) * 0.) * smoothstep(.0, .02, h);
+  vec3 cc = mix(SUNC, HAZE, .5);
+  vec3 outc = col * a + cc * ci * (1. - a);
+  float outa = a + ci * (1. - a);
+  // ---- the storm: one towering, boiling cloud that grows, darkens and rolls overhead
+  float day2 = clamp(dot(SUNC, vec3(.33)) * 1.3, 0., 1.);
+  vec3 deep = mix(vec3(.022, .028, .040), vec3(.07, .085, .10), day2);        // the base, nearly black
+  vec3 slate = mix(vec3(.05, .06, .085), vec3(.25, .28, .34), day2);          // the body: rich blue-grey
+  if (DECK.w > .001) {
+    // the storm's base: a heavy, turbulent, sagging ceiling, a real region on the cloud plane, so it rises
+    // from the horizon as it comes, closes over the sky, and slides away behind us when it has passed
+    vec2 Pp = vec2((v.x - .5) * A / q, 1. / q);                   // plane position, without the wind drift
+    float tex = fbm2(Pp * 1.1 + vec2(T * .015, 0.) + SEED);
+    float dist = length((Pp - DECK.xy) * vec2(.8, 1.));
+    float farTop = (n2(vec2(v.x * A * 7., T * .015 + SEED)) - .5) * (1. - smoothstep(.0, .2, h)) * 1.4;   // a lumpy top when it is still far off
+    float k = smoothstep(.0, .9, DECK.z - dist + (tex - .5) * 1.6 + farTop) * DECK.w * smoothstep(.0, .012, h);
+    // the ordinary clouds near the storm are drawn into it: they darken and thicken before the base takes them over
+    float pull = smoothstep(-2.2, .4, DECK.z - dist) * DECK.w;
+    outc = mix(outc, mix(slate, deep, .4) * outa, pull * .85);
+    float inner = smoothstep(.0, 2.5, DECK.z - dist);
+    // the underside: big rolling lumps, churning and drifting, shaded like real cloud (lit on the side facing the
+    // bright gap at the horizon, dark in the folds), with pouches hanging under the leading part
+    vec2 flow = vec2(T * .028, T * .009);
+    vec2 wq = Pp * .5 + flow * .6;
+    vec2 wr = vec2(fbm2(wq + vec2(1.7, 9.2) + T * .006), fbm2(wq + vec2(8.3, 2.8) - T * .005));
+    vec3 bp = vec3(Pp * .85 + wr * 1.6 + flow, T * .03 + SEED);
+    float roll = fbm3(bp, detail);
+    float rollL = fbm3(bp + vec3(.0, -.09, .0), detail * .6);
+    float shade = clamp(.5 + (roll - rollL) * 5., 0., 1.);
+    float pouch = smoothstep(.55, .85, n2(Pp * 6. + wr * 3. + flow * 2.)) * smoothstep(2.2, .3, DECK.z - dist);
+    vec3 dk = mix(deep, slate * 1.15, clamp(shade * .75 + roll * .45 - inner * .25, 0., 1.));
+    dk *= .78 + .5 * roll;
+    dk = mix(dk, deep * .7, pouch * (1. - shade) * .6);
+    dk += slate * .35 * pouch * shade;
+    // the shelf at the leading edge: banded, a little lighter, like a roll of cloud being pushed ahead
+    float lead = smoothstep(.9, .0, DECK.z - dist) * smoothstep(-.2, .1, DECK.z - dist);
+    float bands = .5 + .5 * sin((DECK.z - dist) * 16. + roll * 6.);
+    dk = mix(dk, slate * (1.1 + .5 * bands) + SUNC * .05, lead * .55);
+    // light from the clear sky beyond, under the base, along the horizon
+    dk = mix(dk, HAZE * .62 + SUNC * .06, (1. - smoothstep(.0, .11, h)) * .55);
+    // lightning lights the base from inside, in pockets
+    if (FLASH.z > .001) {
+      float fr = length(vec2((v.x - FLASH.x) * A, v.y - FLASH.y));
+      dk += vec3(.62, .68, .95) * FLASH.z * exp(-fr * 4.) * (.25 + roll * roll * 2.2);
+    }
+    outc = mix(outc, dk, k); outa = max(outa, k);
+  }
+  if (CELL.w > .001 && h > -.01) {
+    float S = CELL.y;
+    vec2 q = vec2((v.x - CELL.x) * A, h) / S;          // x across the cloud, height above the horizon
+    if (abs(q.x) < 1.6 && q.y < 1.2) {
+      float hh = q.y;
+      vec3 bp = vec3(q * 4.2 + vec2(0., -CELL.z * .015), CELL.z * .05);
+      float b = fbm3(bp * .7, 1.);                                  // the big boiling forms
+      float bl = fbm3(bp * .7 + vec3(normalize(SDIR) * .25, 0.), .6);   // the same, a little towards the light
+      float qx = q.x - smoothstep(.45, 1., hh) * .35;                            // the wind drags the top sideways
+      float tower = .40 + .05 * hh - .08 * smoothstep(.35, .62, hh);
+      float anvil = smoothstep(.62, .84, hh) * (.5 + 1.2 * (hh - .62));          // spreads out flat at the top
+      float halfw = max(tower, anvil);
+      float edge = halfw - abs(qx) + (b - .5) * .55;
+      float top = .98 - hh + (b - .5) * .30 - smoothstep(.75, .98, hh) * abs(qx) * .15;
+      float base = hh - .14 + (b - .5) * .03;
+      float cd = smoothstep(.0, .05, edge) * smoothstep(.0, .05, top) * smoothstep(.0, .015, base) * CELL.w;
+      float up = clamp((hh - .14) / .8, 0., 1.);
+      float lit = clamp(.55 + (b - bl) * 2.2, 0., 1.) * smoothstep(-.05, .25, edge) * .5 + .5 * smoothstep(.2, .9, up);
+      vec3 cc = mix(deep, slate, up * .8 + b * .35);
+      cc = mix(cc, SUNC * .95 + AMB * .2, lit * smoothstep(.3, .9, up) * .62 * (.2 + .8 * day2));  // sunlit crowns: gold at dusk, white by day, faint at night
+      cc = mix(cc, HAZE * .7, (1. - smoothstep(.0, .5, S)) * .35);                  // far away it sits in the haze
+      cc += vec3(.0, .012, .015) * (1. - up);                                     // a cold green-grey in the belly
+      // lightning lights the cloud from inside, in pockets
+      if (FLASH.z > .001) {
+        float fr = length(vec2((v.x - FLASH.x) * A, v.y - FLASH.y));
+        cc += vec3(.75, .80, 1.) * FLASH.z * exp(-fr * 9. / S) * b * b * 2.2;
+      }
+      // clouds nearer to us than the storm stay in front of it
+      float nearer = step(1. / max(h * F, .001), max(DECK.y, 1.2));
+      outc = mix(mix(outc, cc, cd), outc + cc * cd * (1. - outa), nearer);
+      outa = mix(max(outa, cd), outa + cd * (1. - outa), nearer);
+      // rain curtains hanging from the base down to the sea
+      float sx = q.x + (.14 - hh) * .9;                                          // slanting in the wind
+      float wob = n2(vec2(hh * 6., CELL.z * .05)) - .5;
+      float shaft = smoothstep(.0, .12, .26 - abs(sx + wob * .25) + (b - .5) * .35) * (1. - smoothstep(.08, .16, hh)) * smoothstep(-.01, .03, hh);
+      float streak = n2(vec2(sx * 30. + hh * 4., CELL.z * .35)) * .6 + n2(vec2(sx * 70. + hh * 9., CELL.z * .8)) * .4;
+      float rc = shaft * (.25 + .5 * streak) * CELL.w * smoothstep(.15, .4, S);
+      outc = mix(outc, mix(deep * 1.8, HAZE * .7, .45), rc * .6); outa = max(outa, rc * .6);
+    }
+  }
+  // the painted storm: it condenses out of the sky, comes slowly closer, churns, and lightning lights it from inside
+  if (SKYP.z > .5 && SKYP.x > .001) {
+    vec2 c0 = vec2(.5, HZ);
+    vec2 su = c0 + (v - c0) / SKYP.y;
+    vec2 wv = vec2(fbm2(su * vec2(A, 1.) * 5. + vec2(T * .018, 0.)), fbm2(su * vec2(A, 1.) * 5. + vec2(4.1, 1.3) - T * .015)) - .5;
+    su += wv * .007 * (1. - smoothstep(.0, .08, h) * 0.);               // the base boils, slowly
+    su.x += .012 * sin(T * .006);
+    vec3 sc = texture2D(SKYS, vec2(su.x, su.y / .5928)).rgb;
+    float n = fbm2(v * vec2(A, 1.) * 2.6 + vec2(T * .008, 0.));
+    float form = smoothstep(n - .12, n + .12, SKYP.x * 1.3 - .15);
+    vec3 tint = mix(vec3(.10, .12, .18), vec3(1.), day2) * mix(vec3(1.), normalize(SUNC + .001) * 1.73, .25 * (1. - day2) * step(.05, day2));
+    sc *= tint;
+    if (FLASH.z > .001) {
+      float fr = length(vec2((v.x - FLASH.x) * A, v.y - FLASH.y));
+      float l = dot(texture2D(SKYS, vec2(su.x, su.y / .5928)).rgb, vec3(.33));
+      sc += vec3(.62, .68, .95) * FLASH.z * exp(-fr * 3.5) * (.25 + l * l * 4.);
+    }
+    outc = mix(outc, sc, form); outa = max(outa, form);
+  }
+  // lightning brightens the rest of the sky a little
+  if (FLASH.z > .001) {
+    float fr = length((v - FLASH.xy) * vec2(A, 1.));
+    float glow = FLASH.z * (.08 + .6 * exp(-fr * 7.));
+    outc += vec3(.70, .76, .95) * glow * (.2 + .8 * outa) * .5;
+    outa = clamp(outa + glow * .12 * (1. - outa), 0., 1.);
+  }
+  // the setting sun, behind the clouds
+  if (SUN.z > .001) {
+    vec2 sd = (v - SUN.xy) * vec2(A, 1.);
+    float r = length(sd);
+    float disc = smoothstep(SUN.w, SUN.w * .9, r) * smoothstep(-.002, .004, h);
+    float glow = exp(-r * 9.) * .55 + exp(-r * 30.) * .5;
+    vec3 sunc = mix(vec3(1., .95, .85), vec3(1., .62, .3), .6);
+    float vis = (1. - outa * .92);
+    outc += (sunc * disc + SUNC * glow * .6) * vis * SUN.z;
+    outa = clamp(outa + (disc + glow * .5) * vis * SUN.z, 0., 1.);
+  }
+  gl_FragColor = vec4(outc, outa);
+}`;
+
+// ---------- the world: island painting, live water, life under the surface ----------
+const WORLD_FRAG = `
+precision highp float;
+varying vec2 v;
+uniform sampler2D PLATE, MASK, SEA, SPARK, PATCH, PMASK, BOATM;
+uniform sampler2D VILT;             // the villager: four pictures side by side (sitting looking out, looking left, looking up, at the window)
+uniform vec4 VBOX, VIL;             // where they sit in the frame; how much of each picture shows
+uniform sampler2D PN, PA, PD, PS;  // the island painted at night, dawn, dusk and under a storm
+uniform sampler2D RATIO;
+uniform sampler2D CHAR;            // the person on the rock: two poses side by side (looking out, looking up)
+uniform vec4 BOXC;                 // where that picture sits in the frame
+uniform vec2 LOOK;                 // x: how far they have turned to look up (0..1), y: picture loaded           // their colour against the day painting, blurred: four tiles, top to bottom
+uniform vec2 RELIT;                // x: painted light loaded (0/1), y: the house is built (painted light shows it)
+const vec4 BOAT = vec4(.505, .612, .21, .066);   // the outrigger canoe, which rocks gently on its mooring
+uniform vec4 BOX;               // where a building is changing, in the frame
+uniform float BON;
+uniform vec4 W;                 // night, dawn, day, dusk
+uniform float T, COV, NIGHT;
+uniform vec4 D[${MAX_DROPS}];
+uniform vec4 C;                 // waves, ripples, caustics, cloud shadows
+uniform vec4 C2;                // fish, glow, lights
+uniform vec4 SUN;
+uniform vec3 HAZE;
+uniform vec4 WX;                // storm, lightning flash, rain, 0
+uniform vec3 MOON;              // moon x, y in the frame, strength of its path on the water
+uniform vec3 STRIKE;            // where lightning hits the sea, and how bright
+const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
+${NOISE}
+vec2 wave(vec2 P, float q, vec2 dir, float lam, float spd, float amp, float off){
+  float fade = smoothstep(.0025, .012, lam * q * q / F);
+  return dir * cos(dot(P, dir) * 6.2832 / lam + T * spd + off) * amp * fade;
+}
+float caustic(vec2 p){
+  vec2 i = p; float c = 0.;
+  for (int n = 0; n < 3; n++) {
+    float t = T * (.35 - .06 * float(n));
+    i = p + vec2(cos(t - i.x) + sin(t + i.y), sin(t - i.y) + cos(t + i.x));
+    c += 1. / length(vec2(p.x / (sin(i.x + t) + .001), p.y / (cos(i.y + t) + .001)));
+  }
+  c /= 3.;
+  return pow(clamp(1.17 - pow(c, 1.4), 0., 1.), 8.);
+}
+// raindrops landing: little rings that open and fade, laid out on the water plane
+vec2 rainRings(vec2 P, out float ringLight){
+  vec2 s = vec2(0.); ringLight = 0.;
+  for (int L = 0; L < 2; L++) {
+    vec2 Q = P * (6. + float(L) * 3.5) + float(L) * 13.7;
+    vec2 id = floor(Q), f = fract(Q) - .5;
+    float h = h21(id + float(L) * 3.1), t = fract(T * (.9 + .3 * float(L)) + h);
+    vec2 o = (vec2(h21(id + .37), h21(id + .71)) - .5) * .5, dv = f - o;
+    float r = length(dv) + 1e-4, x = r - t * .42;
+    float ring = sin(x * 60.) * exp(-x * x * 500.) * (1. - t) * (1. - t);
+    s += dv / r * ring; ringLight += ring;
+  }
+  return s;
+}
+vec3 grade(vec3 c){
+  float l = dot(c, vec3(.3, .55, .15));
+  vec3 night = vec3(l) * vec3(.20, .27, .42) * .62 + c * .035;
+  vec3 dawn  = c * vec3(.95, .82, .90) * .86;
+  vec3 day   = c * vec3(.97, 1.0, 1.05);
+  vec3 dusk  = c * vec3(1.06, .80, .64) * .80;
+  return night * W.x + dawn * W.y + day * W.z + dusk * W.w;
+}
+vec3 lamp(vec2 p, vec2 at, float size){ vec2 d = (p - at) * vec2(A, 1.); float r = length(d);
+  return vec3(1., .66, .32) * (exp(-r * r / (size * size)) * 1.2 + exp(-r / (size * 4.)) * .18); }
+void main(){
+  vec4 mk = texture2D(MASK, v);
+  float m = mk.r, skyA = mk.g, shore = mk.b;
+  float alpha = 1. - skyA;
+  // the person on the rock rises above the horizon, so their head must not be cut away with the sky
+  vec2 cu0 = (v - BOXC.xy) / BOXC.zw;
+  if (LOOK.y > .5 && cu0.x > 0. && cu0.x < 1. && cu0.y > 0. && cu0.y < 1.)
+    alpha = max(alpha, mix(texture2D(CHAR, vec2(cu0.x * .5, cu0.y)).a, texture2D(CHAR, vec2(.5 + cu0.x * .5, cu0.y)).a, LOOK.x));
+  // a building going up: its patch replaces the painting, and its own sky lets the live sky through
+  vec3 pc = vec3(0.); float pw = 0., pa = 1.;
+  if (BON > .5) {
+    vec2 pu = (v - BOX.xy) / BOX.zw;
+    if (pu.x > 0. && pu.x < 1. && pu.y > 0. && pu.y < 1.) {
+      pw = texture2D(PMASK, pu).r;
+      pc = texture2D(PATCH, pu).rgb;
+      float sk = smoothstep(.035, .10, pc.b - pc.r) * smoothstep(.40, .52, dot(pc, vec3(.333))) * step(v.y, HZ);
+      pa = 1. - sk;
+      alpha = mix(alpha, pa, pw);
+    }
+  }
+  if (alpha < .003) { gl_FragColor = vec4(0.); return; }
+  float day = W.z + .8 * W.y + .6 * W.w + .05 * W.x;
+
+  vec2 u = v; vec2 slope = vec2(0.); vec2 P = vec2(0.); float q = .1; vec2 r2 = vec2(0.);
+  if (m > .004) {
+    float d = max(v.y - HZ, .0005); q = d * F;
+    P = vec2((v.x - .5) * A * F / q, 1. / q);
+    vec2 g = vec2(0.);
+    g += wave(P, q, vec2( .10, .995), 1.90, .55, .55, 0.0);
+    g += wave(P, q, vec2(-.24, .971), 1.10, .80, .45, 1.7);
+    g += wave(P, q, vec2( .42, .908),  .62, 1.15, .38, 4.1);
+    g += wave(P, q, vec2(-.57, .822),  .36, 1.60, .30, 2.6);
+    g += wave(P, q, vec2( .16, .987),  .21, 2.20, .24, 5.3);
+    g += wave(P, q, vec2( .71, .704),  .13, 2.90, .16, 0.9);
+    for (int i = 0; i < ${MAX_DROPS}; i++) {
+      float a = T - D[i].z;
+      if (D[i].w > 0. && a > 0. && a < 6.5) {
+        vec2 w = P - D[i].xy; float r = length(w) + 1e-4;
+        float lam = .19, k = 6.2832 / lam, x = r - .40 * a, s = .11 + .045 * a;
+        float env = exp(-x * x / (s * s)), life = 1. - a / 6.5;
+        float amp = D[i].w * life * life / (1. + 1.8 * r) * smoothstep(.002, .008, lam * q * q / F) * smoothstep(0., .25, a);
+        r2 += (w / r) * amp * env * (-sin(k * x) - 2. * x / (s * s * k) * cos(k * x));
+      }
+    }
+    slope = g * C.x * (1. + WX.x * .9) + r2 * C.y * 2.4;
+    if (WX.z > .01) {
+      float rl; vec2 rs = rainRings(P, rl);
+      float near = smoothstep(.18, .6, q);
+      slope += rs * WX.z * near * 1.6; r2 += rs * WX.z * near * .5;
+    }
+    vec2 off = vec2(slope.x * .4, slope.y) * (.0030 + .010 * q) * m;
+    u = v + off; u.y = max(u.y, HZ + .003);
+    u = mix(v, u, smoothstep(.15, .7, texture2D(MASK, u).r));
+  }
+  vec2 bu = (v - BOAT.xy) / BOAT.zw;
+  if (bu.x > 0. && bu.x < 1. && bu.y > 0. && bu.y < 1.) {
+    float bw = texture2D(BOATM, bu).r;
+    if (bw > .002) {
+      vec2 piv = BOAT.xy + BOAT.zw * vec2(.5, .75);
+      float th = (.0065 * sin(T * .62) + .003 * sin(T * 1.37 + 1.)) * (1. + WX.x * 1.5);
+      float bob = (.0011 * sin(T * .85 + .4) + .0005 * sin(T * 1.9)) * (1. + WX.x);
+      vec2 d = (u - piv) * vec2(A, 1.);
+      d = vec2(d.x * cos(th) - d.y * sin(th), d.x * sin(th) + d.y * cos(th));
+      u = mix(u, piv + d / vec2(A, 1.) - vec2(0., bob), bw);
+    }
+  }
+  vec3 c = texture2D(PLATE, u).rgb;
+  if (pw > 0.) c = mix(c, pc, pw * pa);
+  // the villager on the deck or at the window: painted in the day light, relit below like the wall behind them
+  vec3 vcol = c; float va = 0.;
+  if (VIL.x + VIL.y + VIL.z + VIL.w > .002) {
+    vec2 vu = (u - VBOX.xy) / VBOX.zw;
+    if (vu.x > 0. && vu.x < 1. && vu.y > 0. && vu.y < 1.) {
+      vec4 t0 = texture2D(VILT, vec2(vu.x * .25, vu.y)), t1 = texture2D(VILT, vec2(.25 + vu.x * .25, vu.y));
+      vec4 t2 = texture2D(VILT, vec2(.5 + vu.x * .25, vu.y)), t3 = texture2D(VILT, vec2(.75 + vu.x * .25, vu.y));
+      vcol = mix(vcol, t0.rgb, t0.a * VIL.x); vcol = mix(vcol, t1.rgb, t1.a * VIL.y);
+      vcol = mix(vcol, t2.rgb, t2.a * VIL.z); vcol = mix(vcol, t3.rgb, t3.a * VIL.w);
+      va = max(max(t0.a * VIL.x, t1.a * VIL.y), max(t2.a * VIL.z, t3.a * VIL.w));
+    }
+  }
+  vec3 seaK = vec3(1.);                 // how the light on the sea differs from the day painting (animals take it too)
+  if (RELIT.x > .5) {
+    // painted light for each time of day; the sea takes only their colour (blurred), so its own detail stays put
+    vec3 rn = texture2D(PN, u).rgb, ra = texture2D(PA, u).rgb, rd = texture2D(PD, u).rgb, rs = texture2D(PS, u).rgb;
+    float stormLit = W.z + .75 * (W.y + W.w) + .28 * W.x;
+    float sw = WX.x * .9;
+    vec3 lit = rn * W.x + ra * W.y + c * W.z + rd * W.w;
+    lit = mix(lit, rs * stormLit, sw);
+    if (pw > 0. && RELIT.y < .5) lit = mix(lit, grade(c), pw * pa);      // the house going up is only in the day painting
+    if (va > .001) {
+      // the wall behind them, pixel by pixel, where they match it; the local light, blurred, on the figure itself
+      vec3 kp = clamp(lit / max(c, vec3(.03)), 0., 4.);
+      float ty = clamp(u.y, .008, .992) * .25;
+      vec3 kb = texture2D(RATIO, vec2(u.x, ty)).rgb * W.x + texture2D(RATIO, vec2(u.x, ty + .25)).rgb * W.y
+              + vec3(.4) * W.z + texture2D(RATIO, vec2(u.x, ty + .5)).rgb * W.w;
+      kb = mix(kb, texture2D(RATIO, vec2(u.x, ty + .75)).rgb * stormLit, sw) * 2.5;
+      float dv = clamp(length(vcol - c) * 5., 0., 1.);
+      // at night the figure is in shadow except where the lantern beside them reaches
+      vec3 kf = mix(vec3(dot(kb, vec3(.333))), kb, .6) * (1. - .5 * W.x);
+      float ld = length((u - vec2(.4635, .4905)) * vec2(A, 1.));
+      kf += vec3(1., .62, .30) * 1.1 * (W.x + .4 * W.w) * exp(-ld / .03);
+      lit = mix(lit, vcol * mix(kp, kf, dv), va);
+    }
+    if (m > .004) {
+      float ty = clamp(u.y, .008, .992) * .25;
+      vec3 k = texture2D(RATIO, vec2(u.x, ty)).rgb * W.x + texture2D(RATIO, vec2(u.x, ty + .25)).rgb * W.y
+             + vec3(.4) * W.z + texture2D(RATIO, vec2(u.x, ty + .5)).rgb * W.w;
+      k = mix(k, texture2D(RATIO, vec2(u.x, ty + .75)).rgb * stormLit, sw);
+      seaK = k * 2.5;
+      vec3 sea = c * seaK;
+      lit = mix(lit, sea, smoothstep(.15, .6, m));
+    }
+    c = lit;
+  } else if (va > .001) c = mix(c, vcol, va);
+
+  if (m > .004) {
+    // fish, sharks, dolphins and the whale shark, seen through the moving surface
+    vec2 ua = mix(v, u, .55);                     // the animals bend with the surface, a little less than the sand
+    vec4 f = texture2D(SEA, vec2(ua.x, 1. - ua.y));   // render targets are stored upside down
+    float fa = f.a * m * smoothstep(.02, .10, q);
+    vec3 animal = f.rgb / max(f.a, .001);
+    animal *= mix(vec3(dot(seaK, vec3(.333))), seaK, .5);
+    vec3 seen = mix(animal, c * vec3(.55, .80, .86), .22);   // some of the water's colour between us and them
+    c = mix(c, seen, fa);
+    { vec2 cpa = P * vec2(1.6, 2.6) + slope * .15;
+      c += vec3(.8, .97, 1.) * caustic(cpa * 3.1) * .14 * fa * C.z * day * (W.z + .6 * W.y + .5 * W.w) * (1. - WX.x * .85); }   // sunlight rippling over their backs
+    // moving light on the sea floor, strongest close by and in clear shallows
+    vec2 cp = P * vec2(1.6, 2.6) + slope * .15;
+    float cs = caustic(cp * 2.2) * smoothstep(.10, .55, q);
+    c += vec3(.75, .95, 1.) * cs * .16 * C.z * day * m * (W.z + .6 * W.y + .5 * W.w) * (1. - WX.x * .85);
+    // light catching the wave faces
+    c *= 1. + m * (clamp(r2.y * C.y, -1., 1.) * .30 + clamp(slope.y, -1., 1.) * .03) * day;
+  }
+
+  // the person on the rock, with their surfboard: in front of the water, lit like the rest of the scene
+  if (LOOK.y > .5) {
+    vec2 cu = (v - BOXC.xy) / BOXC.zw;
+    if (cu.x > 0. && cu.x < 1. && cu.y > 0. && cu.y < 1.) {
+      vec4 pa = texture2D(CHAR, vec2(cu.x * .5, cu.y)), pb = texture2D(CHAR, vec2(.5 + cu.x * .5, cu.y));
+      vec4 pc = mix(pa, pb, LOOK.x);
+      if (pc.a > .002) {
+        vec3 fc = pc.rgb / pc.a;
+        if (RELIT.x > .5) {
+          float ty = clamp(v.y, .008, .992) * .25;
+          vec3 k = texture2D(RATIO, vec2(v.x, ty)).rgb * W.x + texture2D(RATIO, vec2(v.x, ty + .25)).rgb * W.y
+                 + vec3(.4) * W.z + texture2D(RATIO, vec2(v.x, ty + .5)).rgb * W.w;
+          k = mix(k, texture2D(RATIO, vec2(v.x, ty + .75)).rgb * (W.z + .75 * (W.y + W.w) + .28 * W.x), WX.x * .9) * 2.5;
+          fc *= mix(vec3(dot(k, vec3(.333))), k, .6);
+        }
+        c = mix(c, fc, pc.a);
+        alpha = max(alpha, pc.a);
+      }
+    }
+  }
+  vec3 base = c;
+  if (RELIT.x < .5) c = grade(c);
+  // storm light: flat, grey, dim; lightning lights everything for an instant
+  float wxk = WX.x * (1. - .75 * RELIT.x);                              // the storm painting already carries most of this
+  c = mix(c, vec3(dot(c, vec3(.3, .55, .15))), wxk * .18);            // a little less colour, not grey
+  c *= mix(vec3(1.), vec3(.50, .60, .68), wxk);                        // the light goes deep and cool under the storm
+  c += (base * .85 + vec3(.04, .05, .08)) * WX.y * (1. - .4 * m);
+
+  // cloud shadows drifting over island and sea
+  vec2 G = vec2((v.x - .5) * A * F / max(max(v.y - HZ, .05) * F, .11), 1. / max(max(v.y - HZ, .05) * F, .11));
+  vec2 sp = G * .32 * .55 + vec2(T * .0045, T * .0012) * 1.6;
+  float sh = smoothstep(.48, .72, (n2(sp * 1.3) * .65 + n2(sp * 2.7 + 3.1) * .35) + COV * .25 - .12);
+  c *= 1. - sh * .26 * C.w * COV * (W.z + .5 * W.y + .4 * W.w);
+
+  if (m > .004) {
+    // glitter under the low sun
+    float col = exp(-pow((v.x - SUN.x) / (.012 + .22 * (v.y - HZ)), 2.));
+    vec2 Gl = P + slope * .05;
+    float n = n2(vec2(Gl.x * 4.2, Gl.y * 13.) + vec2(T * .30, -T * .95)) * n2(vec2(Gl.x * 2.6, Gl.y * 8.) + vec2(-T * .22, T * .55) + 7.3);
+    float glint = smoothstep(.22, .5, n);
+    c += vec3(1., .78, .46) * glint * col * SUN.z * .55 * m * (1. - WX.x);
+    // the moon's path on the water
+    float mc = exp(-pow((v.x - MOON.x) / (.007 + .10 * (v.y - HZ)), 2.));
+    c += vec3(.72, .80, .95) * smoothstep(.12, .5, n) * mc * MOON.z * 1.5 * m * (1. - WX.x);
+    // the night sky's faint light on the water
+    c += vec3(.05, .08, .14) * NIGHT * m * (.4 + .6 * smoothstep(.0, .2, -slope.y + .05)) * (1. - smoothstep(.0, .3, q));
+    // phosphorescence: each speck, and the light it throws on the sand, fish and whale shark around it
+    vec4 sk = texture2D(SPARK, vec2(u.x, 1. - u.y));
+    vec3 murk = mix(c, vec3(.90, .91, .84) * (day * .92 + .05), .85);
+    c = mix(c, murk, smoothstep(0., .9, sk.a) * .8 * m);                                                 // stirred-up sand
+    c += vec3(.9, .96, 1.) * sk.b * (1.6 * day + .4) * m;                                            // loose scales catching the light
+    c += base * vec3(.30, .85, 1.) * sk.g * 2.4 * NIGHT * C2.y * m;
+    c += vec3(.62, .98, 1.) * sk.r * 1.7 * NIGHT * C2.y * m;
+  }
+
+  // lamps on the island at night, and their streaks on the water
+  if (NIGHT > .01 && C2.z > 0.) {
+    vec3 L = lamp(v, vec2(.4635, .4905), .0045) + lamp(v, vec2(.4865, .3245), .004);
+    c += L * NIGHT * C2.z * (1. - m * .7) * (1. - .7 * RELIT.x);         // the night painting has its own lamps
+    if (m > .004) {
+      float wob = slope.x * .006;
+      float s1 = exp(-pow((v.x + wob - .4635) / .0035, 2.)) * smoothstep(.64, .66, v.y) * (1. - smoothstep(.66, .80, v.y));
+      float br = .5 + .5 * n2(vec2(v.x * 400., v.y * 900. - T * 3.));
+      c += vec3(1., .62, .30) * s1 * br * .55 * NIGHT * C2.z;
+    }
+  }
+  // a strike on the sea: a burst of light where it lands, and its reflection running towards us
+  if (STRIKE.z > .001 && m > .004) {
+    vec2 sd = (v - STRIKE.xy) * vec2(A, 4.);
+    c += vec3(.80, .85, 1.) * STRIKE.z * exp(-length(sd) * 70.) * 1.4;
+    float ref = exp(-pow((v.x - STRIKE.x + slope.x * .004) / .0035, 2.)) * step(STRIKE.y, v.y) * exp(-(v.y - STRIKE.y) * 18.);
+    c += vec3(.75, .80, 1.) * STRIKE.z * ref * (.5 + .5 * n2(vec2(v.y * 700., T * 9.))) * .8;
+  }
+  // far haze settles on the distant water and islands
+  float far = 1. - smoothstep(.0, .035, abs(v.y - HZ));
+  c = mix(c, HAZE, far * .35 * (1. - W.x * .6) * m);
+  gl_FragColor = vec4(c * alpha, alpha);
+}`;
+
+// ---------- set up ----------
+const cloudCanvas = document.getElementById("clouds");
+const worldCanvas = document.getElementById("world");
+const cgl = makeGL(cloudCanvas), wgl = makeGL(worldCanvas);
+if (!cgl || !wgl) { document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:40%;width:100%;text-align:center'>This preview needs WebGL.</p>"); return; }
+const cu = program(cgl, CLOUD_FRAG);
+const stormSky = { ready: 0, amount: 0, zoom: 1.16 };
+const wu = program(wgl, WORLD_FRAG);
+
+let quality = 1, cloudQuality = 0.5;
+function sizeCanvases() {
+  const dpr = Math.min(devicePixelRatio || 1, 1.75);
+  const px = STAGE_W * scale * dpr;
+  const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A);
+  if (worldCanvas.width !== wW) { worldCanvas.width = wW; worldCanvas.height = wH; }
+  const cW = Math.round(Math.min(px * cloudQuality, 1600)), cH = Math.round(cW / A);
+  if (cloudCanvas.width !== cW) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
+}
+
+const small = innerWidth < 820;
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+Promise.all([load(small ? "plate2-s.webp" : "plate2.webp"), load(params.has("person") ? "masks3.png" : "masks2.png"), load("boat-mask.png")]).then(([plate, masks, boat]) => {
+  texture(wgl, 0, plate);
+  texture(wgl, 1, masks);
+  texture(wgl, 4, boat); wgl.uniform1i(wu.BOATM, 4);
+  wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PLATE, 0); wgl.uniform1i(wu.MASK, 1); wgl.uniform1i(wu.SEA, 2); wgl.uniform1i(wu.SPARK, 3); wgl.uniform1i(wu.PATCH, 6); wgl.uniform1i(wu.PMASK, 7);
+  layout();
+  requestAnimationFrame(frame);
+  load(small ? "storm-sky-s.webp" : "storm-sky.webp").then((img) => { texture(cgl, 1, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYS, 1); stormSky.ready = 1; }).catch(() => {});
+  // painted light: loaded after the scene is running; until then the day painting is tinted in code
+  if (!params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14) {
+    const sfx = small ? "-s" : "";
+    if (!params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.VILT, 13); villager.ready = 1; }).catch(() => {});
+    Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`plate2-${k}${sfx}.webp`)).concat(load("plate2-ratio.png"))).then((imgs) => {
+      imgs.forEach((img, i) => texture(wgl, 8 + i, img));
+      wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PN, 8); wgl.uniform1i(wu.PA, 9); wgl.uniform1i(wu.PD, 10); wgl.uniform1i(wu.PS, 11); wgl.uniform1i(wu.RATIO, 12);
+      relitReady = 1;
+    }).catch(() => {});
+  }
+});
+let relitReady = 0;
+const LINES = {
+  any: ["Hi, I'm Keeda.", "I come out here to think up what to build next.", "The stars up there are the things I've made."],
+  night: ["The water glows at night. Run your hand through it."],
+  storm: ["Storm's coming in. I'll stay a bit longer."],
+};
+let sayIdx = 0, sayTimer = 0;
+function speak() {
+  const say = document.getElementById("say");
+  const pool = storm.level > .3 ? LINES.storm.concat(LINES.any) : nightNow > .5 ? LINES.any.concat(LINES.night) : LINES.any;
+  say.textContent = pool[sayIdx++ % pool.length];
+  say.classList.add("on"); clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => say.classList.remove("on"), 4200);
+}
+document.getElementById("personHit").addEventListener("click", (e) => { e.stopPropagation(); speak(); });
+// The villager: now and then leans out of the hut window, or comes out and sits on the deck for a while,
+// looking out to sea, glancing towards your cursor, and up at the stars (always up at a star you hover)
+const villager = { ready: 0, box: [2530 / 5504, 1420 / 3072, 270 / 5504, 290 / 3072], w: [0, 0, 0, 0],
+  state: "away", until: 10 + Math.random() * 12, next: "window", pose: "sit", poseUntil: 0, mx: -1, my: -1, lastMove: -99 };
+addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { villager.mx = e.clientX; villager.my = e.clientY; villager.lastMove = clock; } });
+function stepVillager(dt, night) {
+  const V = villager, built = build.state === "after" || build.state === "off";
+  if (params.has("villager")) { if (V.state === "away") { V.state = params.get("villager") === "window" ? "window" : "deck"; V.until = 1e9; } }
+  else if (!built || storm.level > .25) { if (V.state !== "away") { V.state = "away"; V.until = clock + rand(20, 40); } }
+  else if (clock > V.until) {
+    if (V.state === "away") { V.state = V.next; V.until = clock + (V.state === "window" ? rand(7, 13) : rand(40, 100)); }
+    else { V.next = V.state === "window" ? (Math.random() < .7 ? "deck" : "window") : (Math.random() < .5 ? "window" : "deck");
+      V.state = "away"; V.until = clock + rand(25, 70); }
+  }
+  // where they look while sitting
+  if (V.state === "deck" && clock > V.poseUntil) {
+    const r = Math.random();
+    V.pose = night > .5 ? (r < .55 ? "up" : r < .8 ? "sit" : "left") : (r < .6 ? "sit" : r < .82 ? "left" : "up");
+    V.poseUntil = clock + rand(4, 10);
+  }
+  let pose = V.pose;
+  if (V.state === "deck" && clock - V.lastMove < 6) {          // follow the cursor while it moves
+    const rc = worldCanvas.getBoundingClientRect();
+    const px = rc.left + (V.box[0] + V.box[2] * .5) * rc.width, py = rc.top + (V.box[1] + V.box[3] * .3) * rc.height;
+    pose = V.my < py - rc.height * .22 ? "up" : V.mx < px - rc.width * .03 ? "left" : "sit";
+  }
+  if (document.querySelector(".pstar.on")) pose = "up";
+  const want = [0, 0, 0, 0];
+  if (V.state === "deck") want[{ sit: 0, left: 1, up: 2 }[pose]] = 1;
+  if (V.state === "window") want[3] = 1;
+  for (let i = 0; i < 4; i++) {
+    const rate = V.state === "away" || (i === 3) !== (V.state === "window") ? 1.6 : 3.5;
+    V.w[i] += (want[i] - V.w[i]) * Math.min(1, dt * rate);
+  }
+}
+const person = { ready: 0, look: 0, box: [0, 1440 / 3072, 1900 / 5504, 1632 / 3072] };
+addEventListener("resize", layout);
+
+// ---------- the sea's life ----------
+// Everything lives on the water plane: x across, z away from the camera (the island is at z = 9).
+// Animals are textured meshes that bend along a spine, drawn by WebGL at full screen resolution.
+const projUV = (X, Z) => { const qq = 1 / Math.max(Z, 0.45); return [0.5 + X * qq / (A * F), HZ + qq / F]; };
+const rand = (a, b) => a + Math.random() * (b - a);
+const halfWidth = (Z) => 0.5 * A * F * Z;
+
+// species: texture (head at the left, seen from above), how long, how much the body bends, shadow depth
+const SPECIES = {
+  fish:    { file: "sea-fish.png",    bend: .22, shadow: .10, aspect: .34 },
+  fish2:   { file: "sea-fish2.png",   bend: .22, shadow: .10, aspect: .36 },
+  shark:   { file: "sea-shark.png",   bend: .16, shadow: .22, aspect: .5 },
+  whale:   { file: "sea-whale.png",   bend: .06, shadow: .45, aspect: .42 },
+  dolphin: { file: "sea-dolphin.png", bend: .03, shadow: .28, aspect: .36 },
+};
+
+const fish = [];
+const school = { active: false, cx: 0, cz: 3, tx: 0, tz: 3, until: 0, leaving: false, side: 1, kind: "fish" };
+function startSchool(now, inView) {
+  school.side = Math.random() < 0.5 ? -1 : 1;
+  school.kind = Math.random() < 0.85 ? "fish" : "fish2";
+  school.cz = rand(2.6, 4.0); school.cx = school.side * (halfWidth(school.cz) + 1.2);
+  school.tx = rand(-1, 1); school.tz = rand(2.5, 3.9);
+  if (inView) { school.cx = school.tx; school.cz = school.tz; }
+  school.active = true; school.leaving = false; school.until = now + rand(45, 90);
+  fish.length = 0;
+  const n = small ? 26 : 38;
+  for (let i = 0; i < n; i++) {
+    fish.push({ x: school.cx + rand(-1, 1), z: school.cz + rand(-.6, .6), vx: -school.side * .5, vz: rand(-.1, .1),
+      ph: rand(0, 6.28), len: rand(.2, .28), glow: 0,
+      kind: Math.random() < 0.95 ? school.kind : (school.kind === "fish" ? "fish2" : "fish") });
+  }
+}
+let shark = null;
+function startShark(now, mustCatch) {
+  if (!school.active) startSchool(now, true);
+  const side = -school.side;
+  const z = school.cz + rand(-.6, .6);
+  // about one hunt in three ends with a catch
+  shark = { x: side * (halfWidth(z) + 2), z, vx: -side * 1.2, vz: 0, ph: 0, len: 1.35, mode: "hunt", until: now + 30,
+    catches: mustCatch || Math.random() < 0.34, prey: null, lockedAt: 0 };
+}
+// what a catch leaves behind: loose scales that glint as they sink, and a puff of sand
+const flecks = [], puffs = [];
+function sharkCatch(s, f, now) {
+  const i = fish.indexOf(f); if (i >= 0) fish.splice(i, 1);
+  s.meal = { f, t0: now, bites: 0, next: now + .45 };              // held in the jaws, then chewed down in a few bites
+  scatterScales(f, s, 14, 8);
+  drops.push([f.x, f.z, clock, 0.8]); if (drops.length > MAX_DROPS) drops.shift();   // a boil on the surface
+  if (nightNow > 0.02) spawn(f.x, f.z, .3, 70, 1);
+  for (const o of fish) {                                                            // the school bursts apart
+    const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz) + .05;
+    o.vx += dx / d * 2.6 / (1 + d); o.vz += dz / d * 2.6 / (1 + d);
+  }
+  s.mode = "leave"; s.until = now + 20; s.vx *= .35; s.vz *= .35; s.shake = 1.2;
+}
+function scatterScales(f, s, nf, np) {
+  for (let k = 0; k < nf; k++) {
+    const a = rand(0, 6.283), v = rand(.05, .45);
+    flecks.push({ x: f.x + rand(-.05, .05), z: f.z + rand(-.04, .04), vx: Math.cos(a) * v + s.vx * .2, vz: Math.sin(a) * v * .7 + s.vz * .2,
+      age: 0, life: rand(2.5, 6), ph: rand(0, 6.28), fl: rand(5, 14) });
+  }
+  for (let k = 0; k < np; k++) { const a = rand(0, 6.283), v = rand(.02, .12);
+    puffs.push({ x: f.x + rand(-.12, .12), z: f.z + rand(-.08, .08), vx: Math.cos(a) * v + s.vx * .05, vz: Math.sin(a) * v * .6, age: -rand(0, .6), life: rand(4, 8), r: rand(.35, .8) }); }
+}
+// the fish in the shark's jaws: crosswise in its mouth, struggling, then bitten down and gone
+function stepMeal(s, now, dt) {
+  const m = s.meal, f = m.f, sv = Math.hypot(s.vx, s.vz) || 1, hx = s.vx / sv, hz = s.vz / sv;
+  const sway = Math.sin(s.ph * 1.3) * .03;                                  // the head moves with its swimming and shaking
+  f.x = s.x + hx * s.len * .49 - hz * sway; f.z = s.z + hz * s.len * .49 + hx * sway - .05;   // just in front of the snout, on our side
+  const fight = Math.max(0, 1 - (now - m.t0) / 1.4);
+  const ang = (hx > 0 ? 1.05 : 2.1) + Math.sin(now * 23) * .45 * fight;      // held slantwise in the jaws so we see it, thrashing at first
+  f.vx = hx * Math.cos(ang) - hz * Math.sin(ang); f.vz = hz * Math.cos(ang) + hx * Math.sin(ang);
+  f.ph += dt * (6 + 16 * fight);
+  f.depth = (s.depth || -0.2) - 0.06;
+  f.scale = Math.max(.2, 1 - m.bites * .17);
+  if (now > m.next) {                                                        // a bite: the jaws work, bits drift off
+    m.bites++; m.next = now + rand(.45, .6); s.shake = Math.max(s.shake || 0, .45);
+    scatterScales(f, s, 9, 3);
+    if (m.bites >= 5) { scatterScales(f, s, 16, 6); s.meal = null; }
+  }
+}
+let whale = null;
+function startWhale(now, inView) {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const z = rand(3.3, 4.3);
+  whale = { x: inView ? side * halfWidth(z) * 0.2 : side * (halfWidth(z) + 4), z, vx: -side * 0.42, vz: rand(-.02, .02), ph: 0, len: 4.6 };
+}
+const dolphins = [];
+function startDolphins(now, inView) {
+  const side = Math.random() < 0.5 ? -1 : 1, z0 = rand(3.3, 4.1), n = 2 + ((Math.random() * 3) | 0);
+  dolphins.length = 0;
+  const speed = rand(.95, 1.1);                                  // one pod, one unhurried pace
+  for (let i = 0; i < n; i++) {
+    // a loose echelon: each one a body length or so behind the last, alternating sides, so no two share a lane
+    const z = Math.max(1.9, Math.min(4.3, z0 + (i === 0 ? 0 : (i % 2 ? 1 : -1) * (.45 + .2 * Math.ceil(i / 2))))) ;
+    const back = i * rand(2.1, 2.6);
+    dolphins.push({ x: (inView ? side * halfWidth(z) * 0.5 : side * (halfWidth(z) + 2.5)) + side * back, z, lane: z,
+      vx: -side * speed * rand(.97, 1.03), vz: 0, ph: rand(0, 6.28), len: rand(1.6, 1.9) });
+  }
+}
+let nextSchool = 4, nextShark = 0, nextWhale = 45, nextDolphins = 120;
+const schedule = (now) => {
+  if (!school.active && now > nextSchool) { startSchool(now); nextShark = now + rand(8, 30); }
+  if (school.active && !school.leaving && now > school.until) {
+    school.leaving = true; school.tx = school.side * (halfWidth(school.cz) + 4); school.tz = school.cz;
+  }
+  if (school.active && !shark && nextShark && now > nextShark && Math.random() < 0.6) { startShark(now); nextShark = 0; }
+  else if (nextShark && now > nextShark) nextShark = 0;
+  if (!whale && now > nextWhale) { startWhale(now); nextWhale = now + rand(600, 1200); }
+  if (!dolphins.length && now > nextDolphins) { startDolphins(now); nextDolphins = now + rand(240, 480); }
+};
+
+// rings on the water spook nearby animals
+function splashFear(x, z, now) {
+  let fx = 0, fz = 0;
+  for (const d of drops) {
+    const a = now - d[2]; if (a < 0 || a > 2.6) continue;
+    const dx = x - d[0], dz = z - d[1], dist = Math.hypot(dx, dz) + 1e-3;
+    const reach = 0.5 + 0.45 * a;
+    if (dist < reach) { const k = (1 - dist / reach) * d[3] * (1 - a / 2.6); fx += dx / dist * k; fz += dz / dist * k; }
+  }
+  return [fx, fz];
+}
+
+function stepSea(dt, now) {
+  schedule(now);
+  if (school.active) {
+    if (!school.leaving && Math.random() < dt * 0.12) { school.tx = rand(-halfWidth(3) * .6, halfWidth(3) * .6); school.tz = rand(1.7, 3.8); }
+    school.cx += (school.tx - school.cx) * Math.min(1, dt * 0.18);
+    school.cz += (school.tz - school.cz) * Math.min(1, dt * 0.18);
+    let mx = 0, mz = 0, ax = 0, az = 0;
+    for (const f of fish) { mx += f.x; mz += f.z; ax += f.vx; az += f.vz; }
+    const n = fish.length || 1; mx /= n; mz /= n; ax /= n; az /= n;
+    for (const f of fish) {
+      let fx = (school.cx - f.x) * 0.3 + (mx - f.x) * 0.35 + (ax - f.vx) * 0.9;
+      let fz = (school.cz - f.z) * 0.3 + (mz - f.z) * 0.35 + (az - f.vz) * 0.9;
+      for (let k = 0; k < 6; k++) {
+        const o = fish[(Math.random() * n) | 0]; if (o === f) continue;
+        const dx = f.x - o.x, dz = f.z - o.z, d2 = dx * dx + dz * dz;
+        if (d2 < 0.12) { fx += dx / (d2 + .01) * .1; fz += dz / (d2 + .01) * .1; }
+      }
+      let fear = 0;
+      const threats = [];
+      if (shark) threats.push([shark.x, shark.z, 1.6]);
+      for (const dph of dolphins) threats.push([dph.x, dph.z, 1.2]);
+      for (const [tx, tz, rad] of threats) {
+        const dx = f.x - tx, dz = f.z - tz, d = Math.hypot(dx, dz);
+        if (d < rad) { const k = (rad - d) / rad; fear = Math.max(fear, k); fx += dx / (d + .05) * 14 * k; fz += dz / (d + .05) * 14 * k; }
+      }
+      const [sx, sz] = splashFear(f.x, f.z, now);
+      if (sx || sz) { fear = Math.max(fear, Math.min(1, Math.hypot(sx, sz))); fx += sx * 16; fz += sz * 16; }
+      f.vx += fx * dt; f.vz += fz * dt;
+      const sp = Math.hypot(f.vx, f.vz), max = 0.55 + fear * 2.6, min = 0.22;
+      const k = sp > max ? max / sp : sp < min ? min / (sp + 1e-6) : 1;
+      f.vx *= k; f.vz *= k;
+      { const hd = Math.atan2(f.vz, f.vx), dh = Math.abs(((hd - (f.hd ?? hd) + 9.42478) % 6.28318) - 3.14159);
+        f.hd = hd; f.flash = Math.max((f.flash || 0) * Math.exp(-dt * 5), Math.min(.9, dh / Math.max(dt, .001) * .12)); }
+      f.x += f.vx * dt; f.z += f.vz * dt;
+      f.z = Math.max(1.35, Math.min(4.6, f.z));
+      f.ph += dt * (6 + sp * 9);
+      f.glow = Math.max(f.glow * Math.exp(-dt * 2), Math.min(1, (sp - 0.6) * 0.6));
+    }
+    if (school.leaving && Math.abs(mx) > halfWidth(mz) + 1.5) { school.active = false; fish.length = 0; nextSchool = now + rand(25, 70); }
+  }
+  if (shark) {
+    const s = shark;
+    if (s.mode === "hunt" && school.active && fish.length) {
+      let mx = 0, mz = 0; for (const f of fish) { mx += f.x; mz += f.z; } mx /= fish.length; mz /= fish.length;
+      let dx = mx - s.x, dz = mz - s.z, d = Math.hypot(dx, dz);
+      const sv = Math.hypot(s.vx, s.vz) || 1, hx = s.x + s.vx / sv * s.len * .5, hz = s.z + s.vz / sv * s.len * .5;  // the head
+      if (s.catches && !s.prey && d < 2.2) {      // pick out the nearest fish
+        let best = 1e9; for (const f of fish) { const e = Math.hypot(f.x - hx, f.z - hz); if (e < best) { best = e; s.prey = f; } }
+        s.lockedAt = now;
+      }
+      if (s.prey && fish.includes(s.prey)) {
+        dx = s.prey.x - hx; dz = s.prey.z - hz; d = Math.hypot(dx, dz) + 1e-4;
+        s.vx += (dx / d * 3.7 - s.vx) * Math.min(1, dt * 3.2);
+        s.vz += (dz / d * 3.7 - s.vz) * Math.min(1, dt * 3.2);
+        if (d < 0.2) sharkCatch(s, s.prey, now);
+        else if (now - s.lockedAt > 7) { s.prey = null; s.catches = false; }
+      } else {
+        const speed = d < 2 ? 2.4 : 1.25;
+        s.vx += (dx / d * speed - s.vx) * Math.min(1, dt * 1.6);
+        s.vz += (dz / d * speed - s.vz) * Math.min(1, dt * 1.6);
+        if ((d < 0.3 && !s.catches) || now > s.until) { s.mode = "leave"; s.until = now + 20; }
+      }
+    } else {
+      s.mode = "leave";
+      const dir = Math.sign(s.vx) || 1, cruise = s.shake !== undefined ? 0.8 : 1.4;   // after a catch it cruises off slowly
+      s.vx += (dir * cruise - s.vx) * Math.min(1, dt * 0.8); s.vz *= 1 - Math.min(1, dt);
+    }
+    const [sx, sz] = splashFear(s.x, s.z, now); s.vx += sx * 3 * dt; s.vz += sz * 3 * dt;
+    s.x += s.vx * dt; s.z = Math.max(1.6, Math.min(4.4, s.z + s.vz * dt));
+    s.ph += dt * (3 + Math.hypot(s.vx, s.vz) * 2.5);
+    if (s.shake > 0) { s.ph += dt * 9 * s.shake; s.shake -= dt; }   // a head shake after the catch
+    if (s.meal) stepMeal(s, now, dt);
+    s.depth = -0.16 + 0.015 * Math.sin(now * 0.7);                  // shallow water: the fin and the tail tip cut the surface
+    if (now > (s.nextWake || 0) && Math.abs(s.x) < halfWidth(s.z) + .5) {   // a small wake behind the fin
+      s.nextWake = now + .8; const sv = Math.hypot(s.vx, s.vz) || 1;
+      drops.push([s.x - s.vx / sv * .1, s.z - s.vz / sv * .1, clock, 0.22]); if (drops.length > MAX_DROPS) drops.shift();
+    }
+    if (s.mode === "leave" && Math.abs(s.x) > halfWidth(s.z) + 2.5) shark = null;
+  }
+  if (whale) {
+    whale.x += whale.vx * dt; whale.z += whale.vz * dt; whale.ph += dt * 0.9;
+    whale.depth = -0.445 + 0.015 * Math.sin(now * .25);               // its big first dorsal fin cuts the surface
+    if (Math.abs(whale.x) > halfWidth(whale.z) + 5 && Math.sign(whale.x) === Math.sign(whale.vx)) whale = null;
+  }
+  for (let i = dolphins.length - 1; i >= 0; i--) {
+    const d = dolphins[i];
+    const [sx, sz] = splashFear(d.x, d.z, now); d.vz += sz * 2 * dt;
+    d.vz += Math.sin(now * .3 + i * 2.1) * .015 * dt + (d.lane - d.z) * .25 * dt;   // drift a little, keep to its own lane
+    for (const o of dolphins) {                                       // never swim through a podmate
+      if (o === d) continue;
+      const ex = (d.x - o.x) / 2.4, ez = (d.z - o.z) / .7, q = ex * ex + ez * ez;
+      if (q < 1) { const push = (1 - q) * dt; d.vz += Math.sign(ez || (i % 2 - .5)) * push * .9; d.x += Math.sign(ex || 1) * push * .4; }
+    }
+    d.vz *= 1 - Math.min(1, dt * .8);
+    d.x += d.vx * dt; d.z = Math.max(1.8, Math.min(4.4, d.z + d.vz * dt)); d.ph += dt * 1.6;
+    { const br = Math.max(0, Math.sin(now * .55 + i * 1.9)); d.depth = -0.46 + 0.16 * br * br * br; }   // up to breathe now and then, the fin showing
+    if (Math.abs(d.x) > halfWidth(d.z) + 3.5 && Math.sign(d.x) === Math.sign(d.vx)) dolphins.splice(i, 1);
+  }
+  for (let i = flecks.length - 1; i >= 0; i--) {
+    const f = flecks[i]; f.age += dt; f.x += f.vx * dt; f.z += f.vz * dt; f.vx *= 1 - Math.min(1, dt * 1.6); f.vz *= 1 - Math.min(1, dt * 1.6);
+    f.x += Math.sin(clock * .7 + f.z * 3.) * .02 * dt;
+    if (f.age > f.life) flecks.splice(i, 1);
+  }
+  for (let i = puffs.length - 1; i >= 0; i--) { const p = puffs[i]; p.age += dt; p.x += p.vx * dt; p.z += p.vz * dt; if (p.age > p.life) puffs.splice(i, 1); }
+}
+
+// a spine that bends as the animal swims, turned into a strip of triangles with texture coordinates
+const MESH_N = 18;
+const meshData = new Float32Array((MESH_N + 1) * 2 * 4);
+function buildMesh(a, sp, ox, oz) {
+  const v = Math.hypot(a.vx, a.vz) || 1, hx = a.vx / v, hz = a.vz / v, nx = -hz, nz = hx;
+  const half = a.len * sp.aspect * 0.5;
+  const nearIsLeft = nz < 0;                       // +n side is closer to the camera
+  const hl = half * (nearIsLeft ? 1.16 : 0.8), hr = half * (nearIsLeft ? 0.8 : 1.16);
+  buildMesh.near = nearIsLeft ? 0 : 1;
+  let o = 0;
+  for (let i = 0; i <= MESH_N; i++) {
+    const s = i / MESH_N;
+    const lat = Math.sin(a.ph - s * 3.6) * sp.bend * s * s * a.len;
+    const cx = a.x + ox - hx * (s - 0.5) * a.len + nx * lat, cz = a.z + oz - hz * (s - 0.5) * a.len + nz * lat;
+    // the side of the body nearer the camera is drawn first, so the texture is never mirrored
+    const L = projUV(cx + nx * hl, cz + nz * hl), R = projUV(cx - nx * hr, cz - nz * hr);
+    meshData[o++] = L[0]; meshData[o++] = L[1]; meshData[o++] = s; meshData[o++] = 0;
+    meshData[o++] = R[0]; meshData[o++] = R[1]; meshData[o++] = s; meshData[o++] = 1;
+  }
+}
+
+const SHORE = [[0.7126,0.6367],[0.5785,0.6641],[0.7049,0.668],[0.6043,0.6628],[0.4844,0.6667],[0.2638,0.6074],[0.5756,0.6634],[0.3721,0.6426],[0.403,0.6419],[0.3438,0.6387],[0.4364,0.6419],[0.7802,0.597],[0.5294,0.6602],[0.3688,0.6419],[0.4833,0.668],[0.5134,0.6589],[0.3561,0.6419],[0.3732,0.6419],[0.3408,0.638],[0.484,0.6725],[0.7558,0.6243],[0.2293,0.597],[0.6363,0.6738],[0.6548,0.6745],[0.6123,0.6738],[0.2384,0.6185],[0.7994,0.6224],[0.7042,0.6732],[0.2649,0.5951],[0.2725,0.623],[0.4811,0.6484],[0.3129,0.6367],[0.2544,0.6328],[0.2707,0.6263],[0.6486,0.6745],[0.2998,0.6348],[0.4539,0.6426],[0.4012,0.6419],[0.6424,0.6745],[0.7849,0.6243],[0.4342,0.6419],[0.4844,0.6732],[0.7903,0.6243],[0.242,0.6263],[0.2645,0.5957],[0.2489,0.6263],[0.7445,0.6237],[0.2703,0.6354],[0.4927,0.6836],[0.6559,0.6745],[0.2017,0.6217],[0.315,0.6367],[0.7671,0.6237],[0.2358,0.597],[0.1948,0.6217],[0.6657,0.6738],[0.7972,0.6048],[0.6366,0.6738],[0.4288,0.6426],[0.4738,0.6419],[0.173,0.6191],[0.6461,0.6745],[0.4815,0.6589],[0.2624,0.6113],[0.4666,0.6426],[0.2431,0.6296],[0.444,0.6426],[0.2736,0.623],[0.2035,0.6022],[0.5262,0.6621],[0.7126,0.6387],[0.7991,0.6055],[0.702,0.6595],[0.2297,0.597],[0.3547,0.6393],[0.2678,0.6341],[0.6864,0.6745],[0.5887,0.6641],[0.2155,0.599],[0.218,0.6217],[0.1639,0.6107],[0.7871,0.6022],[0.3612,0.6419],[0.3823,0.6426],[0.4811,0.6517],[0.4331,0.6419],[0.2584,0.6133],[0.2642,0.6042],[0.2667,0.6367],[0.6879,0.6738],[0.7882,0.6022],[0.2638,0.6263],[0.4008,0.6419],[0.3539,0.638],[0.214,0.5977],[0.5436,0.6842],[0.5647,0.6641],[0.5389,0.6842],[0.4815,0.6602],[0.1737,0.6191],[0.2547,0.6224],[0.6679,0.6738],[0.6653,0.6745],[0.5472,0.6745],[0.435,0.6426],[0.2972,0.6283],[0.2035,0.6217],[0.7703,0.6243],[0.3001,0.6309],[0.2703,0.6361],[0.5033,0.6576],[0.7998,0.623],[0.7758,0.6237],[0.3565,0.5924],[0.6519,0.6738],[0.762,0.6237],[0.1951,0.5957],[0.6239,0.6745],[0.2642,0.6257],[0.7842,0.6243],[0.3583,0.6419],[0.5094,0.6582],[0.4557,0.6426],[0.7987,0.6237],[0.7467,0.6243],[0.6377,0.6738],[0.3601,0.6419],[0.5483,0.6842],[0.5371,0.6842],[0.1969,0.5957],[0.7991,0.6243],[0.4669,0.6426],[0.6417,0.6738],[0.7994,0.6087],[0.246,0.6289],[0.7049,0.6517],[0.2293,0.6191],[0.3837,0.6426],[0.1581,0.6165],[0.3259,0.638],[0.1839,0.5957],[0.2991,0.6367],[0.7286,0.6237],[0.2631,0.623],[0.2576,0.6139],[0.3728,0.6426],[0.1835,0.5964],[0.3536,0.6406],[0.2707,0.6374],[0.6097,0.6745],[0.7097,0.5957],[0.7424,0.6243],[0.6043,0.6699],[0.2271,0.6191],[0.2078,0.5996],[0.7151,0.6237],[0.2638,0.6094],[0.5015,0.6569],[0.2714,0.6016],[0.4284,0.6426],[0.2736,0.6009],[0.6443,0.6738],[0.2594,0.6185],[0.2729,0.6237],[0.2562,0.6178],[0.3496,0.5931],[0.3826,0.6426],[0.5592,0.6634],[0.1897,0.5924],[0.706,0.6432],[0.1632,0.6107],[0.5839,0.6634],[0.7878,0.6243],[0.6214,0.6745],[0.5352,0.6647],[0.3347,0.6367],[0.2122,0.5983],[0.4291,0.6426],[0.3841,0.6426],[0.2031,0.6217],[0.7598,0.6243],[0.7057,0.6634],[0.7235,0.6243],[0.4041,0.6419],[0.3539,0.64],[0.4422,0.6419],[0.5999,0.6634],[0.2758,0.5944],[0.1733,0.6133],[0.423,0.6419],[0.1828,0.597],[0.2489,0.6348],[0.2645,0.6048],[0.5963,0.6641],[0.589,0.6641],[0.2711,0.6237],[0.1951,0.6224],[0.4818,0.6576],[0.4945,0.6634],[0.4153,0.6426],[0.6199,0.6738],[0.3565,0.6426],[0.6504,0.6738],[0.258,0.6191],[0.2598,0.6204],[0.6003,0.6641],[0.2191,0.5996],[0.4866,0.6836],[0.7922,0.6243],[0.5974,0.6634],[0.2969,0.6283],[0.278,0.6276],[0.6784,0.6738],[0.6163,0.6745],[0.7024,0.6582],[0.5185,0.6595],[0.6286,0.6738],[0.5422,0.6842],[0.1799,0.6217],[0.6839,0.6738],[0.6243,0.6738],[0.7969,0.6055],[0.7642,0.6237],[0.5567,0.6641],[0.222,0.6211],[0.1759,0.6081],[0.2551,0.6042],[0.3528,0.6426],[0.4778,0.6419],[0.4862,0.6836],[0.2551,0.6003],[0.2856,0.6276],[0.722,0.6243],[0.3525,0.64],[0.6174,0.6745],[0.3005,0.6361],[0.2278,0.6191],[0.4727,0.6426],[0.2685,0.6354],[0.2391,0.5957],[0.3408,0.6374],[0.4811,0.6543],[0.1977,0.6224],[0.7809,0.6243],[0.2289,0.5977],[0.3561,0.5931],[0.4836,0.6693],[0.7729,0.6243],[0.2751,0.5964],[0.3281,0.6361],[0.242,0.6257],[0.2409,0.6198],[0.2885,0.6341],[0.2649,0.6309],[0.4273,0.6426],[0.3725,0.6426],[0.3536,0.6374],[0.7406,0.6237],[0.2587,0.6185],[0.3743,0.6419],[0.6021,0.6641],[0.331,0.6361],[0.6068,0.6738],[0.4135,0.6419],[0.6337,0.6745],[0.7155,0.6237],[0.2831,0.6283],[0.2515,0.6348],[0.7994,0.6094],[0.7947,0.6042],[0.4833,0.6836],[0.3917,0.6419],[0.4415,0.6426],[0.7057,0.6686],[0.2707,0.6296],[0.2416,0.6237],[0.7624,0.6243],[0.4629,0.6426],[0.7042,0.6615],[0.7584,0.6237],[0.7227,0.6243],[0.2198,0.5983],[0.3528,0.6419],[0.44,0.6419],[0.3012,0.6367],[0.5959,0.6641],[0.1599,0.6185],[0.7046,0.651],[0.2227,0.5964],[0.4811,0.6777],[0.4811,0.6465],[0.512,0.6576],[0.794,0.6237],[0.2209,0.5964],[0.3507,0.6393],[0.5709,0.6641],[0.5131,0.6576],[0.1806,0.6003],[0.637,0.6745],[0.3056,0.6361],[0.6493,0.6738],[0.6464,0.6745],[0.1882,0.6217],[0.4164,0.6419],[0.2009,0.5996],[0.3583,0.6426],[0.6054,0.6706],[0.1741,0.6198],[0.2336,0.597],[0.5621,0.6634],[0.2743,0.599],[0.3096,0.6367],[0.262,0.6107],[0.6988,0.6745],[0.3812,0.6426],[0.1682,0.6146],[0.2496,0.6361],[0.7122,0.6419],[0.2551,0.61],[0.3372,0.638],[0.706,0.6549],[0.4658,0.6426],[0.2347,0.6204],[0.202,0.6217],[0.3685,0.6419],[0.2144,0.6224],[0.7569,0.6243],[0.6388,0.6745],[0.6384,0.6745],[0.5898,0.6634],[0.6475,0.6745],[0.7049,0.6667],[0.556,0.6641],[0.4469,0.6426],[0.7943,0.6237],[0.2798,0.6276],[0.5491,0.681],[0.2834,0.6289],[0.1682,0.6191],[0.484,0.6842],[0.4651,0.6426],[0.4815,0.6549],[0.4956,0.6771],[0.2369,0.5977],[0.2246,0.5977],[0.173,0.6133],[0.6602,0.6738],[0.3761,0.6419],[0.173,0.6198],[0.6076,0.6686],[0.7053,0.6504],[0.609,0.6745],[0.2206,0.6217],[0.3986,0.6419],[0.5509,0.6634],[0.306,0.6361],[0.464,0.6419],[0.2714,0.6035],[0.2409,0.6211],[0.5029,0.6569],[0.7307,0.6243],[0.2376,0.6191],[0.432,0.6426],[0.7827,0.6243],[0.5418,0.6836],[0.2936,0.6296],[0.7413,0.6237],[0.4811,0.681],[0.7293,0.6243],[0.2892,0.6354],[0.2006,0.6217],[0.7994,0.6159],[0.6639,0.6745],[0.1893,0.5924],[0.1759,0.6198],[0.6922,0.6738],[0.5461,0.6836],[0.4037,0.6419],[0.5563,0.6634],[0.4826,0.6576],[0.7151,0.5957],[0.3005,0.6367],[0.7329,0.6237],[0.2158,0.599],[0.4844,0.6654],[0.4677,0.6419],[0.5382,0.6836],[0.3438,0.638],[0.1711,0.6152],[0.4731,0.6419],[0.2972,0.6276],[0.6548,0.6738],[0.3943,0.6419],[0.2507,0.6367],[0.7336,0.6237],[0.4248,0.6426],[0.4226,0.6419],[0.557,0.6634],[0.7097,0.6419],[0.7983,0.6042],[0.226,0.599],[0.3234,0.6374],[0.4698,0.6419],[0.4847,0.6842],[0.2384,0.5977],[0.3001,0.6367],[0.2649,0.6003],[0.1624,0.6113],[0.7351,0.6237],[0.4938,0.6667],[0.516,0.6602],[0.706,0.6471],[0.4797,0.6426],[0.2398,0.5964],[0.2573,0.6126],[0.7329,0.6243],[0.3434,0.638],[0.1697,0.6165],[0.528,0.6608],[0.258,0.6133]];
+// ---------- phosphorescence: tiny living sparks where the water is disturbed ----------
+// Each spark is a speck of light that flares, flickers and fades, and lights the water, sand and
+// animals right around it. Sparks are born where fish dart, in a shark's or dolphin's wake, along the
+// whale shark, where small waves break on the rocks, and in the rings of a splash. They drift with the water.
+const sparks = []; const MAX_SPARKS = small ? 1600 : 3000;
+let sparkClock = 0;
+const spawn = (X, Z, spread, n, bright) => {
+  for (let i = 0; i < n && sparks.length < MAX_SPARKS; i++) {
+    sparks.push({ x: X + rand(-spread, spread), z: Z + rand(-spread, spread) * 0.7, age: 0, life: rand(0.6, 2.2),
+      b: bright * rand(0.45, 1), ph: rand(0, 6.28), fl: rand(9, 26), s: rand(0.7, 1.3), vx: 0, vz: 0 });
+  }
+};
+const uvToPlane = (u, v) => { const qq = Math.max(v - HZ, 0.002) * F; return [(u - .5) * A * F / qq, 1 / qq]; };
+const shoreWaves = SHORE.map(() => ({ next: rand(0, 6) }));
+const bodyPoint = (a, sp) => { // a random point on an animal's body
+  const v = Math.hypot(a.vx, a.vz) || 1, hx = a.vx / v, hz = a.vz / v, s = Math.random() - 0.5, w = (Math.random() - 0.5) * a.len * sp.aspect * 0.8;
+  return [a.x - hx * s * a.len - hz * w, a.z - hz * s * a.len + hx * w];
+};
+function stepSparks(dt, night) {
+  sparkClock += dt;
+  if (night > 0.02) {
+    for (const f of fish) {
+      const sp = Math.hypot(f.vx, f.vz);
+      if (Math.random() < (sp > 0.5 ? (sp - 0.4) * 45 : 0.6) * dt) { const p = bodyPoint(f, SPECIES[school.kind]); spawn(p[0], p[1], f.len * .3, 1 + (sp > 1 ? 2 : 0), 0.8); }
+    }
+    if (shark) for (let k = 0; k < 3; k++) if (Math.random() < dt * 22) { const p = bodyPoint(shark, SPECIES.shark); spawn(p[0], p[1], .1, 2, 1); }
+    for (const d of dolphins) for (let k = 0; k < 3; k++) if (Math.random() < dt * 22) { const p = bodyPoint(d, SPECIES.dolphin); spawn(p[0], p[1], .12, 2, 1); }
+    if (whale) for (let k = 0; k < 5; k++) if (Math.random() < dt * 20) { const p = bodyPoint(whale, SPECIES.whale); spawn(p[0], p[1], .15, 2, .9); }
+    SHORE.forEach((pt, i) => {
+      const w = shoreWaves[i];
+      if (sparkClock > w.next) { w.next = sparkClock + rand(2.5, 9); const [X, Z] = uvToPlane(pt[0], pt[1] + 0.003); spawn(X, Z, 0.05 * Z, 5 + ((Math.random() * 8) | 0), 0.8); }
+    });
+    if (Math.random() < dt * 6) { const Z = rand(1.3, 12), X = rand(-halfWidth(Z), halfWidth(Z)); spawn(X, Z, 0.02, 1 + ((Math.random() * 3) | 0), 0.6); }
+    // a splash wakes the water: sparks along each ring as it spreads
+    // the water lights up where it is disturbed: along the rings a passing cursor leaves, more for a splash
+    for (const d of drops) {
+      const click = d[3] >= 0.9, span = click ? 1.8 : 1.3;
+      const a = clock - d[2]; if (a < 0 || a > span) continue;
+      const r = 0.4 * a + 0.04, rate = click ? 38 : 20;
+      const n = Math.floor(dt * rate * (1 - a / span) + Math.random());
+      for (let k = 0; k < n; k++) { const t = rand(0, 6.283), rr = r + rand(-.05, .05); spawn(d[0] + Math.cos(t) * rr, d[1] + Math.sin(t) * rr, 0.02, 1, click ? rand(.5, .9) : rand(.45, .85)); }
+    }
+  }
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i];
+    s.age += dt;
+    // drift with the water, and get pushed and re-lit by passing rings
+    s.x += Math.sin(clock * .8 + s.z * 2.3) * .025 * dt; s.z += Math.cos(clock * .6 + s.x * 1.7) * .02 * dt;
+    for (const d of drops) {
+      const a = clock - d[2]; if (a < 0 || a > 2.4) continue;
+      const dx = s.x - d[0], dz = s.z - d[1], dist = Math.hypot(dx, dz) + 1e-3, ring = 0.4 * a;
+      if (Math.abs(dist - ring) < 0.07) { s.vx += dx / dist * .12 * d[3]; s.vz += dz / dist * .12 * d[3]; if (d[3] >= 0.9) { s.age = Math.min(s.age, s.life * .4); s.b = Math.min(1.1, s.b + .12); } }
+    }
+    s.x += s.vx * dt; s.z += s.vz * dt; s.vx *= 1 - Math.min(1, dt * 2.5); s.vz *= 1 - Math.min(1, dt * 2.5);
+    if (s.age > s.life) { sparks[i] = sparks[sparks.length - 1]; sparks.pop(); }
+  }
+}
+
+// ---------- drawing the sea life and sparks into their own layers ----------
+const SEA_VERT = `attribute vec4 a; varying vec2 t; void main(){ t = a.zw; gl_Position = vec4(a.x * 2. - 1., 1. - a.y * 2., 0., 1.); }`;
+const SEA_FRAG = `precision mediump float; varying vec2 t; uniform sampler2D S; uniform vec4 K; uniform float NEAR;
+void main(){ vec4 s = texture2D(S, t);
+  if (K.a > 0.) { float a = s.a * K.a; gl_FragColor = vec4(K.rgb * a, a); }   // shadow on the sand
+  else {
+    float near = NEAR < .5 ? 1. - t.y : t.y;     // 1 on the flank facing us
+    vec3 c = s.rgb * mix(.82, 1.12, smoothstep(.15, .95, near));
+    gl_FragColor = vec4(c * s.a, s.a);
+  } }`;
+const SPARK_VERT = `attribute vec4 a; varying float b; void main(){ b = a.w; gl_PointSize = a.z; gl_Position = vec4(a.x * 2. - 1., 1. - a.y * 2., 0., 1.); }`;
+const SPARK_FRAG = `precision mediump float; varying float b; uniform float CH;
+void main(){ float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard;
+  float k = CH < .5 ? exp(-r * r * 5.) : (1. - r) * (1. - r);
+  gl_FragColor = vec4(k * b); }`;
+function rawProgram(gl, vs, fs) {
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = { prog: p, a: gl.getAttribLocation(p, "a") };
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name] = gl.getUniformLocation(p, info.name); }
+  return u;
+}
+const seaP = rawProgram(wgl, SEA_VERT, SEA_FRAG);
+const sparkP = rawProgram(wgl, SPARK_VERT, SPARK_FRAG);
+const dynBuf = wgl.createBuffer();
+function makeTarget(gl) {
+  const tex = gl.createTexture(), fb = gl.createFramebuffer();
+  return { tex, fb, w: 0, h: 0 };
+}
+function sizeTarget(gl, t, w, h, unit) {
+  if (t.w === w && t.h === h) return;
+  t.w = w; t.h = h;
+  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
+  if (t.depth) {
+    gl.bindRenderbuffer(gl.RENDERBUFFER, t.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.depth);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+const seaTarget = makeTarget(wgl), sparkTarget = makeTarget(wgl);
+seaTarget.depth = wgl.createRenderbuffer();
+
+// ---------- sea life in 3D: generated models, seen from wherever the camera really is ----------
+// The camera sits one unit above the water plane, so a point (x, height y, distance z) lands at
+// u = .5 + x / (A F z), v = HZ + (1 - y) / (F z): the same mapping the water uses. Bodies flex along their length.
+const MESH3D = { shark: { file: "sea3d-shark", depth: -0.32 }, whale: { file: "sea3d-whale", depth: -0.7 },
+  dolphin: { file: "sea3d-dolphin", depth: -0.3 }, fish: { file: "sea3d-fish", depth: -0.15 }, fish2: { file: "sea3d-fish2", depth: -0.15 } };
+const M3_VERT = `
+attribute vec3 aP; attribute vec4 aN; attribute vec2 aT;
+uniform vec4 POS;     // x, z, heading x, heading z
+uniform vec4 BODY;    // length, swim phase, bend, depth below the surface
+uniform vec4 SHAD;    // shadow: offset x, z, 1 = shadow pass
+uniform vec3 LIGHT;
+varying vec2 t; varying float lit; varying float wy;
+const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
+void main(){
+  float s = aP.x, len = BODY.x;
+  vec2 h = POS.zw, n = vec2(-h.y, h.x);
+  float bend = sin(BODY.y - s * 3.6) * BODY.z * s * s * len;
+  float slope = (cos(BODY.y - s * 3.6) * -3.6 * s * s + sin(BODY.y - s * 3.6) * 2. * s) * BODY.z;   // turns the body with the wave
+  vec2 fwd = normalize(h - n * slope), side = vec2(-fwd.y, fwd.x);
+  vec2 p = POS.xy + h * (.5 - s) * len + n * bend + side * aP.y * len;
+  float y = aP.z * len + BODY.w;
+  wy = y;
+  if (SHAD.z > .5) { p += SHAD.xy * (y - BODY.w + .6); y = BODY.w - .5; }
+  float Z = max(p.y, .3);
+  float u = .5 + p.x / (A * F * Z), v = HZ + (1. - y) / (F * Z);
+  gl_Position = vec4((u * 2. - 1.) * Z, (1. - v * 2.) * Z, (Z / 20. - 1.) * Z, Z);
+  vec3 N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
+  lit = clamp(dot(N, LIGHT), 0., 1.);
+  t = aT;
+}`;
+const M3_FRAG = `precision mediump float; varying vec2 t; varying float lit; varying float wy;
+uniform sampler2D S; uniform vec4 K; uniform float CLIP; uniform vec3 TINT;
+uniform vec4 WCOL;   // the water's own colour and how quickly it swallows what is under it
+uniform float SHINE; // a fish turning flashes silver
+void main(){
+  // CLIP -1: only what is under the water (drawn into the sea layer); +1: only what breaks the surface (drawn over it)
+  if (CLIP < -.5 && wy > 0.) discard;
+  if (CLIP > .5 && wy < 0.) discard;
+  if (K.a > 0.) { gl_FragColor = vec4(K.rgb * K.a, K.a); return; }
+  vec3 c = texture2D(S, t).rgb * (.62 + .55 * lit);
+  c += vec3(.85, .92, 1.) * min(SHINE, .35) * .45 * pow(lit, 3.);
+  if (CLIP < .5) {
+    // under the water: colour and contrast fall away with depth, the deeper the bluer
+    float d = 1. - exp(-max(0., -wy) * WCOL.a - .08);
+    c = mix(c * .95, WCOL.rgb, d * .62);
+  }
+  if (CLIP > .5) {
+    c = c * TINT + vec3(.10, .12, .13) * pow(lit, 6.) * TINT;            // wet skin in the open air
+    c = mix(c, vec3(.92, .96, 1.) * (.35 + .65 * TINT), (1. - smoothstep(.0, .012, wy)) * .4);   // water rushing off at the waterline
+  }
+  gl_FragColor = vec4(c, 1.); }`;
+const m3P = (() => {
+  const gl = wgl, sh = (ty, src) => { const o = gl.createShader(ty); gl.shaderSource(o, src); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, M3_VERT)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, M3_FRAG)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = { prog: p, aP: gl.getAttribLocation(p, "aP"), aN: gl.getAttribLocation(p, "aN"), aT: gl.getAttribLocation(p, "aT") };
+  ["POS", "BODY", "SHAD", "LIGHT", "S", "K", "CLIP", "TINT", "WCOL", "SHINE"].forEach((k) => (u[k] = gl.getUniformLocation(p, k)));
+  return u;
+})();
+const meshes = {};
+function loadMesh(name) {
+  const spec = MESH3D[name], gl = wgl;
+  Promise.all([fetch(spec.file + ".json").then((r) => { if (!r.ok) throw 0; return r.json(); }).then((j) => Uint8Array.from(atob(j.b64), (c) => c.charCodeAt(0)).buffer), load(spec.file + ".webp")]).then(([buf, img]) => {
+    const [nv, ni] = new Uint32Array(buf, 0, 2);
+    let o = 8;
+    const pos = new Float32Array(buf, o, nv * 3); o += nv * 12;
+    const nrm = new Int8Array(buf, o, nv * 4); o += nv * 4;
+    const uv = new Uint16Array(buf, o, nv * 2); o += nv * 4;
+    const idx = new Uint16Array(buf, o, ni);
+    const mk = (target, data) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    meshes[name] = { pos: mk(gl.ARRAY_BUFFER, pos), nrm: mk(gl.ARRAY_BUFFER, nrm), uv: mk(gl.ARRAY_BUFFER, uv), idx: mk(gl.ELEMENT_ARRAY_BUFFER, idx), n: ni, tex };
+  }).catch(() => {});
+}
+if (!params.has("sprites")) Object.keys(MESH3D).forEach(loadMesh);
+let airTint = [1, 1, 1];
+function drawMesh3D(a, name, shadow, light, clip) {
+  const gl = wgl, M = meshes[name], sp = SPECIES[name], v = Math.hypot(a.vx, a.vz) || 1;
+  gl.useProgram(m3P.prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, M.pos); gl.enableVertexAttribArray(m3P.aP); gl.vertexAttribPointer(m3P.aP, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, M.nrm); gl.enableVertexAttribArray(m3P.aN); gl.vertexAttribPointer(m3P.aN, 4, gl.BYTE, true, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, M.uv); gl.enableVertexAttribArray(m3P.aT); gl.vertexAttribPointer(m3P.aT, 2, gl.UNSIGNED_SHORT, true, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, M.idx);
+  gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, M.tex); gl.uniform1i(m3P.S, 5);
+  gl.uniform4f(m3P.POS, a.x, a.z, a.vx / v, a.vz / v);
+  gl.uniform4f(m3P.BODY, a.len * (a.scale || 1), a.ph, sp.bend, a.depth !== undefined ? a.depth : MESH3D[name].depth);
+  gl.uniform1f(m3P.CLIP, clip || 0); gl.uniform3fv(m3P.TINT, airTint);
+  gl.uniform4f(m3P.WCOL, .13, .33, .37, 1.25); gl.uniform1f(m3P.SHINE, a.flash || 0);
+  gl.uniform3fv(m3P.LIGHT, light);
+  if (shadow) { gl.uniform4f(m3P.SHAD, shadowLook[0] * .35, shadowLook[1] * .35, 1, 0); gl.uniform4f(m3P.K, .02, .07, .09, shadowLook[2] * Math.min(1, sp.shadow * 4)); }
+  else { gl.uniform4f(m3P.SHAD, 0, 0, 0, 0); gl.uniform4f(m3P.K, 0, 0, 0, 0); }
+  gl.drawElements(gl.TRIANGLES, M.n, gl.UNSIGNED_SHORT, 0);
+  gl.disableVertexAttribArray(m3P.aN); gl.disableVertexAttribArray(m3P.aT);
+}
+
+// animal textures: generated pictures if present, otherwise painted stand-ins
+const speciesTex = {};
+function standIn(name) {
+  const sp = SPECIES[name], W = 512, H = Math.round(512 * sp.aspect), c = document.createElement("canvas");
+  c.width = W; c.height = H; const g = c.getContext("2d");
+  const prof = name === "whale" ? (s) => (s < .06 ? .55 + s * 6 : Math.sin(Math.PI * Math.min(1, s * .95 + .1)) * (1 - s * .5)) + (s > .2 && s < .36 ? .9 * Math.sin((s - .2) / .16 * Math.PI) : 0)
+    : name === "shark" ? (s) => .38 * Math.sin(Math.PI * Math.min(1, s + .06)) * (1 - s * .4) + (s > .22 && s < .36 ? .62 * Math.sin((s - .22) / .14 * Math.PI) : 0) + (s > .9 ? (s - .9) * 6 : 0)
+    : name === "dolphin" ? (s) => .5 * Math.sin(Math.PI * Math.min(1, s * 1.05 + .05)) * (1 - s * .55) + (s > .25 && s < .38 ? .35 * Math.sin((s - .25) / .13 * Math.PI) : 0) + (s > .9 ? (s - .9) * 8 : 0)
+    : (s) => .6 * Math.sin(Math.PI * Math.min(1, s * 1.05 + .04)) * (1 - s * .55) + (s > .88 ? (s - .88) * 7 : 0);
+  g.beginPath();
+  for (let i = 0; i <= 60; i++) { const s = i / 60; g.lineTo(s * W, H / 2 - prof(s) * H / 2 * .95); }
+  for (let i = 60; i >= 0; i--) { const s = i / 60; g.lineTo(s * W, H / 2 + prof(s) * H / 2 * .95); }
+  g.closePath();
+  const base = { fish: ["#4f6f80", "#c9d6dc"], fish2: ["#5b5f3a", "#d8c46a"], shark: ["#5d6a72", "#9aa7ad"], whale: ["#2b3d4f", "#556a7c"], dolphin: ["#6d7c88", "#aab6bf"] }[name];
+  const grd = g.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, base[1]); grd.addColorStop(.5, base[0]); grd.addColorStop(1, base[1]);
+  g.fillStyle = grd; g.fill(); g.save(); g.clip();
+  if (name === "whale") { g.fillStyle = "rgba(230,238,240,.85)"; for (let i = 0; i < 160; i++) { g.beginPath(); g.arc(rand(.04, .85) * W, rand(.15, .85) * H, rand(1.5, 3.5), 0, 6.283); g.fill(); } }
+  if (name === "fish2") { g.fillStyle = "rgba(240,210,80,.6)"; g.fillRect(0, H * .44, W, H * .12); }
+  g.restore();
+  return c;
+}
+function loadSpecies() {
+  Object.keys(SPECIES).forEach((name, i) => {
+    const tex = wgl.createTexture(); speciesTex[name] = tex;
+    const put = (src) => { wgl.activeTexture(wgl.TEXTURE5); wgl.bindTexture(wgl.TEXTURE_2D, tex);
+      wgl.pixelStorei(wgl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      wgl.texImage2D(wgl.TEXTURE_2D, 0, wgl.RGBA, wgl.RGBA, wgl.UNSIGNED_BYTE, src);
+      wgl.texParameteri(wgl.TEXTURE_2D, wgl.TEXTURE_MIN_FILTER, wgl.LINEAR); wgl.texParameteri(wgl.TEXTURE_2D, wgl.TEXTURE_MAG_FILTER, wgl.LINEAR);
+      wgl.texParameteri(wgl.TEXTURE_2D, wgl.TEXTURE_WRAP_S, wgl.CLAMP_TO_EDGE); wgl.texParameteri(wgl.TEXTURE_2D, wgl.TEXTURE_WRAP_T, wgl.CLAMP_TO_EDGE); };
+    put(standIn(name));
+    if (!params.has("standins")) { const img = new Image(); img.onload = () => { SPECIES[name].aspect = img.height / img.width; put(img); }; img.src = SPECIES[name].file; }
+  });
+}
+loadSpecies();
+
+let nightNow = 0;
+let shadowLook = [.55, 1, .3];   // shadow offset on the sand (x, z, per unit of depth) and strength, from the sun
+let seaList = [], seaLight = [0, 1, 0];
+// fins, backs and tails that break the surface are drawn over the water, dry of its colour and bending
+function drawAboveWater() {
+  const gl = wgl, up = seaList.filter(([a, name]) => meshes[name] && (name === "shark" || name === "dolphin" || name === "whale"));
+  if (!up.length || controls.fish <= 0) return;
+  gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  for (const [a, name] of up) drawMesh3D(a, name, false, seaLight, 1);
+  gl.disable(gl.DEPTH_TEST);
+}
+function drawSeaLayer() {
+  const gl = wgl, W = worldCanvas.width, H = worldCanvas.height;
+  sizeTarget(gl, seaTarget, W, H, 2); sizeTarget(gl, sparkTarget, W, H, 3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, seaTarget.fb); gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(seaP.prog); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
+  gl.enableVertexAttribArray(seaP.a); gl.vertexAttribPointer(seaP.a, 4, gl.FLOAT, false, 0, 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.activeTexture(gl.TEXTURE5); gl.uniform1i(seaP.S, 5);
+  const list = [];
+  if (controls.fish > 0) {
+    for (const f of fish) list.push([f, f.kind]);
+    if (shark) list.push([shark, "shark"]);
+    if (shark && shark.meal) list.push([shark.meal.f, shark.meal.f.kind]);
+    for (const d of dolphins) list.push([d, "dolphin"]);
+    if (whale) list.push([whale, "whale"]);
+  }
+  list.sort((p, q) => q[0].z - p[0].z);   // far first
+  const draw = (a, name, shadow) => {
+    const sp = SPECIES[name];
+    if (shadow) { if (shadowLook[2] < .01) return; buildMesh(a, sp, sp.shadow * shadowLook[0], sp.shadow * shadowLook[1]); gl.uniform4f(seaP.K, .02, .07, .09, shadowLook[2]); }
+    else { buildMesh(a, sp, 0, 0); gl.uniform4f(seaP.K, 0, 0, 0, 0); gl.uniform1f(seaP.NEAR, buildMesh.near); }
+    gl.bindTexture(gl.TEXTURE_2D, speciesTex[name]);
+    gl.bufferData(gl.ARRAY_BUFFER, meshData, gl.DYNAMIC_DRAW);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, (MESH_N + 1) * 2);
+  };
+  // light from the sun (or the night sky), for the 3D bodies
+  const lgt = (() => { const l = [-shadowLook[0] * .4, 1, -shadowLook[1] * .4], k = Math.hypot(...l); return l.map((x) => x / k); })();
+  const any3d = list.some(([, name]) => meshes[name]);
+  seaList = list; seaLight = lgt;
+  if (any3d) gl.clear(gl.DEPTH_BUFFER_BIT);
+  for (const [a, name] of list) {
+    if (meshes[name]) { if (shadowLook[2] > .01) drawMesh3D(a, name, true, lgt); }
+    else { gl.useProgram(seaP.prog); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.enableVertexAttribArray(seaP.a); gl.vertexAttribPointer(seaP.a, 4, gl.FLOAT, false, 0, 0); gl.uniform1i(seaP.S, 5); draw(a, name, true); }
+  }
+  for (const [a, name] of list) {
+    if (meshes[name]) { gl.enable(gl.DEPTH_TEST); drawMesh3D(a, name, false, lgt, -1); gl.disable(gl.DEPTH_TEST); }
+    else { gl.useProgram(seaP.prog); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.enableVertexAttribArray(seaP.a); gl.vertexAttribPointer(seaP.a, 4, gl.FLOAT, false, 0, 0); gl.uniform1i(seaP.S, 5); draw(a, name, false); }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
+
+  // sparks: R = the speck itself, G = the light it throws around it,
+  // B = scales glinting after a catch, A = a puff of sand
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sparkTarget.fb); gl.clear(gl.COLOR_BUFFER_BIT);
+  const px = W / STAGE_W;
+  if (sparks.length || flecks.length || puffs.length) {
+    gl.useProgram(sparkP.prog);
+    gl.enableVertexAttribArray(sparkP.a); gl.vertexAttribPointer(sparkP.a, 4, gl.FLOAT, false, 0, 0);
+    gl.blendFunc(gl.ONE, gl.ONE);
+  }
+  if (flecks.length || puffs.length) {
+    const fd = new Float32Array((flecks.length + puffs.length) * 4); let n = 0;
+    for (const f of flecks) {
+      const t = f.age / f.life, glint = Math.pow(Math.max(0, Math.sin(f.ph + f.age * f.fl)), 6);
+      const [u, v] = projUV(f.x, f.z);
+      fd.set([u, v, Math.max(1.5, 4.5 / f.z * px * 1.3), glint * (1 - t) * (1 - t)], n * 4); n++;
+    }
+    gl.colorMask(false, false, true, false); gl.bufferData(gl.ARRAY_BUFFER, fd.subarray(0, n * 4), gl.DYNAMIC_DRAW); gl.uniform1f(sparkP.CH, 0); gl.drawArrays(gl.POINTS, 0, n);
+    n = 0;
+    for (const p of puffs) {
+      if (p.age < 0) continue;
+      const t = p.age / p.life, [u, v] = projUV(p.x, p.z);
+      const size = Math.min(160, (40 + 90 * Math.sqrt(t)) * p.r / p.z * px * 1.3);
+      fd.set([u, v, size, 0.26 * Math.min(1, p.age * 2.5) * (1 - t) * (1 - t)], n * 4); n++;
+    }
+    gl.colorMask(false, false, false, true); gl.bufferData(gl.ARRAY_BUFFER, fd.subarray(0, n * 4), gl.DYNAMIC_DRAW); gl.uniform1f(sparkP.CH, 1); gl.drawArrays(gl.POINTS, 0, n);
+    gl.colorMask(true, true, true, true);
+  }
+  if (sparks.length) {
+    const data = new Float32Array(sparks.length * 4), light = new Float32Array(sparks.length * 4);
+    let n = 0;
+    for (const s of sparks) {
+      const t = s.age / s.life, env = t < 0.08 ? t / 0.08 : Math.pow(1 - (t - 0.08) / 0.92, 1.6);
+      const b = s.b * env * (0.65 + 0.35 * Math.sin(s.ph + s.age * s.fl));
+      if (b < 0.02) continue;
+      const [u, v] = projUV(s.x, s.z), size = Math.max(1.6, Math.min(5.5, 9 / s.z * s.s) * px * 1.3);
+      data.set([u, v, size, Math.min(1, b)], n * 4);
+      light.set([u, v, Math.min(90 * px, size * 9), b * 0.22], n * 4); n++;
+    }
+    gl.colorMask(false, true, false, false); gl.bufferData(gl.ARRAY_BUFFER, light.subarray(0, n * 4), gl.DYNAMIC_DRAW); gl.uniform1f(sparkP.CH, 1); gl.drawArrays(gl.POINTS, 0, n);
+    gl.colorMask(true, false, false, false); gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * 4), gl.DYNAMIC_DRAW); gl.uniform1f(sparkP.CH, 0); gl.drawArrays(gl.POINTS, 0, n);
+    gl.colorMask(true, true, true, true);
+  }
+  gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+// ---------- the island grows: a building goes up in front of you ----------
+const BOX = [2560 / 5504, 1176 / 3072, 1280 / 5504, 720 / 3072];   // the repainted plate sits 4 px higher
+const build = { state: "off", video: null, before: null, after: null, tex: null, maskTex: null, startAt: 0 };
+function uploadTex(unit, tex, src) {
+  wgl.activeTexture(wgl.TEXTURE0 + unit); wgl.bindTexture(wgl.TEXTURE_2D, tex);
+  wgl.pixelStorei(wgl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  wgl.texImage2D(wgl.TEXTURE_2D, 0, wgl.RGBA, wgl.RGBA, wgl.UNSIGNED_BYTE, src);
+  wgl.texParameteri(wgl.TEXTURE_2D, wgl.TEXTURE_MIN_FILTER, wgl.LINEAR); wgl.texParameteri(wgl.TEXTURE_2D, wgl.TEXTURE_MAG_FILTER, wgl.LINEAR);
+  wgl.texParameteri(wgl.TEXTURE_2D, wgl.TEXTURE_WRAP_S, wgl.CLAMP_TO_EDGE); wgl.texParameteri(wgl.TEXTURE_2D, wgl.TEXTURE_WRAP_T, wgl.CLAMP_TO_EDGE);
+}
+function setupBuild() {
+  const v = document.createElement("video");
+  v.src = v.canPlayType("video/webm; codecs=vp9") ? "build.webm" : "build.mp4"; v.muted = true; v.playsInline = true; v.preload = "auto";
+  build.video = v;
+  build.tex = wgl.createTexture(); build.maskTex = wgl.createTexture();
+  Promise.all([load("build-before.webp"), load("build-after.webp"), load("build-mask2.png")]).then(([b, a, m]) => {
+    build.before = b; build.after = a;
+    uploadTex(7, build.maskTex, m);
+    let seen = false; try { seen = localStorage.getItem("island-built") === "1"; } catch (e) {}
+    if (seen && !params.has("build")) { uploadTex(6, build.tex, a); build.state = "after"; }
+    else { uploadTex(6, build.tex, b); build.state = "before"; build.startAt = clock + (params.has("build") ? 2.5 : 6); }
+  });
+  v.addEventListener("ended", () => { uploadTex(6, build.tex, build.after); build.state = "after"; try { localStorage.setItem("island-built", "1"); } catch (e) {} });
+}
+function replayBuild() {
+  if (!build.before) return;
+  build.video.pause(); build.video.currentTime = 0;
+  uploadTex(6, build.tex, build.before); build.state = "before"; build.startAt = clock + 1.5;
+}
+function stepBuild() {
+  if (build.state === "before" && build.startAt && clock > build.startAt) {
+    build.startAt = 0; build.state = "playing";
+    build.video.play().catch(() => { uploadTex(6, build.tex, build.after); build.state = "after"; });
+  }
+  if (build.state === "playing" && build.video.readyState >= 2) uploadTex(6, build.tex, build.video);
+}
+setupBuild();
+
+// ---------- pointer: rings on the water ----------
+const drops = []; let lastDrop = 0;
+addEventListener("pointermove", (e) => {
+  const r = stage.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1) return;
+  const qq = (y - HZ) * F, P = [(x - .5) * A * F / qq, 1 / qq];
+  const now = performance.now() / 1000;
+  if (now - lastDrop > 0.12) { lastDrop = now; drops.push([P[0], P[1], clock, 0.55]); if (drops.length > MAX_DROPS) drops.shift(); }
+});
+
+addEventListener("pointerdown", (e) => {
+  const r = stage.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1 || e.target.closest(".controls") || e.target.closest(".moon-card") || spotAt(e)) return;
+  const qq = (y - HZ) * F; drops.push([(x - .5) * A * F / qq, 1 / qq, clock, 1.0]); if (drops.length > MAX_DROPS) drops.shift();
+});
+
+// ---------- weather: now and then a thunderstorm rolls in ----------
+// A few days a month are stormy (picked by the date). A storm has a life: a lone tower boils up on the
+// horizon, the other clouds thicken and darken towards it, it swells into one heavy, dark mass that rolls
+// overhead with rain and lightning (flickering inside the clouds, now and then striking the water), and
+// then it moves on and the sky opens again behind it.
+const storm = { t: -1, dur: 360, x0: .5, dir: 1, level: 0, build: 0, cellX: .5, cellS: .3, cellW: 0,
+  nextFlash: 0, flash: 0, flashes: [], bolt: null, strike: null, boil: 0 };
+const stormyDay = rnd(dayNumber * 1.7 + 31) < 0.1;
+function beginStorm(at, dur, t0) {
+  storm.t = t0 || 0; storm.dur = dur; storm.x0 = rand(.38, .62); storm.dir = Math.random() < .5 ? -1 : 1;
+  storm.startAt = at; storm.nextFlash = 0;
+}
+if (stormyDay) beginStorm(rand(60, 240), rand(420, 600));
+if (params.has("storm")) beginStorm(0.3, 200, 0.42);
+function toggleStorm() {
+  if (storm.t >= 0 && storm.t < 1) { storm.t = Math.max(storm.t, .8); }      // hurry it on its way
+  else beginStorm(clock, 110, .05);      // the preview runs a little quicker than a real one
+}
+const boltCanvas = document.getElementById("bolt"), boltCtx = boltCanvas.getContext("2d");
+const rainCanvas = document.getElementById("rain"), rainCtx = rainCanvas.getContext("2d");
+const rainDrops = [];
+// a lightning channel: fractal (each stretch split again and again with small random kinks, the way real
+// channels look), with branches that wander off and fade out before they reach anything
+function boltPath(ax, ay, bx, by, rough, forks) {
+  const out = [];
+  const channel = (ax, ay, bx, by, w, depth) => {
+    let pts = [[ax, ay], [bx, by]];
+    for (let pass = 0; pass < 7; pass++) {
+      const next = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], len = Math.hypot((x1 - x0) * A, y1 - y0);
+        const off = (Math.random() - .5) * len * .55;            // kink sideways, in proportion to the stretch
+        const nx = -(y1 - y0) / (len || 1), ny = (x1 - x0) * A / (len || 1);
+        next.push([(x0 + x1) / 2 + nx * off / A, (y0 + y1) / 2 + ny * off], [x1, y1]);
+      }
+      pts = next;
+    }
+    out.push({ pts, w });
+    if (depth < 2) {
+      const nb = depth === 0 ? forks + ((Math.random() * 3) | 0) : (Math.random() < .5 ? 1 : 0);
+      for (let k = 0; k < nb; k++) {
+        const i = 8 + ((Math.random() * (pts.length * .7)) | 0), p0 = pts[Math.min(i, pts.length - 2)];
+        const L = Math.hypot((bx - ax) * A, by - ay) * rand(.12, .35) / (depth + 1);
+        const ang = Math.atan2(by - ay, (bx - ax) * A) + rand(.35, .9) * (Math.random() < .5 ? -1 : 1);
+        channel(p0[0], p0[1], p0[0] + Math.cos(ang) * L / A, p0[1] + Math.sin(ang) * L, w * .38, depth + 1);
+      }
+    }
+  };
+  channel(ax, ay, bx, by, 1, 0);
+  return out;
+}
+function lightning(force) {
+  const S = storm.cellS, base = HZ - 0.14 * S;
+  const strikeOK = force === true || (force !== false && storm.t > .32 && storm.t < .86 && Math.random() < .38);
+  if (strikeOK) {
+    // cloud to water, under wherever the storm is now: usually on the water in front of the island,
+    // sometimes far out past either end of it (then the island stands in front of the bolt)
+    const far = Math.random() < .35;
+    let x, gy, top;
+    if (far) { x = Math.random() < .5 ? rand(.01, .085) : rand(.845, .99); gy = HZ + rand(.002, .012); top = Math.max(.05, base - rand(0, .05)); }
+    else { const z = rand(5.2, 8.4); x = Math.min(.95, Math.max(.05, storm.cellX + rand(-.18, .18))); gy = HZ + 1 / (F * z); top = rand(.04, .2); }
+    storm.bolt = { strokes: boltPath(x + rand(-.05, .05), top, x, gy, .012, 3), x, y: top + .05 };
+    storm.strike = { x, y: gy };
+    boltCanvas.classList.toggle("far", far);
+  } else {
+    // inside the cloud: a pocket of light, sometimes with crawlers running sideways along the base
+    const x = storm.cellX + rand(-.3, .3) * S / A, y = HZ - rand(.2, .75) * S;
+    const crawl = Math.random() < .35 && storm.t > .2;
+    storm.bolt = { strokes: crawl ? boltPath(x, base - rand(.0, .03), x + rand(-.25, .25) * S, base - rand(-.01, .04), .008, 4) : null, x, y, crawl };
+    storm.strike = null;
+  }
+  storm.flashes = [0, rand(.06, .12), rand(.2, .35), rand(.45, .6)].slice(0, 1 + ((Math.random() * 4) | 0)).map((o) => ({ t: clock + o, b: rand(.5, 1) }));
+}
+function stepStorm(dt) {
+  if (storm.t < 0 && storm.startAt !== undefined && clock >= storm.startAt && storm.t !== 2) storm.t = 0;
+  if (storm.t >= 0 && storm.t < 1 && clock >= (storm.startAt || 0)) storm.t = Math.min(1, storm.t + dt / storm.dur);
+  if (storm.t >= 1) { storm.t = 2; storm.startAt = undefined; }
+  const t = storm.t >= 0 && storm.t <= 1 ? storm.t : -1;
+  const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  storm.build = t < 0 ? Math.max(0, storm.build - dt / 20) : ss(0, .32, t) * (1 - ss(.86, 1, t));
+  storm.level = t < 0 ? Math.max(0, storm.level - dt / 20) : ss(.15, .38, t) * (1 - ss(.74, .95, t));   // overhead: rain, dim light
+  if (t >= 0) {
+    // the storm's heart on the cloud plane: it comes in from far off, passes over, and goes on behind us
+    storm.pz = 10 - 12.5 * t; storm.px = storm.dir * (t - .45) * 16 + (storm.x0 - .5) * 6;
+    const zc = Math.max(storm.pz, 1.2);
+    storm.cellX = .5 + storm.px / (A * F * zc);                                // where the tower stands in the frame
+    storm.cellS = Math.min(1.25, .9 / zc * 3.2);                              // bigger as it comes closer
+    storm.cellW = ss(0, .06, t) * (1 - ss(.3, .44, t));                       // the tower, until it is overhead
+    storm.deckR = 1.2 + 3.4 * ss(.05, .45, t);
+    storm.deckA = ss(.06, .3, t) * (1 - ss(.9, 1, t));
+  } else { storm.cellW = Math.max(0, storm.cellW - dt / 10); storm.deckA = Math.max(0, (storm.deckA || 0) - dt / 20); }
+  storm.boil += dt * (0.6 + storm.build);
+  // lightning: flickers inside the cloud once it has grown, more often at its height
+  if (t > .14 && t < .92 && clock > storm.nextFlash) {
+    storm.nextFlash = clock + rand(2.5, 8) / (0.5 + storm.level);
+    lightning();
+  }
+  let f = 0;
+  for (const p of storm.flashes) { const a = clock - p.t; if (a >= 0) f += p.b * Math.exp(-a * (storm.hold ? 0.3 : 11)); }
+  storm.flash = Math.min(1.2, f) * Math.max(storm.cellW, storm.level);
+  // bolts are drawn over the water, masked so the island stays in front
+  const W = cloudCanvas.width * 1.5 | 0, H = Math.round(W / A);
+  if (boltCanvas.width !== W) { boltCanvas.width = W; boltCanvas.height = H; }
+  boltCtx.clearRect(0, 0, W, H);
+  if (storm.bolt && storm.bolt.strokes && storm.flash > 0.03) {
+    boltCtx.globalCompositeOperation = "lighter"; boltCtx.lineJoin = "round"; boltCtx.lineCap = "round";
+    const k = storm.bolt.crawl ? .6 : 1;
+    // a thin white-hot core, a tight violet-white glow, and a faint wide bloom
+    for (const [wd, al, col] of [[16, .045, "190,200,255"], [4.5, .22, "205,212,255"], [1.3, 1, "250,250,255"]]) {
+      for (const st of storm.bolt.strokes) {
+        boltCtx.strokeStyle = `rgba(${col},${(al * k * Math.min(1, storm.flash * 1.5) * (st.w < 1 ? .55 + st.w : 1)).toFixed(3)})`;
+        boltCtx.lineWidth = Math.max(.6, wd * Math.sqrt(st.w) * W / 1928);
+        boltCtx.beginPath(); st.pts.forEach(([x, y], i) => (i ? boltCtx.lineTo(x * W, y * H) : boltCtx.moveTo(x * W, y * H))); boltCtx.stroke();
+      }
+    }
+  }
+  // rain falling in front of everything
+  const rain = Math.max(0, (storm.level - 0.25) / 0.75);
+  const RW = Math.min(worldCanvas.width, 1600), RH = Math.round(RW / A);
+  if (rainCanvas.width !== RW) { rainCanvas.width = RW; rainCanvas.height = RH; }
+  rainCtx.clearRect(0, 0, RW, RH);
+  const want = Math.round(rain * (small ? 260 : 520));
+  while (rainDrops.length < want) rainDrops.push({ x: Math.random(), y: Math.random(), d: Math.random() });
+  if (rainDrops.length > want) rainDrops.length = want;
+  if (want) {
+    rainCtx.lineCap = "round";
+    const k = RW / 1928;
+    for (const r of rainDrops) {
+      const sp = 1.4 + r.d * 1.6, len = (10 + r.d * 26) / 1072;
+      r.y += sp * dt; r.x += sp * dt * 0.16;
+      if (r.y > 1.05) { r.y = -0.05; r.x = Math.random() * 1.1 - 0.1; }
+      rainCtx.strokeStyle = `rgba(205,215,230,${(0.08 + r.d * 0.14 + storm.flash * 0.25).toFixed(3)})`;
+      rainCtx.lineWidth = (0.6 + r.d * 0.9) * k;
+      rainCtx.beginPath(); rainCtx.moveTo(r.x * RW, r.y * RH); rainCtx.lineTo((r.x - len * 0.16 / A) * RW, (r.y - len) * RH); rainCtx.stroke();
+    }
+  }
+  return rain;
+}
+
+// ---------- the moon: its real phase tonight, and a card with the sea where you are ----------
+const SYNODIC = 29.530588853, NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+const moonAge = () => (((Date.now() - NEW_MOON) / 86400000) % SYNODIC + SYNODIC) % SYNODIC;
+const phaseName = (age) => {
+  const f = age / SYNODIC;
+  return f < .033 || f > .967 ? "New moon" : f < .216 ? "Waxing crescent" : f < .284 ? "First quarter" : f < .466 ? "Waxing gibbous"
+    : f < .534 ? "Full moon" : f < .716 ? "Waning gibbous" : f < .784 ? "Last quarter" : "Waning crescent";
+};
+// rough location from the time zone: the nearest open water to each zone's main city
+const ZONES = {
+  "Australia/Perth": ["Perth", -31.95, 115.70], "Australia/Sydney": ["Sydney", -33.87, 151.30], "Australia/Melbourne": ["Melbourne", -38.40, 144.80],
+  "Australia/Brisbane": ["Brisbane", -27.45, 153.50], "Australia/Adelaide": ["Adelaide", -34.93, 138.45], "Australia/Darwin": ["Darwin", -12.40, 130.78],
+  "Australia/Hobart": ["Hobart", -43.00, 147.45], "Pacific/Auckland": ["Auckland", -36.85, 174.85], "Asia/Manila": ["Manila", 14.55, 120.90],
+  "Asia/Singapore": ["Singapore", 1.22, 103.85], "Asia/Jakarta": ["Jakarta", -6.05, 106.85], "Asia/Makassar": ["Bali", -8.75, 115.15],
+  "Asia/Tokyo": ["Tokyo", 35.30, 139.80], "Asia/Seoul": ["Seoul", 37.45, 126.45], "Asia/Shanghai": ["Shanghai", 31.20, 122.00],
+  "Asia/Hong_Kong": ["Hong Kong", 22.22, 114.20], "Asia/Taipei": ["Taipei", 25.20, 121.40], "Asia/Bangkok": ["Bangkok", 13.30, 100.85],
+  "Asia/Ho_Chi_Minh": ["Ho Chi Minh City", 10.30, 107.10], "Asia/Kuala_Lumpur": ["Kuala Lumpur", 3.00, 101.25], "Asia/Kolkata": ["India", 18.95, 72.75],
+  "Asia/Colombo": ["Colombo", 6.90, 79.80], "Asia/Dubai": ["Dubai", 25.25, 55.20], "Asia/Karachi": ["Karachi", 24.78, 66.95],
+  "Asia/Jerusalem": ["Tel Aviv", 32.08, 34.74], "Indian/Maldives": ["Malé", 4.17, 73.50], "Pacific/Fiji": ["Fiji", -18.15, 178.40],
+  "Pacific/Honolulu": ["Honolulu", 21.25, -157.85], "Europe/London": ["London", 50.80, -0.15], "Europe/Dublin": ["Dublin", 53.33, -6.10],
+  "Europe/Lisbon": ["Lisbon", 38.68, -9.45], "Europe/Madrid": ["Madrid", 41.35, 2.25], "Europe/Paris": ["Paris", 49.50, 0.00],
+  "Europe/Berlin": ["Berlin", 54.10, 8.40], "Europe/Amsterdam": ["Amsterdam", 52.40, 4.50], "Europe/Brussels": ["Brussels", 51.25, 2.90],
+  "Europe/Rome": ["Rome", 41.70, 12.20], "Europe/Athens": ["Athens", 37.90, 23.60], "Europe/Oslo": ["Oslo", 59.85, 10.60],
+  "Europe/Stockholm": ["Stockholm", 59.30, 18.40], "Europe/Copenhagen": ["Copenhagen", 55.70, 12.65], "Europe/Istanbul": ["Istanbul", 41.00, 28.95],
+  "Africa/Johannesburg": ["South Africa", -29.90, 31.10], "Africa/Cairo": ["Cairo", 31.25, 29.90], "Africa/Lagos": ["Lagos", 6.35, 3.40],
+  "Africa/Nairobi": ["Nairobi", -4.07, 39.75], "Africa/Casablanca": ["Casablanca", 33.62, -7.65], "America/New_York": ["New York", 40.55, -73.90],
+  "America/Chicago": ["Chicago", 41.90, -87.55], "America/Denver": ["Denver", 39.74, -104.99], "America/Phoenix": ["Phoenix", 33.45, -112.07],
+  "America/Los_Angeles": ["Los Angeles", 33.95, -118.50], "America/Vancouver": ["Vancouver", 49.30, -123.25], "America/Anchorage": ["Anchorage", 61.15, -150.00],
+  "America/Halifax": ["Halifax", 44.60, -63.50], "America/Toronto": ["Toronto", 43.62, -79.38], "America/Mexico_City": ["Mexico City", 19.43, -99.13],
+  "America/Sao_Paulo": ["São Paulo", -24.00, -46.30], "America/Argentina/Buenos_Aires": ["Buenos Aires", -34.60, -58.30], "America/Lima": ["Lima", -12.10, -77.10],
+  "America/Santiago": ["Santiago", -33.00, -71.65], "America/Costa_Rica": ["Costa Rica", 9.60, -84.65], "America/Puerto_Rico": ["Puerto Rico", 18.48, -66.10],
+};
+const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })();
+let place = ZONES[tz] ? { name: ZONES[tz][0], lat: ZONES[tz][1], lon: ZONES[tz][2], exact: false }
+  : { name: (tz.split("/").pop() || "").replace(/_/g, " "), lat: null, lon: null, exact: false };
+const south = () => (place.lat == null ? new Date().getTimezoneOffset() < 0 && /Australia|Pacific\/Auckland|America\/(Sao|Argentina|Santiago|Lima)|Africa\/Johannesburg/.test(tz) : place.lat < 0);
+
+// draw the moon once a minute: a lit sphere with its seas and craters, the terminator where it really is tonight
+const moonCanvas = document.getElementById("moon"), moonCtx = moonCanvas.getContext("2d");
+const starsEl = document.getElementById("stars");
+const MOON_R = 21;                       // radius in stage pixels
+moonCanvas.style.width = moonCanvas.style.height = MOON_R * 4 + "px";   // scaled with the stage below
+const MARIA = [[-.28, -.32, .28], [.12, -.38, .22], [.32, -.05, .2], [-.05, .05, .24], [-.42, .18, .18], [.18, .35, .16], [-.2, .45, .12]];
+let moonDrawnFor = -1;
+function drawMoon() {
+  const age = moonAge(), key = Math.round(age * 48) + (south() ? 1000 : 0);
+  if (key === moonDrawnFor) return; moonDrawnFor = key;
+  const S = moonCanvas.width, R = S / 4, c = S / 2, img = moonCtx.createImageData(S, S), d = img.data;
+  const a = age / SYNODIC * 6.2832, flip = south() ? -1 : 1;
+  const L = [Math.sin(a) * flip, 0, -Math.cos(a)];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const nx = (x + .5 - c) / R, ny = (y + .5 - c) / R, r2 = nx * nx + ny * ny, i = (y * S + x) * 4;
+    if (r2 > 1) {                          // a soft halo around it
+      const h = Math.exp(-(Math.sqrt(r2) - 1) * 3.2) * 0.22 * (0.3 + 0.7 * (1 - Math.cos(a)) / 2);
+      d[i] = 190; d[i + 1] = 205; d[i + 2] = 235; d[i + 3] = Math.min(255, h * 255); continue;
+    }
+    const nz = Math.sqrt(1 - r2);
+    let alb = 0.92;
+    for (const [mx, my, mr] of MARIA) { const q = ((nx - mx) ** 2 + (ny - my) ** 2) / (mr * mr); alb -= 0.24 * Math.exp(-q * 1.6); }
+    const cr = Math.sin(nx * 23.1 + Math.sin(ny * 17.3) * 2) * Math.sin(ny * 19.7 + Math.cos(nx * 13.1) * 2);
+    alb += cr * 0.035 + (rnd(x * 7.1 + y * 13.3) - .5) * 0.03;
+    const lit = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+    const sun = Math.min(1.12, Math.pow(lit, 0.45) * 1.3), earth = 0.30;   // sunlit, and faint earthshine on the dark side
+    const limb = Math.min(1, (1 - Math.sqrt(r2)) * R);                  // a one-pixel soft edge
+    d[i] = Math.min(255, alb * (250 * sun + 150 * earth)); d[i + 1] = Math.min(255, alb * (244 * sun + 165 * earth)); d[i + 2] = Math.min(255, alb * (230 * sun + 200 * earth));
+    d[i + 3] = 255 * limb * Math.min(1, 0.55 + sun);
+  }
+  moonCtx.putImageData(img, 0, 0);
+}
+// where it sits: it climbs from the left and sets on the right, on a timetable that follows its age
+// (it rises about 50 minutes later each day; a full moon rises at sunset)
+let moonPos = { x: 0.5, y: 0.2, up: 0 };
+function placeMoon(weightsNow, stormLevel) {
+  const d = new Date(), hour = d.getHours() + d.getMinutes() / 60;
+  const transit = (12 + moonAge() / SYNODIC * 24) % 24;
+  let H = ((hour - transit + 36) % 24) - 12;                    // hours from its highest point
+  if (mode === "pinned" || fast) H = ((phase * 6 + 12 - transit / 2) % 12) - 6;   // previews: keep it in view
+  const up = Math.abs(H) < 6 ? 1 : 0, t = (H + 6) / 12;
+  moonPos = { x: 0.12 + 0.76 * t, y: HZ - 0.03 - 0.40 * Math.sin(Math.PI * t), up };
+  if (document.documentElement.dataset.layout && document.documentElement.dataset.layout !== "wide") {
+    // a phone sees only the middle of the frame: run its path across what is on screen, and never under a project's name
+    const ox0 = innerWidth / 2 - STAGE_W * scale / 2, oy0 = innerHeight / 2 - STAGE_H * scale / 2, S = STAGE_W * scale;
+    let sx = innerWidth * (.1 + .8 * t), sy = oy0 + moonPos.y * STAGE_H * scale;
+    sy = Math.max(sy, 70 + safeTop() + MOON_R * scale);
+    for (let pass = 0; pass < 3; pass++) for (const ps of PSTARS) {
+      if (ps.sx == null) continue;
+      const hw = ps.name.length * 5.4 + MOON_R * scale + 10;              // half the name's width, plus the moon
+      const dx = sx - ps.sx, dy = sy - (ps.sy + 14);
+      if (Math.abs(dx) < hw && dy > -MOON_R * scale - 34 && dy < MOON_R * scale + 46) sx = ps.sx + (dx < 0 ? -hw : hw);
+    }
+    sx = Math.max(MOON_R * scale + 8, Math.min(innerWidth - MOON_R * scale - 8, sx));
+    moonPos.x = (sx - ox0) / S; moonPos.y = (sy - oy0) / (STAGE_H * scale);
+  }
+  const vis = up * (0.25 + 0.75 * Math.min(1, weightsNow[0] * 1.3 + 0.35 * (weightsNow[1] + weightsNow[3]))) * (1 - stormLevel);
+  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2;
+  moonCanvas.style.transform = `translate(${ox + (moonPos.x * STAGE_W - MOON_R * 2) * scale}px, ${oy + (moonPos.y * STAGE_H - MOON_R * 2) * scale}px) scale(${scale})`;
+  moonCanvas.style.opacity = vis.toFixed(3);
+  moonPos.vis = vis;
+  { const st = starsEl.style, hr = MOON_R * scale * 1.04 * Math.min(1, vis * 3);
+    st.setProperty("--moon-x", (ox + moonPos.x * STAGE_W * scale).toFixed(1) + "px");
+    st.setProperty("--moon-y", (oy + moonPos.y * STAGE_H * scale).toFixed(1) + "px");
+    st.setProperty("--moon-r", hr.toFixed(1) + "px");
+    // the dark side hides the sky behind it, but not entirely: earthshine, and a crescent's dark side never reads as a hole
+    st.setProperty("--moon-keep", (0.42 * (1 - (1 - Math.cos(moonAge() / SYNODIC * 6.2832)) / 2)).toFixed(3)); }
+  { const rr = MOON_R * scale * 1.75, sx = ox + moonPos.x * STAGE_W * scale, sy = oy + moonPos.y * STAGE_H * scale;
+    ring.style.width = ring.style.height = rr * 2 + "px"; ring.style.left = sx - rr + "px"; ring.style.top = sy - rr + "px";
+    if (vis < 0.15 && ring.classList.contains("on")) closeCard(0); }
+  const lit = (1 - Math.cos(moonAge() / SYNODIC * 6.2832)) / 2;
+  return up * weightsNow[0] * Math.sqrt(lit) * (1 - stormLevel) * (0.5 + 0.5 * (1 - Math.sin(Math.PI * t)));   // its path is brightest when it is low
+}
+
+// the card: phase, local time, and the sea near you
+const card = document.getElementById("moonCard"), timeBtn = document.getElementById("localTime");   // the time is always the visitor's own
+const fmtTime = (dt) => dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+let sea = { state: "idle" };
+async function loadSea() {
+  if (place.lat == null) { sea = { state: "none" }; return; }
+  const key = `island-sea:${place.lat.toFixed(2)},${place.lon.toFixed(2)}`;
+  try { const c = JSON.parse(localStorage.getItem(key) || "null"); if (c && Date.now() - c.at < 30 * 60000) { sea = c; return; } } catch (e) {}
+  sea = { state: "loading" };
+  const ll = `latitude=${place.lat}&longitude=${place.lon}&timezone=auto`;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
+    const [m, w] = await Promise.all([
+      fetch(`https://marine-api.open-meteo.com/v1/marine?${ll}&current=wave_height,wave_direction,wave_period&hourly=sea_level_height_msl&past_days=1&forecast_days=2`, { signal: ctl.signal }).then((r) => r.json()),
+      fetch(`https://api.open-meteo.com/v1/forecast?${ll}&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m`, { signal: ctl.signal }).then((r) => r.json()),
+    ]);
+    const out = { state: "ok", at: Date.now() };
+    if (m.current && m.current.wave_height != null) out.swell = { h: m.current.wave_height, p: m.current.wave_period, dir: m.current.wave_direction };
+    if (m.hourly && m.hourly.sea_level_height_msl) {
+      const lv = m.hourly.sea_level_height_msl;
+      // times come back in the place's local time; turn them into real instants
+      const off = (m.utc_offset_seconds || 0) * 1000, real = m.hourly.time.map((s) => Date.parse(s + "Z") - off);
+      const now = Date.now(); let i = real.findIndex((t) => t > now) - 1; if (i < 0) i = 0;
+      if (lv[i] != null && lv[i + 1] != null) {
+        const rising = lv[i + 1] > lv[i];
+        let j = i + 1; while (j < lv.length - 1 && lv[j + 1] != null && (rising ? lv[j + 1] > lv[j] : lv[j + 1] < lv[j])) j++;
+        // a parabola through the turning hour gives the time of high or low water to within minutes
+        const a = lv[j - 1], b = lv[j], cc = lv[j + 1] ?? b, den = a - 2 * b + cc, shift = den ? 0.5 * (a - cc) / den : 0;
+        out.tide = { rising, next: real[j] + Math.max(-0.5, Math.min(0.5, shift)) * 3600000 };
+      }
+    }
+    if (w.current) out.wind = { s: w.current.wind_speed_10m, dir: w.current.wind_direction_10m, g: w.current.wind_gusts_10m };
+    sea = out;
+    try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
+  } catch (e) { sea = { state: "blocked" }; }
+  if (card.classList.contains("open")) fillCard();
+}
+function fillCard() {
+  const age = moonAge(), lit = Math.round((1 - Math.cos(age / SYNODIC * 6.2832)) / 2 * 100);
+  const rows = [];
+  if (sea.swell) rows.push(["Swell", `${sea.swell.h.toFixed(1)} m, ${Math.round(sea.swell.p)} s from the ${compass(sea.swell.dir)}`]);
+  if (sea.tide) rows.push(["Tide", `${sea.tide.rising ? "Rising, high" : "Falling, low"} around ${fmtTime(new Date(sea.tide.next))}`]);
+  if (sea.wind) rows.push(["Wind", `${Math.round(sea.wind.s)} km/h from the ${compass(sea.wind.dir)}, gusts ${Math.round(sea.wind.g)}`]);
+  const note = sea.state === "loading" ? "Checking the sea…"
+    : sea.state === "blocked" ? "This preview can't reach the weather service. On the site, swell, tide and wind show here."
+    : sea.state === "none" ? "No sea nearby to report on." : "";
+  const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  card.innerHTML = `<h3>${esc(phaseName(age))}</h3>
+    <div class="sub">${lit}% lit · ${esc(fmtTime(new Date()))}${place.name ? ` · ${place.exact ? "" : "near "}${esc(place.name)}` : ""}</div>
+    ${rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
+    ${note ? `<div class="note">${esc(note)}</div>` : ""}
+    ${place.exact ? "" : `<button type="button" id="exactLoc">Use my exact location</button>`}`;
+  const b = card.querySelector("#exactLoc");
+  if (b) b.addEventListener("click", () => {
+    if (!navigator.geolocation) { b.textContent = "Exact location isn't available here"; return; }
+    navigator.geolocation.getCurrentPosition((p) => {
+      place = { name: "your spot", lat: +p.coords.latitude.toFixed(2), lon: +p.coords.longitude.toFixed(2), exact: true };
+      moonDrawnFor = -1; sea = { state: "loading" }; fillCard(); loadSea();
+    }, () => { b.textContent = "Exact location isn't available here"; }, { timeout: 8000 });
+  });
+}
+let cardTimer = 0, cardFrom = "";
+function openCard(from, x, y) {
+  clearTimeout(cardTimer); closing = false;
+  if (sea.state === "idle") loadSea();
+  fillCard(); cardFrom = from;
+  const cw = 248, pad = 12;
+  {
+    const w = card.offsetWidth || cw;
+    card.style.left = (innerWidth < 700 ? (innerWidth - w) / 2 : Math.max(pad, Math.min(innerWidth - w - pad, x - w / 2))) + "px";
+    card.style.top = Math.max(pad, Math.min(innerHeight - 220, y + MOON_R * scale * 1.6)) + "px";
+  }
+  card.classList.add("open"); ring.classList.add("on");
+}
+const ring = document.getElementById("moonRing");
+let closing = false;
+const closeCard = (delay) => { clearTimeout(cardTimer); closing = true; cardTimer = setTimeout(() => { closing = false; card.classList.remove("open"); ring.classList.remove("on"); }, delay); };
+const moonScreen = () => { const r = stage.getBoundingClientRect(); return [r.left + moonPos.x * r.width, r.top + moonPos.y * r.height, MOON_R * scale * 2]; };
+const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22); };
+addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch") return;
+  const on = overMoon(e);
+  document.getElementById("scene").style.cursor = on ? "pointer" : "";
+  if (on) { const [mx, my] = moonScreen(); openCard("moon", mx, my); }
+  else if (cardFrom === "moon" && card.classList.contains("open") && !closing && !card.contains(e.target)) closeCard(350);   // once: moving on must not keep putting it off
+});
+document.addEventListener("mouseleave", () => { if (card.classList.contains("open")) closeCard(200); });
+addEventListener("pointerdown", (e) => {
+  if (overMoon(e)) { const [mx, my] = moonScreen(); openCard("moon", mx, my); }
+  else if (!card.contains(e.target)) closeCard(0);
+});
+card.addEventListener("pointerenter", () => { clearTimeout(cardTimer); closing = false; });
+card.addEventListener("pointerleave", () => closeCard(350));
+const tickTime = () => { timeBtn.textContent = fmtTime(new Date()); };
+tickTime(); setInterval(tickTime, 15000);
+drawMoon(); setInterval(drawMoon, 60000);
+
+// ---------- the island's projects: each one is a thing you can point at and open ----------
+const SPOTS = [
+  { name: "Looksy", line: "Live", box: [.512, .39, .128, .165], ready: () => build.state === "after" && params.has("spots") },
+  { name: "Rig2Rescue", line: "In development", box: [.466, .295, .046, .19], ready: () => params.has("spots") },
+  { name: "Next project", line: "Coming soon", box: [.512, .612, .19, .062], ready: () => params.has("spots") },
+];   // rings on island things: kept for comparison behind ?spots; the projects live in the sky
+const spotsEl = document.getElementById("spots"), spotCard = document.getElementById("spotCard");
+SPOTS.forEach((sp) => {
+  sp.el = document.createElement("div"); sp.el.className = "spot";
+  sp.el.innerHTML = `<div class="ring"></div><div class="ping"></div><div class="name"></div>`;
+  sp.el.querySelector(".name").textContent = sp.name;
+  spotsEl.appendChild(sp.el);
+});
+let spotHover = null, nextPing = 14, pingIndex = 0;
+function placeSpots() {
+  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2;
+  for (const sp of SPOTS) {
+    const [x, y, w, h] = sp.box, pad = 10;
+    sp.el.style.left = ox + x * STAGE_W * scale - pad + "px"; sp.el.style.top = oy + y * STAGE_H * scale - pad + "px";
+    sp.el.style.width = w * STAGE_W * scale + pad * 2 + "px"; sp.el.style.height = h * STAGE_H * scale + pad * 2 + "px";
+    sp.el.style.display = sp.ready() ? "" : "none";
+  }
+  if (clock > nextPing) {     // a soft ping on one of them now and then, so you can tell they're there
+    const live = SPOTS.filter((sp) => sp.ready()), sp = live[pingIndex++ % live.length];
+    if (sp) { sp.el.classList.remove("ping-now"); void sp.el.offsetWidth; sp.el.classList.add("ping-now"); }
+    nextPing = clock + rand(18, 30);
+  }
+}
+const spotAt = (e) => {
+  const r = stage.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+  return SPOTS.find((sp) => sp.ready() && u > sp.box[0] && u < sp.box[0] + sp.box[2] && v > sp.box[1] && v < sp.box[1] + sp.box[3]) || null;
+};
+addEventListener("pointermove", (e) => {
+  if (e.target.closest && (e.target.closest(".controls") || e.target.closest(".moon-card"))) return;
+  const sp = spotAt(e);
+  if (sp !== spotHover) { if (spotHover && spotCard.dataset.open !== spotHover.name) spotHover.el.classList.remove("on"); spotHover = sp; if (sp) sp.el.classList.add("on"); }
+  if (sp) document.getElementById("scene").style.cursor = "pointer";
+});
+addEventListener("pointerdown", (e) => {
+  if (e.target.closest && (e.target.closest(".controls") || e.target.closest(".moon-card"))) return;
+  const sp = spotAt(e);
+  SPOTS.forEach((o) => o !== sp && o.el.classList.remove("on"));
+  if (!sp) { spotCard.classList.remove("open"); spotCard.dataset.open = ""; return; }
+  sp.el.classList.add("on");
+  spotCard.innerHTML = "";
+  const h = document.createElement("h3"); h.textContent = sp.name;
+  const sub = document.createElement("div"); sub.className = "sub"; sub.textContent = sp.line;
+  const note = document.createElement("div"); note.className = "note"; note.textContent = "On the site this opens the project's card.";
+  spotCard.append(h, sub, note);
+  const r = sp.el.getBoundingClientRect();
+  spotCard.style.left = Math.max(12, Math.min(innerWidth - 260, r.left + r.width / 2 - 124)) + "px";
+  spotCard.style.top = Math.min(innerHeight - 140, r.bottom + 10) + "px";
+  spotCard.classList.add("open"); spotCard.dataset.open = sp.name;
+});
+
+// ---------- the projects as stars ----------
+const PSTARS = [
+  { name: "Looksy", line: "Live", x: .285, y: .15, mx: .22, my: .15, col: [255, 228, 186], size: 1.06 },
+  { name: "Rig2Rescue", line: "In development", x: .655, y: .10, mx: .62, my: .06, col: [196, 218, 255], size: .94 },
+  { name: "Next project", line: "Soon", x: .845, y: .29, mx: .84, my: .20, col: [214, 226, 255], size: .6, soon: true },
+];
+const pstarsEl = document.getElementById("pstars");
+function drawStar(c, col, k) {
+  const g = c.getContext("2d"), S = c.width, m = S / 2; g.clearRect(0, 0, S, S);
+  const glow = g.createRadialGradient(m, m, 0, m, m, m);
+  glow.addColorStop(0, `rgba(${col},${.95 * k})`); glow.addColorStop(.08, `rgba(${col},${.75 * k})`);
+  glow.addColorStop(.25, `rgba(${col},${.18 * k})`); glow.addColorStop(1, `rgba(${col},0)`);
+  g.fillStyle = glow; g.fillRect(0, 0, S, S);
+  g.globalCompositeOperation = "lighter";
+  for (const [dx, dy, len] of [[1, 0, .92], [0, 1, .92], [.7, .7, .4], [-.7, .7, .4]]) {   // soft diffraction spikes
+    const gr = g.createLinearGradient(m - dx * m * len, m - dy * m * len, m + dx * m * len, m + dy * m * len);
+    gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(.5, `rgba(${col},${.55 * k})`); gr.addColorStop(1, `rgba(${col},0)`);
+    g.strokeStyle = gr; g.lineWidth = S / 90; g.beginPath(); g.moveTo(m - dx * m * len, m - dy * m * len); g.lineTo(m + dx * m * len, m + dy * m * len); g.stroke();
+  }
+  g.fillStyle = "rgba(255,255,255,1)"; g.beginPath(); g.arc(m, m, S / 40, 0, 6.283); g.fill();
+  g.globalCompositeOperation = "source-over";
+}
+PSTARS.forEach((ps, i) => {
+  ps.el = document.createElement("div"); ps.el.className = "pstar" + (ps.soon ? " soon" : "");
+  ps.el.innerHTML = `<canvas width="144" height="144"></canvas><div class="hit"></div><div class="pname"></div><div class="pline"></div>`;
+  ps.el.querySelector(".pname").textContent = ps.name; ps.el.querySelector(".pline").textContent = ps.line;
+  ps.canvas = ps.el.querySelector("canvas"); ps.ph = i * 2.1;
+  ps.canvas.style.width = ps.canvas.style.height = 72 * ps.size + "px";
+  ps.canvas.style.left = ps.canvas.style.top = -36 * ps.size + "px";
+  drawStar(ps.canvas, ps.col.join(","), 1);
+  const hit = ps.el.querySelector(".hit");
+  hit.addEventListener("pointerenter", () => ps.el.classList.add("on"));
+  hit.addEventListener("pointerleave", (e) => { if (e.pointerType === "touch") return; starCloseSoon(); if (spotCard.dataset.open !== ps.name) ps.el.classList.remove("on"); });
+  hit.addEventListener("pointerenter", () => clearTimeout(starTimer));
+  hit.addEventListener("pointerdown", (e) => { e.stopPropagation(); openProject(ps); });
+  pstarsEl.appendChild(ps.el);
+});
+let starTimer = 0;
+function starCloseSoon() {
+  clearTimeout(starTimer);
+  starTimer = setTimeout(() => { spotCard.classList.remove("open"); spotCard.dataset.open = ""; PSTARS.forEach((o) => o.el.classList.remove("on")); }, 450);
+}
+spotCard.addEventListener("pointerenter", () => clearTimeout(starTimer));
+spotCard.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch" && PSTARS.some((o) => o.name === spotCard.dataset.open)) starCloseSoon(); });
+function openProject(ps) {
+  clearTimeout(starTimer);
+  PSTARS.forEach((o) => o !== ps && o.el.classList.remove("on")); ps.el.classList.add("on");
+  spotCard.innerHTML = "";
+  const h = document.createElement("h3"); h.textContent = ps.name;
+  const sub = document.createElement("div"); sub.className = "sub"; sub.textContent = ps.line;
+  const note = document.createElement("div"); note.className = "note"; note.textContent = "On the site this opens the project's card, as it does now.";
+  spotCard.append(h, sub, note);
+  const r = ps.el.getBoundingClientRect();
+  if (innerWidth < 700) { spotCard.style.left = (innerWidth - (spotCard.offsetWidth || 280)) / 2 + "px"; spotCard.style.top = Math.min(innerHeight - 180, r.top + 70) + "px"; }
+  else { spotCard.style.left = Math.max(12, Math.min(innerWidth - 260, r.left - 124)) + "px"; spotCard.style.top = Math.min(innerHeight - 160, r.top + 64) + "px"; }
+  spotCard.classList.add("open"); spotCard.dataset.open = ps.name;
+}
+addEventListener("pointerdown", (e) => {
+  if (e.target.closest && (e.target.closest(".pstar") || e.target.closest(".moon-card"))) return;
+  PSTARS.forEach((o) => o.el.classList.remove("on"));
+  if (spotCard.dataset.open && PSTARS.some((o) => o.name === spotCard.dataset.open)) { spotCard.classList.remove("open"); spotCard.dataset.open = ""; }
+});
+// Where the three stars sit. A wide screen shows the whole painting, so they keep their places in it.
+// A phone sees only part of it: they then share out the open sky that is actually on screen,
+// between the header and the top of the tower (upright) or the horizon beside the island (sideways).
+function starLayout() {
+  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2;
+  const W = innerWidth, H = innerHeight, out = {};
+  const mode = W < 700 && W / H < 1 ? "upright" : H < 520 ? "sideways" : "wide";
+  document.documentElement.dataset.layout = mode;
+  if (mode === "wide") { for (const ps of PSTARS) out[ps.name] = [ox + ps.x * STAGE_W * scale, oy + ps.y * STAGE_H * scale]; return out; }
+  const top = (mode === "upright" ? 76 : 58) + safeTop();
+  if (mode === "upright") {
+    const bottom = Math.max(top + 120, oy + .345 * STAGE_H * scale - 28), h = bottom - top;   // just above the tower's roof
+    out.Looksy = [W * .25, top + h * .46]; out.Rig2Rescue = [W * .64, top + h * .10]; out["Next project"] = [W * .77, top + h * .88];
+  } else {
+    const bottom = Math.max(top + 90, oy + HZ * STAGE_H * scale - 52), h = bottom - top;     // the sky either side of the island
+    out.Looksy = [W * .16, top + h * .42]; out.Rig2Rescue = [W * .63, top + h * .06]; out["Next project"] = [W * .87, top + h * .40];
+  }
+  return out;
+}
+const safeTop = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-top")) || 0;
+function placeStars(w) {
+  const ox = innerWidth / 2 - STAGE_W * scale / 2, oy = innerHeight / 2 - STAGE_H * scale / 2, narrow = innerWidth < 700;
+  // brightest at night; by day they still show, faint, the way Venus does
+  const k = 0.55 + 0.45 * Math.min(1, w[0] + 0.5 * (w[1] + w[3]));
+  const L = starLayout();
+  for (const ps of PSTARS) {
+    const [x, y] = L[ps.name];
+    ps.sx = x; ps.sy = y;
+    ps.el.style.left = x.toFixed(1) + "px"; ps.el.style.top = y.toFixed(1) + "px";
+    // each has its own rhythm: Looksy breathes slowly, Rig2Rescue has a quick double beat, the next one flickers like a star being born
+    const tw = ps.soon ? 0.45 + 0.45 * Math.max(0, Math.sin(clock * 2.3 + ps.ph) * Math.sin(clock * .7 + ps.ph * 2))
+      : ps.name === "Looksy" ? 0.88 + 0.12 * Math.sin(clock * .9)
+      : 0.9 + 0.1 * Math.pow(Math.max(0, Math.sin(clock * 1.3)), 8) + 0.06 * Math.pow(Math.max(0, Math.sin(clock * 1.3 - .5)), 8);
+    ps.canvas.style.opacity = (k * tw).toFixed(3);
+  }
+}
+
+// ---------- the frame loop ----------
+let resizeNext = false, clock = 0, cloudClock = 0, last = performance.now(), slowFrames = 0, frameN = 0;
+const dropData = new Float32Array(MAX_DROPS * 4);
+function frame(t) {
+  const dt = Math.min(0.1, (t - last) / 1000); last = t; clock += dt; frameN++;
+  if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
+  if (frameN % 30 === 0) readControls();
+  // time of day
+  if (mode === "now") target = localPhase();
+  if (fast) target = (target + dt * 4 / 180) % 4;
+  let diff = ((target - phase) % 4 + 4) % 4; if (diff > 2 && !fast) diff -= 4;
+  phase = (phase + diff * Math.min(1, dt * (fast ? 50 : 0.6)) + 4) % 4;
+  const w = weights(phase);
+  const night = Math.min(1, w[0] * 1.05 + 0.15 * (w[1] + w[3])); nightNow = night;
+
+  const rain = stepStorm(dt), st = storm.level, fl = storm.flash, near = 0.3 + 0.7 * storm.level;
+  // a storm greys the sky; lightning lights it
+  const greyed = (c) => { const g = (c[0] + c[1] + c[2]) / 3 * 0.5; const k2 = Math.max(st, storm.build * .45); return c.map((x, k) => x + ((g * [0.74, 0.92, 1.18][k]) - x) * k2 * 0.8 + fl * 60 * near); };
+  const top = greyed(mixC(w, SKY_TOP)), mid = greyed(mixC(w, SKY_MID)), hz = greyed(mixC(w, SKY_HZ));
+  const sunGlowX = 0.80;
+  const rgb = (c) => `rgb(${c.map((x) => Math.round(x)).join(",")})`;
+  skyBase.style.background =
+    `radial-gradient(60% 40% at ${sunGlowX * 100}% ${HZ * 100}%, rgba(255,170,100,${(w[3] * 0.55).toFixed(3)}), rgba(255,170,100,0) 70%),` +
+    `radial-gradient(70% 45% at 30% ${HZ * 100}%, rgba(255,190,170,${(w[1] * 0.45).toFixed(3)}), rgba(255,190,170,0) 70%),` +
+    `linear-gradient(to bottom, ${rgb(top)} 0%, ${rgb(mid)} ${HZ * 62}%, ${rgb(hz)} ${HZ * 100}%, ${rgb(hz)} 100%)`;
+  document.getElementById("stars").style.opacity = (Math.pow(night, 1.3) * (1 - st)).toFixed(3);
+  const moonPath = placeMoon(w, st);
+  placeSpots(); placeStars(w);
+
+  // the sun sets through dusk, one size all the way
+  const sp = phase;
+  let sunShow = 0, sunY = 0;
+  if (sp > 2.35 && sp < 3.45) { sunY = HZ - 0.30 * (3.32 - sp) / 0.97; sunShow = Math.min(1, (sp - 2.35) / 0.25) * (sp > 3.32 ? Math.max(0, 1 - (sp - 3.32) / 0.13) : 1); }
+  const sunDir = [0, 1].map((k) => w[0] * SUN_DIR[0][k] + w[1] * SUN_DIR[1][k] + w[2] * SUN_DIR[2][k] + w[3] * SUN_DIR[3][k]);
+  const sunC = mixC(w, SUN_COL), ambC = mixC(w, AMB_COL), haze = hz.map((x) => x / 255);
+
+  // clouds
+  cloudClock += dt * controls.cloudSpeed * (1 + st * 1.6);
+  const ct = cloudClock + cloudSeed * 50;
+  cgl.viewport(0, 0, cloudCanvas.width, cloudCanvas.height);
+  cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 ? 0.5 : 1);
+  cgl.uniform3fv(cu.SUNC, sunC); cgl.uniform3fv(cu.AMB, ambC); cgl.uniform3fv(cu.HAZE, haze);
+  cgl.uniform2f(cu.SDIR, sunDir[0], sunDir[1]);
+  cgl.uniform4f(cu.SUN, sunGlowX, sunY, sunShow * (1 - st), 0.016);
+  cgl.uniform1f(cu.STORM, Math.max(st, storm.build * .6));
+  cgl.uniform3f(cu.FLASH, storm.bolt ? storm.bolt.x : .5, storm.bolt ? storm.bolt.y : .3, fl);
+  cgl.uniform4f(cu.CELL, storm.cellX, storm.cellS, storm.boil, stormSky.ready && !params.has("procstorm") ? 0 : storm.cellW);
+  const painted = stormSky.ready && !params.has("procstorm");
+  cgl.uniform4f(cu.DECK, storm.px || 0, storm.pz || 10, storm.deckR || 1, painted ? 0 : storm.deckA || 0);
+  { const t = storm.t >= 0 && storm.t <= 1 ? storm.t : -1, ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    stormSky.amount = t < 0 ? Math.max(0, stormSky.amount - dt / 25) : ss(.03, .30, t) * (1 - ss(.78, .97, t));
+    stormSky.zoom = t < 0 ? stormSky.zoom : 1.16 - .16 * ss(0, .7, t);
+    cgl.uniform4f(cu.SKYP, stormSky.amount, stormSky.zoom, painted ? 1 : 0, 0); }
+  cgl.drawArrays(cgl.TRIANGLE_STRIP, 0, 4);
+
+  stepBuild();
+  // sea life and sparks, drawn into their own layers
+  {
+    const len = Math.hypot(sunDir[0], sunDir[1]) || 1, low = w[1] + w[3];   // long shadows when the sun is low
+    const reach = 0.8 + 1.6 * low;
+    shadowLook = [-sunDir[0] / len * reach, -sunDir[1] / len * reach, 0.32 * w[2] + 0.2 * low + 0.04 * w[0]];
+  }
+  if (controls.fish > 0) stepSea(dt, clock);
+  stepSparks(dt, night * controls.glow);
+  drawSeaLayer();
+
+  // world
+  dropData.fill(0);
+  drops.forEach((d, i) => dropData.set(d, i * 4));
+  wgl.viewport(0, 0, worldCanvas.width, worldCanvas.height);
+  wgl.useProgram(wu.__prog); wgl.bindBuffer(wgl.ARRAY_BUFFER, wgl.__quad);
+  wgl.enableVertexAttribArray(wu.__loc); wgl.vertexAttribPointer(wu.__loc, 2, wgl.FLOAT, false, 0, 0);
+  wgl.activeTexture(wgl.TEXTURE2); wgl.bindTexture(wgl.TEXTURE_2D, seaTarget.tex);
+  wgl.activeTexture(wgl.TEXTURE3); wgl.bindTexture(wgl.TEXTURE_2D, sparkTarget.tex);
+  wgl.activeTexture(wgl.TEXTURE6); wgl.bindTexture(wgl.TEXTURE_2D, build.tex);
+  wgl.activeTexture(wgl.TEXTURE7); wgl.bindTexture(wgl.TEXTURE_2D, build.maskTex);
+  wgl.uniform4f(wu.BOX, BOX[0], BOX[1], BOX[2], BOX[3]); wgl.uniform1f(wu.BON, build.state === "off" ? 0 : 1);
+  wgl.uniform2f(wu.RELIT, relitReady, build.state === "after" || build.state === "off" ? 1 : 0);
+  stepVillager(dt, nightNow);
+  document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
+  wgl.uniform4f(wu.VBOX, villager.box[0], villager.box[1], villager.box[2], villager.box[3]);
+  { const k = villager.ready ? 1 : 0, w = villager.w; wgl.uniform4f(wu.VIL, w[0] * k, w[1] * k, w[2] * k, w[3] * k); }
+  { const want = document.querySelector(".pstar.on") ? 1 : 0;                  // they look up at a star you hover
+    person.look += (want - person.look) * Math.min(1, dt * (want ? 2.6 : 1.4));
+    wgl.uniform4f(wu.BOXC, person.box[0], person.box[1], person.box[2], person.box[3]);
+    wgl.uniform2f(wu.LOOK, person.look * person.look * (3 - 2 * person.look), person.ready); }
+  wgl.uniform4f(wu.W, w[0], w[1], w[2], w[3]);
+  wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
+  wgl.uniform4fv(wu.D, dropData);
+  wgl.uniform4f(wu.C, controls.waves, controls.ripples, controls.caustics, controls.cloudShadows);
+  wgl.uniform4f(wu.C2, controls.fish, controls.glow, controls.lights, 0);
+  wgl.uniform4f(wu.SUN, sunGlowX, sunY, sunShow * (w[3] + w[1] * .3) * (1 - st), 0);
+  wgl.uniform3fv(wu.HAZE, haze);
+  wgl.uniform4f(wu.WX, st, fl * near, rain, 0);
+  wgl.uniform3f(wu.STRIKE, storm.strike ? storm.strike.x : 0, storm.strike ? storm.strike.y : 0, storm.strike ? fl : 0);
+  wgl.uniform3f(wu.MOON, moonPos.x, moonPos.y, moonPath * 0.9);
+  wgl.drawArrays(wgl.TRIANGLE_STRIP, 0, 4);
+  airTint = [0, 1, 2].map((i) => (w[0] * [.13, .17, .28][i] + w[1] * [.85, .78, .88][i] + w[2] + w[3] * [.95, .70, .58][i]) * (1 - st * .55) + fl * near * .6);
+  drawAboveWater();
+
+  // drop resolution if frames run slow
+  if (dt > 0.045) slowFrames++; else slowFrames = Math.max(0, slowFrames - 0.5);
+  if (slowFrames > 40 && quality > 0.55) { quality *= 0.85; cloudQuality = Math.max(0.3, cloudQuality * 0.85); slowFrames = 0; resizeNext = true; }
+
+  updateClock();
+  requestAnimationFrame(frame);
+}
+
+// ---------- preview controls ----------
+const names = ["night", "dawn", "day", "dusk"];
+const clockEl = document.getElementById("clock");
+function updateClock() {
+  if (frameN % 15) return;
+  clockEl.textContent = mode === "now" && !fast ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : names[Math.round(phase) % 4];
+}
+document.querySelectorAll("[data-time]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-time]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+  fast = false; document.getElementById("fast").setAttribute("aria-pressed", "false");
+  if (b.dataset.time === "now") { mode = "now"; } else { mode = "pinned"; target = +b.dataset.time; }
+}));
+document.getElementById("fast").addEventListener("click", (e) => {
+  fast = !fast; e.currentTarget.setAttribute("aria-pressed", String(fast));
+  if (fast) { mode = "pinned"; target = phase; document.querySelectorAll("[data-time]").forEach((o) => o.setAttribute("aria-pressed", "false")); }
+});
+document.getElementById("btnFish").addEventListener("click", () => startSchool(clock));
+document.getElementById("btnShark").addEventListener("click", () => startShark(clock));
+document.getElementById("btnCatch").addEventListener("click", () => startShark(clock, true));
+document.getElementById("btnWhale").addEventListener("click", () => startWhale(clock));
+document.getElementById("btnDolphins").addEventListener("click", () => startDolphins(clock));
+document.getElementById("btnBuild").addEventListener("click", replayBuild);
+document.getElementById("btnStorm").addEventListener("click", () => toggleStorm());
+if (params.has("dolphins")) setTimeout(() => startDolphins(clock, true), 300);
+if (params.has("whale")) setTimeout(() => startWhale(clock, true), 300);
+if (params.has("fish")) setTimeout(() => startSchool(clock, true), 300);
+if (params.has("shark")) setTimeout(() => startShark(clock), 300);
+if (params.has("catch")) setTimeout(() => startShark(clock, true), 300);
+if (params.has("controls")) document.getElementById("controls").open = true;
+if (params.has("debug")) window.__island = { get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
+})();
+</script>
+<script src="night-sky.js"></script>
+</body>
+</html>
