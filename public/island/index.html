@@ -592,21 +592,39 @@ void main(){
       outc = mix(outc, mix(deep * 1.8, HAZE * .7, .45), rc * .6); outa = max(outa, rc * .6);
     }
   }
-  // the painted storm: it condenses out of the sky, comes slowly closer, churns, and lightning lights it from inside
+  // the painted storm moves through: its top climbs out of the horizon, the shelf lip rises over us and the sky becomes
+  // the dark rain base, then the clear sky behind it opens at the horizon and the trailing edge lifts away overhead
   if (SKYP.z > .5 && SKYP.x > .001) {
+    float t = SKYP.w;
+    float rise = 1. - smoothstep(.0, .34, t);                     // arrive: the painting starts sunk below the horizon
+    float over = smoothstep(.30, .70, t);                         // overhead: the painting keeps climbing past the top
+    float o = rise * (HZ + .02) - over * .5;
     vec2 c0 = vec2(.5, HZ);
-    vec2 su = c0 + (v - c0) / SKYP.y;
-    vec2 wv = vec2(fbm2(su * vec2(A, 1.) * 5. + vec2(T * .018, 0.)), fbm2(su * vec2(A, 1.) * 5. + vec2(4.1, 1.3) - T * .015)) - .5;
-    su += wv * .007 * (1. - smoothstep(.0, .08, h) * 0.);               // the base boils, slowly
-    su.x += .012 * sin(T * .006);
-    vec3 sc = texture2D(SKYS, vec2(su.x, su.y / .5928)).rgb;
-    float n = fbm2(v * vec2(A, 1.) * 2.6 + vec2(T * .008, 0.));
-    float form = smoothstep(n - .12, n + .12, SKYP.x * 1.3 - .15);
+    vec2 sv = c0 + (v - c0) / SKYP.y;
+    vec2 su = vec2(sv.x, (sv.y - o) / .5928);
+    vec2 wv = vec2(fbm2(su * vec2(A * .6, .6) * 5. + vec2(T * .018, 0.)), fbm2(su * vec2(A * .6, .6) * 5. + vec2(4.1, 1.3) - T * .015)) - .5;
+    su += wv * .012;
+    su.x += .02 * sin(T * .006) + t * .06;
+    vec3 sc = texture2D(SKYS, vec2(su.x, clamp(su.y, .002, .998))).rgb;
+    float n = fbm2(v * vec2(A, 1.) * 3.2 + vec2(T * .01, 0.));
+    // the top of the cloud mass: a billowing edge, not the painting's border
+    float topE = smoothstep(-.02, .16, su.y + (n - .5) * .16);
+    // under the lip, once it is over us: the low dark base, churning and streaked with rain
+    float base = smoothstep(.80, 1.02, su.y + (n - .5) * .1) * smoothstep(.25, .6, t);
+    vec3 bc = vec3(.20, .23, .29) * (.75 + .5 * fbm2(v * vec2(A, 1.) * 6. + vec2(T * .05, T * .02)));
+    bc *= .93 + .14 * n2(vec2(v.x * A * 40. + v.y * 8., T * .4));
+    sc = mix(sc, bc, base);
+    // the trailing edge: clear sky opens at the horizon and climbs, with the cloud's underside lit where it ends
+    float backY = HZ + .02 - smoothstep(.70, .98, t) * (HZ + .28);
+    float d = v.y - backY + (n - .5) * .07;
+    float clearing = smoothstep(-.015, .035, d);
+    sc = mix(sc, sc * 1.25 + vec3(.10, .09, .08) * day2, exp(-abs(d) * 30.) * smoothstep(.70, .8, t));
+    float form = topE * (1. - clearing) * SKYP.x;
     vec3 tint = mix(vec3(.10, .12, .18), vec3(1.), day2) * mix(vec3(1.), normalize(SUNC + .001) * 1.73, .25 * (1. - day2) * step(.05, day2));
     sc *= tint;
     if (FLASH.z > .001) {
       float fr = length(vec2((v.x - FLASH.x) * A, v.y - FLASH.y));
-      float l = dot(texture2D(SKYS, vec2(su.x, su.y / .5928)).rgb, vec3(.33));
+      float l = dot(sc, vec3(.33));
       sc += vec3(.62, .68, .95) * FLASH.z * exp(-fr * 3.5) * (.25 + l * l * 4.);
     }
     outc = mix(outc, sc, form); outa = max(outa, form);
@@ -1785,7 +1803,7 @@ function beginStorm(at, dur, t0) {
   storm.startAt = at; storm.nextFlash = 0;
 }
 if (stormyDay) beginStorm(rand(60, 240), rand(420, 600));
-if (params.has("storm")) beginStorm(0.3, 200, 0.42);
+if (params.has("storm")) { const st0 = parseFloat(params.get("storm")); beginStorm(0.3, isNaN(st0) ? 200 : 1e6, isNaN(st0) ? 0.42 : st0); }   // ?storm=0.6 holds that moment of a storm
 function toggleStorm() {
   if (storm.t >= 0 && storm.t < 1) { storm.t = Math.max(storm.t, .8); }      // hurry it on its way
   else beginStorm(clock, 110, .05);      // the preview runs a little quicker than a real one
@@ -2396,9 +2414,10 @@ function frame(t) {
   const painted = stormSky.ready && !params.has("procstorm");
   cgl.uniform4f(cu.DECK, storm.px || 0, storm.pz || 10, storm.deckR || 1, painted ? 0 : storm.deckA || 0);
   { const t = storm.t >= 0 && storm.t <= 1 ? storm.t : -1, ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
-    stormSky.amount = t < 0 ? Math.max(0, stormSky.amount - dt / 25) : ss(.03, .30, t) * (1 - ss(.78, .97, t));
-    stormSky.zoom = t < 0 ? stormSky.zoom : 1.16 - .16 * ss(0, .7, t);
-    cgl.uniform4f(cu.SKYP, stormSky.amount, stormSky.zoom, painted ? 1 : 0, 0); }
+    stormSky.amount = t < 0 ? Math.max(0, stormSky.amount - dt / 6) : 1;
+    if (t >= 0) stormSky.t = t;
+    stormSky.zoom = t < 0 ? stormSky.zoom : 1.12 - .14 * ss(0, .7, t);
+    cgl.uniform4f(cu.SKYP, stormSky.amount, stormSky.zoom, painted ? 1 : 0, stormSky.t || 0); }
   cgl.drawArrays(cgl.TRIANGLE_STRIP, 0, 4);
 
   stepBuild();
