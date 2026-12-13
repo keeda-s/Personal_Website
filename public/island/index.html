@@ -198,7 +198,8 @@
     .sheet-foot { padding-top: 14px; }
   }
   @media (max-height: 519px) { .sheet { left: auto; width: 380px; max-height: calc(100% - 20px); top: 10px; bottom: 10px; } }
-  body.sheet-up .pstar:not(.on), body.sheet-up .local-time { opacity: .1; }
+  body.sheet-up .pstar:not(.on) { opacity: 0; pointer-events: none; }
+  body.sheet-up .local-time { opacity: .15; }
   .moon-card {
     position: absolute; z-index: 7; width: 248px; padding: 14px 16px 12px; border-radius: 16px;
     color: #fff; font-size: 13px; line-height: 1.45;
@@ -331,7 +332,7 @@ readControls();
 
 // ---------- layout: the stage covers the window ----------
 let scale = 1, OX = 0, OY = 0, EXT = 0;
-const PORTRAIT_SPAN = .52, PORTRAIT_CX = .527, PORTRAIT_HZ = .585, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
+const PORTRAIT_SPAN = .48, PORTRAIT_CX = .527, PORTRAIT_HZ = .62, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
 const layout = () => {
   const w = innerWidth, h = innerHeight;
   const cover = Math.max(w / STAGE_W, h / STAGE_H);
@@ -985,6 +986,13 @@ void main(){
     c *= 1. - .38 * gmax * (1. - max(mine, edge * .8));
     c += vec3(1., .84, .58) * (mine * .035 * NIGHT + edge * .16) * (.9 + .1 * sin(T * 2.4)) * (1. + .6 * NIGHT);
   }
+  // at night the near water catches starlight and the hut's glow in small glints on the ripples
+  if (NIGHT > .05 && m > .2) {
+    float gn = n2(P * vec2(26., 40.) + slope * 3. + vec2(T * .25, -T * .1));
+    c += vec3(.62, .72, .95) * smoothstep(.93, .995, gn) * NIGHT * smoothstep(.72, 1.05, v.y) * .35 * (1. - WX.x);
+  }
+  // in the heaviest rain the island and the far islands sink into the grey
+  c = mix(c, HAZE * vec3(.82, .88, .96), WX.x * WX.z * .32 * (1. - smoothstep(.0, .5, m)) * (1. - skyA));
   // the water below the painting deepens towards us at night, which also hides the fold
   c *= 1. - .5 * smoothstep(.97, 1.5, v.y) * (W.x + .5 * W.w);
   // the waterline: rock darkened where the water wets it, and a thin lap of foam that comes and goes along it
@@ -2312,8 +2320,8 @@ function starLayout() {
     // they share the band from just under the header to just above the tower, spread out in height so names and pitches never meet
     const X = (u) => Math.max(62, Math.min(W - 72, ox + u * STAGE_W * scale));
     // a gentle arc: Looksy low on the left, Rig2Rescue high in the middle, the next one low on the right, all clear of the tower
-    const b0 = Math.max(top + 8, H * .12), b1 = Math.max(b0 + 64, Math.min(H * .36, oy + .245 * STAGE_H * scale - 78)), Yb = (k) => b0 + (b1 - b0) * k;
-    out.Looksy = [Math.max(64, W * .24), Yb(.62)]; out.Rig2Rescue = [W * .55, Yb(0)]; out["Next project"] = [Math.min(W - 74, W * .8), Yb(.78)];
+    const b0 = Math.max(top + 8, H * .14), b1 = Math.max(b0 + 64, Math.min(H * .36, oy + .245 * STAGE_H * scale - 78)), Yb = (k) => b0 + (b1 - b0) * k;
+    out.Looksy = [Math.max(64, W * .22), Yb(.78)]; out.Rig2Rescue = [W * .5, Yb(.08)]; out["Next project"] = [Math.min(W - 74, W * .78), Yb(.78)];
   } else {
     const bottom = Math.max(top + 90, oy + HZ * STAGE_H * scale - 52), h = bottom - top;     // the sky either side of the island
     out.Looksy = [W * .16, top + h * .42]; out.Rig2Rescue = [W * .63, top + h * .06]; out["Next project"] = [W * .87, top + h * .40];
@@ -2350,7 +2358,7 @@ function placeStars(w) {
     ps.sx = x; ps.sy = y;
     ps.el.style.left = x.toFixed(1) + "px"; ps.el.style.top = y.toFixed(1) + "px";
     // each has its own rhythm: Looksy breathes slowly, Rig2Rescue has a quick double beat, the next one flickers like a star being born
-    const tw = ps.soon ? 0.45 + 0.45 * Math.max(0, Math.sin(clock * 2.3 + ps.ph) * Math.sin(clock * .7 + ps.ph * 2))
+    const tw = ps.soon ? 0.45 + 0.25 * w[2] + 0.45 * Math.max(0, Math.sin(clock * 2.3 + ps.ph) * Math.sin(clock * .7 + ps.ph * 2))
       : ps.name === "Looksy" ? 0.88 + 0.12 * Math.sin(clock * .9)
       : 0.9 + 0.1 * Math.pow(Math.max(0, Math.sin(clock * 1.3)), 8) + 0.06 * Math.pow(Math.max(0, Math.sin(clock * 1.3 - .5)), 8);
     ps.canvas.style.opacity = (k * tw).toFixed(3);
@@ -2364,7 +2372,7 @@ function placeStars(w) {
     { // keep the thread off the name and its line
       const nm = on.el.querySelector(".pname"), pl = on.el.querySelector(".pline"), hw = Math.max(nm.offsetWidth, pl.offsetWidth) / 2 + 8, hole = document.getElementById("threadHole");
       hole.setAttribute("x", x1 - hw); hole.setAttribute("y", on.sy + 12); hole.setAttribute("width", 0); hole.setAttribute("height", 0); }
-    if (y2 - y1 > 30) {
+    if (y2 - y1 > 12 && len > 40) {
       const L = document.getElementById("threadL"), G = document.getElementById("threadG");
       L.setAttribute("x1", x1); L.setAttribute("y1", y1); L.setAttribute("x2", x2); L.setAttribute("y2", y2);
       G.setAttribute("x1", x1); G.setAttribute("y1", y1); G.setAttribute("x2", x2); G.setAttribute("y2", y2);
