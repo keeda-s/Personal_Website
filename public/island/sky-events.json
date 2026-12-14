@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "updated": "2026-12-14T12:30:00Z",
+  "by": "scout (first hand-made run)",
+  "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
+  "events": [
+    {
+      "id": "geminids-2026",
+      "kind": "meteor-shower",
+      "title": "Geminids peak tonight",
+      "blurb": "The year's richest meteor shower. From Perth, 20 to 40 an hour after 11 pm, best 1 to 3 am, low in the north-east. The Moon sets early, so the sky stays dark.",
+      "when": "Tonight, 11 pm to dawn",
+      "start": "2026-12-13T10:00:00Z",
+      "end": "2026-12-15T22:00:00Z",
+      "peak": "2026-12-14T14:00:00Z",
+      "strength": 0.8,
+      "scene": { "radiant": [0.84, 0.1] },
+      "source": "https://www.skyatnightmagazine.com/news/stargazing-december-2026"
+    }
+  ]
+}

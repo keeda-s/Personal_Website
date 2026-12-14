@@ -1,0 +1,62 @@
+# Sky events and the daily scout
+
+The island's sky shows a few things worth knowing about, live: tonight's meteor shower streaks across it,
+and hovering it shows a short blurb. A scout agent picks those things once a day and writes them to one file.
+
+```
+scout agent (daily)  ──writes──▶  public/island/sky-events.json  ──read by──▶  public/island/sky-events.js  ──▶  the scene
+     reads BRIEF.md                    (the contract)                         (coded effects + hover blurb)
+```
+
+The JSON file is the contract. Any agent (this repo's scheduled one, or one in a separate agent fleet) can write it,
+and either version of the island (painted or 3D) can read it.
+
+## The file: `public/island/sky-events.json`
+
+```json
+{
+  "version": 1,
+  "updated": "2026-12-14T12:30:00Z",
+  "by": "scout",
+  "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
+  "events": [
+    {
+      "id": "geminids-2026",              // unique, stable across runs
+      "kind": "meteor-shower",            // decides the look (see below)
+      "title": "Geminids peak tonight",   // 2 to 5 words
+      "blurb": "One or two short sentences.",
+      "when": "Tonight, 11 pm to dawn",   // short, Perth time
+      "start": "2026-12-13T10:00:00Z",    // shown from (UTC)
+      "end":   "2026-12-15T22:00:00Z",    // shown until (UTC)
+      "peak":  "2026-12-14T14:00:00Z",    // optional: strongest moment
+      "strength": 0.8,                    // optional 0..1: how big a deal it is
+      "scene": { "radiant": [0.84, 0.1] },// optional, kind-specific placement in the sky (0..1, top-left origin)
+      "source": "https://..."             // where the facts came from
+    }
+  ]
+}
+```
+
+Rules the scene follows: only events whose `start`..`end` includes now are shown; one per kind; three at most, in file order (best first).
+Sky things show at night and hide behind a storm. Unknown kinds still show, as a faint glint you can hover.
+
+### Kinds
+| kind | look | scene options |
+| --- | --- | --- |
+| `meteor-shower` | coded meteors running out of the radiant, a few a minute, strongest near `peak` | `radiant: [x, y]` |
+| anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`, `launch`, `supermoon`...) | a faint glint, hover for the blurb (own looks to come) | `at: [x, y]` |
+
+Check a file before committing it: `node scout/validate.mjs`.
+
+## The module: `public/island/sky-events.js`
+Self-contained. The host page calls one function per frame:
+
+```js
+SKYEVENTS.frame({ dt, night /*0..1*/, storm /*0..1*/, sky: { x, y, w, h } /* open sky, CSS px */ });
+```
+
+Preview: `?skyevent=meteor-shower` forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
+
+## The scout
+- `BRIEF.md` holds the taste, in keeda's words. Edit it to tune what gets picked.
+- `PROMPT.md` is what the daily agent runs.
