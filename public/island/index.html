@@ -339,7 +339,6 @@
   <div class="say" id="say" aria-live="polite"></div>
   <div class="scrim"></div>
   <div class="wordmark"><span class="wm-name">Keeda's idea-isms</span><span class="wm-line"></span></div>
-  <div class="mywork">My work</div>
   <div id="pstars"></div>
   <div class="local-time" id="localTime"></div>
   <button class="sound" id="sound" type="button" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" fill-opacity=".85"/><path class="w" d="M10.4 5.9a3 3 0 0 1 0 4.2"/><path class="w w2" d="M12.3 4a5.6 5.6 0 0 1 0 8"/><path class="x" d="M10.6 6.2l3.6 3.6M14.2 6.2l-3.6 3.6"/></svg><span>Sound off</span></button>
@@ -2800,7 +2799,7 @@ if (params.has("controls")) document.getElementById("controls").open = true;
 if (params.has("debug")) window.__island = { get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
 
 // header options for keeda to choose between: ?header=a (name and a line), b (ideas, in italic glass), c (a quiet mark)
-{ const h = params.get("header"), wm = document.querySelector(".wordmark"), mw = document.querySelector(".mywork");
+{ const h = params.get("header") || "c", wm = document.querySelector(".wordmark"), mw = document.querySelector(".mywork");
   const H = { a: ["Keeda Scully", "Builder of Looksy and Rig2Rescue"], b: ["Keeda's Ideas", ""], c: ["keeda", "ideas, built"], d: ["Keeda Scully", "ideas, built"] }[h];
   if (H) { wm.classList.add(h === "c" || h === "d" ? "x" : "glass", "h" + h.toUpperCase()); if (h === "c" || h === "d") document.body.classList.add("typeC"); wm.querySelector(".wm-name").textContent = H[0]; wm.querySelector(".wm-line").textContent = H[1]; if (mw) mw.style.display = "none"; } }
 // ---------- sound: the sea, and the weather when it comes (made here, in code), with the site's own music where it has it ----------
