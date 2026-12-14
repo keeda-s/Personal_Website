@@ -124,7 +124,10 @@
         vec3 P = vWP * .55;
         vec3 tc = texture2D(gDiff, P.zy).rgb * bw.x + texture2D(gDiff, P.xz).rgb * bw.y + texture2D(gDiff, P.xy).rgb * bw.z;
                 // the painting's granite is paler and pinker than the scan
-        tc = mix(tc, vec3(dot(tc, vec3(.3, .5, .2))), .45) * vec3(1.36, 1.14, 1.1);
+        tc = mix(tc, vec3(dot(tc, vec3(.3, .5, .2))), .45) * vec3(1.31, 1.16, 1.08);
+        // rain stains: dark streaks running down the steep faces from the tops
+        { vec3 wn0 = normalize(vWN); float st = n3(vec3(vWP.x * 7. + vWP.z * 3., vWP.y * .9, vWP.z * 7. - vWP.x * 2.));
+          tc *= 1. - .2 * smoothstep(.5, .8, st) * (1. - abs(wn0.y)) * smoothstep(.1, .6, vWP.y); }
         float wet = 1. - smoothstep(.02, .3, vWP.y);
         tc *= mix(1., .45, wet);
         float near = 1. - smoothstep(.15, 1.2, length(vWP - cameraPosition));
@@ -361,7 +364,7 @@
   function plan(gp) {
     const R = rng(7), B = [], P = [];
     const br = (a, c, b, r0, r1, birth, dur, limb) => { const o = { a, c, b, r0, r1, birth, dur, limb }; B.push(o); return o; };
-    const pad = (on, rx, ry, rz, birth, limb, n) => { P.push({ on, rx, ry, rz, birth, limb, n: n || Math.round(rx * ry / 3.6 / (LEAF * LEAF) * .8), seed: R() * 1e9 | 0 }); };
+    const pad = (on, rx, ry, rz, birth, limb, n) => { P.push({ on, rx, ry, rz, birth, limb, n: n || Math.round(rx * ry / 3.6 / (LEAF * LEAF) * 1.15), seed: R() * 1e9 | 0 }); };
     const at = (o, t) => bez(o.a, o.c, o.b, t);
     const follow = (prev, o, k) => { const d = norm([prev.b[0] - prev.c[0], prev.b[1] - prev.c[1], prev.b[2] - prev.c[2]]), L = Math.hypot(o.b[0] - o.a[0], o.b[1] - o.a[1]) * (k || .45);
       o.c = [o.a[0] + d[0] * L, o.a[1] + d[1] * L, o.a[2] + d[2] * L];
@@ -394,10 +397,10 @@
         const c = [p[0] + dir[0] * len * .5 + (R() - .5) * 6, p[1] + dir[1] * len * .3, p[2] + dir[2] * len * .5];
         const bb = s.birth + s.dur * t + .05 + (k / n) * .35 * (1 + .6 * g);
         const o = br(p, c, b, Math.max(1.4, s.r0 * .5), 1, bb, .16, id);
-        pad(o, 15 + 11 * R() * f, 6.5 + 4 * R(), 12 + 8 * R(), bb + .15, id);   // the shoot first, its leaves after
+        pad(o, 15 + 11 * R() * f, 9 + 5 * R(), 12 + 8 * R(), bb + .15, id);   // the shoot first, its leaves after
       }
       const end = out[out.length - 1];
-      pad(end, 22 * (.6 + .4 * f), 9, 16, end.birth + end.dur * .9, id);
+      pad(end, 22 * (.6 + .4 * f), 12, 16, end.birth + end.dur * .9, id);
       return out;
     };
     limb(1, [1, 68, 0], [[[-46, 60, 4], [-92, 71, 6]], [[-122, 77, 8], [-152, 67, 4]]], 6.4, .38, gp[0]);   // Looksy reaches far to the left
@@ -509,7 +512,7 @@
         const up = norm(cross(cross(d, toEye), d)), side = cross(d, up);   // flattened against the stone, facing the viewer
         for (let k = 0; k <= RAD; k++) {
           const a = k / RAD * 6.283, ca = Math.cos(a), sa = Math.sin(a);
-          const off = [side[0] * ca + up[0] * sa * .4, side[1] * ca + up[1] * sa * .4, side[2] * ca + up[2] * sa * .4];
+          const off = [side[0] * ca * 1.15 + up[0] * sa * .3, side[1] * ca * 1.15 + up[1] * sa * .3, side[2] * ca * 1.15 + up[2] * sa * .3];   // pressed flat against the stone
           const nn = norm([side[0] * ca + up[0] * sa, side[1] * ca + up[1] * sa, side[2] * ca + up[2] * sa]);
           const knob = 1 + .06 * Math.sin(t * 17 + rt.ph) + .05 * Math.sin(k * .9 + t * 7);
           pos.push(p[0] + off[0] * r * knob, p[1] + off[1] * r * knob, p[2] + off[2] * r * knob); nor.push(...nn); lim.push(0);
