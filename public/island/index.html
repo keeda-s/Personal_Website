@@ -603,6 +603,8 @@ void main(){
   float detail = clamp(q * 3.2, 0., 1.) * LOD;           // far clouds lose fine detail, as the eye does
   vec2 w = vec2(fbm2(P*.7 + vec2(0., T*.003)), fbm2(P*.7 + vec2(5.2, 1.3) - T*.0025)) * .8;
   float amount = smoothstep(-.05, .12, COV + STORM);       // a clear day has no cloud at all
+  float stormOnly = 1. - smoothstep(.0, .45, max(STORM, SKYP.z > .5 ? SKYP.x : 0.));   // when a storm comes the ordinary clouds dissolve: only the one big storm cloud
+  amount *= stormOnly;
   float d = density(P, w, detail) * amount;
   // sun or moon on the cloud: thinner towards the light = a bright edge
   float d2 = density(P + normalize(SDIR) * .12, w, detail * .6);
@@ -614,7 +616,7 @@ void main(){
   col = mix(col, vec3(g) * vec3(.80, .84, .92) * (.62 - .25 * core), STORM * .85);
   col += SUNC * .35 * (1. - d) * d * 4. * SUN.z;           // silver lining when the sun is low in front
   // high, thin cloud
-  float ci = smoothstep(.55, .9, fbm2(vec2(P.x * .5, P.y * 2.2) * 1.6 + vec2(T * .006, 0.) + SEED)) * .35 * max(COV, 0.);
+  float ci = smoothstep(.55, .9, fbm2(vec2(P.x * .5, P.y * 2.2) * 1.6 + vec2(T * .006, 0.) + SEED)) * .35 * max(COV, 0.) * stormOnly;
   // haze near the horizon
   float haze = 1. - smoothstep(.0, .12, h);
   col = mix(col, HAZE, haze * .75);
@@ -2822,12 +2824,37 @@ const AMB = window.AMB = (() => {
   function start() {
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0;
     const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination);
-    const white = buf(3, "white"), pink = buf(5, "pink"), brown = buf(7, "brown");
-    L.sea = layer(brown, [["lowpass", 380, .7]]);
-    L.wash = layer(pink, [["bandpass", 900, .6], ["lowpass", 2500, .5]]);
-    L.hiss = layer(white, [["highpass", 2200, .5], ["lowpass", 9000, .5]]);
-    L.body = layer(pink, [["lowpass", 1500, .5], ["highpass", 150, .5]]);
-    L.wind = layer(pink, [["bandpass", 420, 1.4]]);
+    const white = buf(3, "white"), brown = buf(7, "brown");
+    // rain is drops, not static: thousands of little impacts, each a tick and often a falling-then-rising "plink" of a bubble
+    // caught in the water, written into loops. Near: sparse and distinct. Far: dense and soft, a roar of many.
+    const rainBuf = (sec, perSec, bright, bed) => {
+      const sr = ctx.sampleRate, n = Math.floor(sr * sec), b = ctx.createBuffer(2, n, sr);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = b.getChannelData(ch);
+        let lp = 0, lp2 = 0;
+        for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; lp += (w - lp) * .18; lp2 += (lp - lp2) * .35; d[i] = lp2 * bed * (.8 + .2 * Math.sin(i / sr * 1.3 + ch)); }
+        const m = Math.floor(sec * perSec);
+        for (let k = 0; k < m; k++) {
+          const t0 = Math.floor(Math.random() * n), amp = Math.pow(Math.random(), 2.2) * .6 + .02;
+          const tl = 30 + (Math.random() * 60 | 0);                       // the tick of the impact
+          for (let j = 0; j < tl; j++) d[(t0 + j) % n] += (Math.random() * 2 - 1) * amp * .5 * Math.exp(-j / (tl * .25)) * bright;
+          if (Math.random() < .35) {                                       // the bubble: a damped sine that rises in pitch
+            const f0 = 900 + Math.pow(Math.random(), 1.5) * 3200 * bright, rise = 1 + Math.random() * 1.8, tau = .003 + Math.random() * .008, L = Math.floor(tau * 5 * sr);
+            let ph = 0; const a = amp * (.4 + .5 * Math.random());
+            for (let j = 0; j < L; j++) { const tt = j / sr; ph += 6.2832 * f0 * (1 + rise * tt / (tau * 5)) / sr; d[(t0 + tl + j) % n] += Math.sin(ph) * a * Math.exp(-tt / tau); }
+          }
+        }
+        const X = Math.floor(sr * .08);                                    // a seamless loop: the end fades into the start
+        for (let j = 0; j < X; j++) { const k = j / X; d[j] = d[j] * k + d[n - X + j] * (1 - k); }
+      }
+      return b; };
+    const loop = (b, filters, rate) => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.loopEnd = b.duration - .08; s.playbackRate.value = rate || 1; let n = s;
+      for (const [type, f, q] of filters) { const bq = ctx.createBiquadFilter(); bq.type = type; bq.frequency.value = f; bq.Q.value = q; n.connect(bq); n = bq; }
+      const g = ctx.createGain(); g.gain.value = 0; n.connect(g); g.connect(master); s.start(0, Math.random() * b.duration * .8); return g; };
+    L.near = loop(rainBuf(5.3, 260, 1, .05), [["highpass", 250, .5]]);
+    L.mid = loop(rainBuf(6.1, 900, .8, .12), [["lowpass", 6000, .4], ["highpass", 180, .5]], .97);
+    L.far = loop(rainBuf(7.3, 2400, .55, .3), [["lowpass", 2600, .5], ["highpass", 120, .5]], .93);
+    L.wind = layer(buf(5, "pink"), [["bandpass", 420, 1.4]]);
     L.white = white; L.brown = brown;
   }
   const set = (g, v, k) => g.gain.setTargetAtTime(v, ctx.currentTime, k || .4);
@@ -2839,16 +2866,21 @@ const AMB = window.AMB = (() => {
       if (!ctx || !on) return;
       let near = 0, far = 0;
       if (R) { for (let z = .5; z < 6; z += .5) near += rainAt(R, z) * .5 / (1 + z * .4); for (let z = 6; z < 40; z += 2) far += rainAt(R, z) * 2 / (1 + z * .15); }
-      const swell = .75 + .25 * Math.sin(clock * .45) * Math.sin(clock * .13 + 1);
-      set(L.sea, .16 * swell * (1 + st)); set(L.wash, .035 * (.6 + .4 * Math.sin(clock * .31 + 2)) * (1 + st * 2));
-      set(L.hiss, Math.min(.5, .22 * near + .03 * far)); set(L.body, Math.min(.6, .2 * near + .07 * far));
-      set(L.wind, (Math.abs(R ? R.wind : 0) * 1.2 + .15 * st) * (.6 + .4 * Math.sin(clock * .7) * Math.sin(clock * .23)) * .35, .8);
+      // nothing at all until the rain comes: then the rain, near drops loud and distinct, the band beyond a soft roar
+      set(L.near, Math.min(.9, .55 * near)); set(L.mid, Math.min(.7, .18 * near + .05 * far)); set(L.far, Math.min(.6, .09 * far));
+      set(L.wind, (R ? Math.abs(R.wind) * 1.2 * Math.min(1, R.I) : 0) * (.6 + .4 * Math.sin(clock * .7) * Math.sin(clock * .23)) * .3, .8);
       // the first fat drops, one by one, on the water and the stone near us
       if (R) { const fatNear = R.fat * Math.max(0, 1 - Math.abs((.5 - R.zF) / Math.max(R.zB - R.zF, 1)) * 12) * R.I;
         while (patterAt < clock + .1 && fatNear > .02) { patterAt = Math.max(patterAt, clock) + rand(.02, .14) / fatNear;
-          const s = ctx.createBufferSource(); s.buffer = L.white; const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = rand(900, 3800); f.Q.value = rand(2, 6);
-          const g = ctx.createGain(), t0 = ctx.currentTime + Math.max(0, patterAt - clock); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(rand(.15, .5), t0 + .002); g.gain.exponentialRampToValueAtTime(.001, t0 + rand(.03, .08));
-          s.connect(f); f.connect(g); g.connect(master); s.start(t0, Math.random() * 2, .1); } }
+          const t0 = ctx.currentTime + Math.max(0, patterAt - clock), A = rand(.08, .35), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+          const s = ctx.createBufferSource(); s.buffer = L.white; const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = rand(1500, 4000);
+          const g = ctx.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(A * .6, t0 + .001); g.gain.exponentialRampToValueAtTime(.001, t0 + .012);
+          const out = pan || master; if (pan) { pan.pan.value = rand(-.8, .8); pan.connect(master); }
+          s.connect(f); f.connect(g); g.connect(out); s.start(t0, Math.random() * 2, .02);
+          if (Math.random() < .6) { const o = ctx.createOscillator(), og = ctx.createGain(), f0 = rand(700, 2600), tau = rand(.008, .025);   // a fat drop's bubble: the plonk
+            o.frequency.setValueAtTime(f0, t0 + .004); o.frequency.exponentialRampToValueAtTime(f0 * rand(1.6, 2.6), t0 + .004 + tau * 4);
+            og.gain.setValueAtTime(0, t0 + .004); og.gain.linearRampToValueAtTime(A, t0 + .005); og.gain.exponentialRampToValueAtTime(.001, t0 + .004 + tau * 4);
+            o.connect(og); og.connect(out); o.start(t0 + .004); o.stop(t0 + .01 + tau * 4); } } }
     },
     // a strike or a flash in the cloud, dist away (1 is the height of our eyes above the sea, the island is 10 off)
     thunder(dist, strike) {
