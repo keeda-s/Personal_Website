@@ -34,7 +34,7 @@
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
   renderer.setClearColor(0x000000, 0);
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.localClippingEnabled = true;
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xb8c0d8, 0, 110);
@@ -48,7 +48,7 @@
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   const hemi = new THREE.HemisphereLight(0xbfcbe6, 0x8a7268, 1);
   scene.add(sun, sun.target, hemi);
-  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 3;
+  sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 4; sun.shadow.blurSamples = 12;
   sun.shadow.camera.left = -12; sun.shadow.camera.right = 12; sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -5;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 80; sun.shadow.bias = -.0005; sun.shadow.normalBias = .03;
   const ISLAND = new THREE.Vector3(0, 1.5, -9.8);
@@ -56,10 +56,10 @@
   // per time of day: sun colour and strength, sky light, ground bounce, haze. Tuned against the painted island in each light.
   const C = (r, g, b) => [r / 255, g / 255, b / 255];
   const LIGHT = {
-    night: { sun: C(110, 135, 200), si: .55, sky: C(70, 90, 140), gnd: C(20, 22, 34), hi: .5, haze: C(28, 38, 66), dir: [-.5, .7, .5] },
-    dawn: { sun: C(255, 192, 165), si: 5.2, sky: C(150, 140, 210), gnd: C(190, 130, 130), hi: .5, haze: C(226, 204, 218), dir: [-.65, .5, .6] },
-    day: { sun: C(255, 210, 186), si: 6, sky: C(120, 128, 205), gnd: C(170, 110, 120), hi: .42, haze: C(196, 206, 232), dir: [-.85, .5, .35] },
-    dusk: { sun: C(255, 165, 135), si: 4.2, sky: C(150, 120, 190), gnd: C(150, 95, 105), hi: .5, haze: C(190, 130, 150), dir: [-.7, .35, .55] },
+    night: { sun: C(110, 135, 200), si: .55, sky: C(70, 90, 140), gnd: C(20, 22, 34), hi: .75, haze: C(28, 38, 66), dir: [-.5, .7, .5] },
+    dawn: { sun: C(255, 192, 165), si: 5.2, sky: C(150, 140, 210), gnd: C(190, 130, 130), hi: .95, haze: C(226, 204, 218), dir: [-.65, .5, .6] },
+    day: { sun: C(255, 210, 186), si: 6, sky: C(120, 128, 205), gnd: C(170, 110, 120), hi: 1.0, haze: C(196, 206, 232), dir: [-.85, .5, .35] },
+    dusk: { sun: C(255, 165, 135), si: 4.2, sky: C(150, 120, 190), gnd: C(150, 95, 105), hi: 1.1, haze: C(190, 130, 150), dir: [.8, .3, -.25] },
     storm: { sun: C(150, 170, 185), si: .7, sky: C(110, 128, 140), gnd: C(50, 56, 60), hi: .8, haze: C(80, 96, 106), dir: [-.3, .9, .3] },
   };
   const lightNow = (w, st) => {
@@ -109,17 +109,16 @@
     // the base the boulders sit on: two broad, low masses of granite, split into sheets along the grain
     [1210, 996, 470, 66, 10.0, .32, 50, .5, .85], [1760, 996, 330, 60, 10.1, .32, 51, .55, .8],
     // a few small stones at the waterline
-    [2170, 952, 44, 24, 9.4, 1, 13, .8], [705, 960, 52, 26, 9.3, 1, 20, .8], [1460, 975, 60, 24, 9.0, 1, 33, .7], [860, 975, 62, 24, 9.0, 1, 30, .7],
+    [2170, 952, 44, 24, 9.4, 1, 13, .8], [1460, 975, 60, 24, 9.0, 1, 33, .7], [860, 975, 62, 24, 9.0, 1, 30, .7],
     // the island's hidden core, behind the rest, so no sky shows through the pile
     [1300, 860, 240, 120, 11.3, .35, 40, .6], [1560, 860, 180, 110, 11.4, .35, 41, .6], [1030, 900, 150, 70, 11.0, .4, 42, .6],
-    [505, 937, 26, 20, 9.4, 1, 21, .8], [572, 932, 30, 22, 9.4, 1, 22, .8], [640, 933, 34, 24, 9.5, 1, 23, .8],
   ];
   const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .86, metalness: 0, clippingPlanes: water, shadowSide: THREE.FrontSide });
   if (!params.has("plainrock")) rockMat.onBeforeCompile = (sh) => {
-    sh.uniforms.gDiff = { value: granite.diff }; sh.uniforms.gNor = { value: granite.nor }; sh.uniforms.uFlash = UG.uFlash; sh.uniforms.uWet = UG.uWet;
+    sh.uniforms.gDiff = { value: granite.diff }; sh.uniforms.gNor = { value: granite.nor }; sh.uniforms.uFlash = UG.uFlash; sh.uniforms.uWet = UG.uWet; sh.uniforms.uT = UG.uT;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP, vWN;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP, vWN; uniform sampler2D gDiff, gNor; uniform float uFlash, uWet;" + NOISE)
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP, vWN; uniform sampler2D gDiff, gNor; uniform float uFlash, uWet, uT;" + NOISE)
       .replace("#include <map_fragment>", `
         vec3 bw = pow(abs(normalize(vWN)), vec3(4.)); bw /= dot(bw, vec3(1.));
         vec3 P = vWP * .55;
@@ -132,7 +131,11 @@
         float gr = grain(vWP * 160.), sp = step(.9, n3(vWP * 420.));
         tc *= mix(1., (.86 + .26 * gr) * (1. + sp * .2), near);
         tc *= 1. - uWet * (.30 + .14 * smoothstep(.2, .8, normalize(vWN).y));      // rain darkens the stone, the tops most
-        diffuseColor.rgb *= tc;`)
+        diffuseColor.rgb *= tc;
+        // the sea washing at its foot: a lacy line of foam that comes and goes
+        { float h = vWP.y - .012 * sin(uT * 1.3 + vWP.x * 2.1) - .008 * sin(uT * .7 + vWP.z * 3.);
+          float lace = grain(vec3(vWP.xz * 18., uT * .35)) ; float band = (1. - smoothstep(.0, .035, h)) * smoothstep(-.01, .004, h);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.93, .96, .98), band * smoothstep(.42, .62, lace) * .85); }`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .3, 1. - smoothstep(.02, .3, vWP.y));\nroughnessFactor = mix(roughnessFactor, .26, uWet * .9);")
       .replace("#include <normal_fragment_maps>", `
         { vec3 nW = normalize(vWN);
@@ -237,13 +240,20 @@
         q.copy(w).applyMatrix4(s.inv); const e = Math.hypot(q.x / s.r.x, q.z / s.r.z) - 1; d = Math.min(d, e * Math.min(s.r.x, s.r.z));
       }
       const n = vn(w.x * 1.3, w.z * 2.1) * .7 + vn(w.x * 4, w.z * 5) * .3;
-      const y = .16 - Math.max(0, d) * (.32 + .1 * n) + (n - .5) * .06 - Math.max(0, d - 1.2) * .5;
+      const y = .09 - Math.max(0, d) * (.36 + .1 * n) + (n - .5) * .05 - Math.max(0, d - 1.0) * .5;
       P.setXYZ(i, w.x, y, w.z);
       const wet = 1 - smooth((y - .0) / .07), k = (.92 + .12 * n) * mix(1, .62, wet);
       col[i * 3] = k; col[i * 3 + 1] = k * .97; col[i * 3 + 2] = k * .93;
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
-    sandMat = new THREE.MeshStandardMaterial({ color: 0xf0d8c4, roughness: .95, vertexColors: true, clippingPlanes: water });
+    sandMat = new THREE.MeshStandardMaterial({ color: 0xe6ccb8, roughness: .95, vertexColors: true, clippingPlanes: water });
+    sandMat.onBeforeCompile = (sh) => { sh.uniforms.uT = UG.uT;
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP;").replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.)).xyz;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP; uniform float uT;" + NOISE).replace("#include <map_fragment>", `#include <map_fragment>
+        { float sw = .02 + .018 * sin(uT * .9 + vWP.x * 1.7);                       // the swash runs up the sand and back
+          float h = vWP.y - sw * .5, lace = grain(vec3(vWP.xz * 14., uT * .4));
+          diffuseColor.rgb *= mix(1., .7, 1. - smoothstep(.0, sw + .03, vWP.y));      // dark where the last wave wet it
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .97, .99), (1. - smoothstep(.0, .02, abs(h - .005))) * smoothstep(.35, .6, lace) * .9); }`); };
     const sand = new THREE.Mesh(g, sandMat);
     sand.receiveShadow = true; scene.add(sand);
   }
@@ -415,7 +425,7 @@
   barkMat.color.setRGB(1.7, 1.5, 1.38);   // the painting's old pine is pale, sun-bleached wood
   const leafTex = tx("tex/leaves.png", true); leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
   const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: .5, side: THREE.DoubleSide, roughness: .7 });
-  leafMat.color.setRGB(1.15, 1.3, .98);
+  leafMat.color.setRGB(1.08, 1.14, .8);   // the painting's sage-olive, not a fresh green
   const WIND = `vec3 windAt(vec3 p, float leafy){ float h = max(0., p.y) / 120.; return vec3((sin(uT * .8 + p.y * .02) * 1.4 * h * h + leafy * sin(uT * 1.7 + p.x * .07 + p.z * .05) * .6 * h) * uWind, leafy * sin(uT * 1.3 + p.x * .05) * .35 * h * uWind, 0.); }
     float glowOf(float l){ return l < .5 ? 0. : l < 1.5 ? uGlow.x : l < 2.5 ? uGlow.y : uGlow.z; }`;
   const treeShader = (leafy) => (sh) => {
@@ -518,7 +528,7 @@
     const put = (x, y, z, rx, ry, rz, L, kind, col, limb) => { E.set(rx, ry, rz); Q.setFromEuler(E); SC.set(L, L, L); M4.compose(PV.set(x, y, z), Q, SC); out[kind % out.length].push([M4.clone(), col, limb]); };
     for (const p of shape.P) {
       const s = grown.get(p.on) || 0; if (s <= .001) continue;
-      const c = bez(p.on.a, p.on.c, p.on.b, s);
+      const c = bez(p.on.a, p.on.c, p.on.b, s * .9);   // the pad sits round the twig's end, not out past it
       for (const l of p.leaves) {
         const k = smooth((G - l.open) / .07); if (k <= .002) continue;
         const young = 1 - smooth((G - l.open) / .25);
@@ -530,7 +540,7 @@
     // the sapling: leaves along its young stems, which drop as the bark ages; two seed leaves first
     for (const o of shape.T.concat(shape.B.filter((b) => b.limb))) {
       const s = grown.get(o) || 0; if (s <= .001) continue;
-      const R = rng((o.a[0] * 13 + o.a[1] * 7) | 0), n = 16;
+      const R = rng((o.a[0] * 13 + o.a[1] * 7) | 0), n = 26;
       for (let i = 0; i < n; i++) {
         const t = (i + .5) / n * s, formed = o.birth + o.dur * t, age = G - formed;
         const life = smooth(age / .03) * (1 - smooth((age - .3) / .2));
@@ -807,7 +817,7 @@
       hemi.color.setRGB(...Lt.sky); hemi.groundColor.setRGB(...Lt.gnd); hemi.intensity = Lt.hi;
       scene.fog.color.setRGB(...Lt.haze);
       // inside the rain the island greys into it
-      { const vi = o.rain ? o.rain.veilIsl || 0 : 0; scene.fog.near = 0; scene.fog.far = vi > .001 ? Math.min(110, 26 / vi) : 110;
+      { const vi = o.rain ? o.rain.veilIsl || 0 : 0; scene.fog.near = 0; scene.fog.far = vi > .001 ? Math.min(62, 26 / vi) : 62;   // a little of the sky's haze on the island, as in the painting
         if (vi > .001) scene.fog.color.lerp(new THREE.Color(.5, .54, .6).multiplyScalar(.4 + .6 * (o.w[2] + .6 * (o.w[1] + o.w[3]))), .4 * vi); }
       UG.uDay.value = (.12 + .88 * (o.w[2] + .75 * (o.w[1] + o.w[3]))) * (1 - .6 * o.storm);
       UG.uT.value = o.clock; UG.uWind.value = 1 + 2.5 * o.storm; UG.uFlash.value = o.flash || 0;
@@ -818,7 +828,7 @@
         { const dl = o.w[2] + .7 * (o.w[1] + o.w[3]); UR.uCol.value.setRGB(...Lt.haze).multiplyScalar(.75).add(new THREE.Color(.16, .17, .19).multiplyScalar(.25 + .75 * dl)); }
         if (sandMat) { sandMat.userData.c0 = sandMat.userData.c0 || sandMat.color.clone(); sandMat.color.copy(sandMat.userData.c0).multiplyScalar(1 - .34 * rn.wet); }
         barkMat.color.setRGB(1.7 * (1 - .35 * rn.wet), 1.5 * (1 - .35 * rn.wet), 1.38 * (1 - .33 * rn.wet));
-        leafMat.color.setRGB(1.15 * (1 - .22 * rn.wet), 1.3 * (1 - .2 * rn.wet), .98 * (1 - .2 * rn.wet)); }
+        leafMat.color.setRGB(1.08 * (1 - .24 * rn.wet), 1.14 * (1 - .22 * rn.wet), .8 * (1 - .2 * rn.wet)); }
       else UR.uR.value.set(-1, -1, 0, 0);
       for (const m of window.__rainMeshes || []) m.visible = !!(rn && rn.I > .001 && rn.zB > 0);
       UR.uRes.value.set(w * dpr / 2, h * dpr / 2); UR.uPx.value = dpr;

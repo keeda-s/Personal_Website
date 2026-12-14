@@ -2743,7 +2743,7 @@ function frame(t) {
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
   wgl.uniform4fv(wu.D, dropData);
   wgl.uniform4f(wu.C, controls.waves, controls.ripples, controls.caustics, controls.cloudShadows);
-  wgl.uniform4f(wu.C2, controls.fish, controls.glow, controls.lights, 0);
+  wgl.uniform4f(wu.C2, controls.fish, controls.glow, TREE_MODE ? 0 : controls.lights, 0);   // no hut, no lamps, on the tree's island
   wgl.uniform4f(wu.SUN, sunGlowX, sunY, sunShow * (w[3] + w[1] * .3) * (1 - st), 0);
   wgl.uniform3fv(wu.HAZE, haze);
   wgl.uniform4f(wu.WX, st, fl * near, rain, 0);
