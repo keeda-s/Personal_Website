@@ -160,6 +160,8 @@
   .wordmark.hC .wm-name, .wordmark.hD .wm-name { background: linear-gradient(180deg, rgba(255,255,255,.9) 0%, rgba(240,245,255,.62) 55%, rgba(226,234,255,.46) 100%);
     -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; -webkit-text-stroke: .5px rgba(255,255,255,.55);
     filter: drop-shadow(0 -0.5px 0 rgba(255,255,255,.55)) drop-shadow(0 1px 1px rgba(3,8,30,.28)) drop-shadow(0 0 18px rgba(200,218,255,.32)); }
+  html.bright .wordmark.hC .wm-name, html.bright .wordmark.hD .wm-name { background: linear-gradient(180deg, #fff 0%, rgba(246,249,255,.9) 55%, rgba(234,241,255,.8) 100%); -webkit-background-clip: text; background-clip: text;
+    filter: drop-shadow(0 -0.5px 0 rgba(255,255,255,.6)) drop-shadow(0 1px 1.5px rgba(6,22,52,.5)) drop-shadow(0 0 14px rgba(8,30,72,.32)); }
   body.typeC .pstar .pname { font-family: "Outfit", ui-sans-serif, system-ui, sans-serif; font-weight: 400; font-size: 16px; letter-spacing: .06em; }
   .wordmark { display: flex; flex-direction: column; align-items: flex-start; }
   @media (max-width: 600px) { .wordmark.hA .wm-name { font-size: 22px; } .wordmark.hB .wm-name { font-size: 28px; } .wordmark.hC .wm-name { font-size: 32px; } .wordmark.hD .wm-name { font-size: 26px; } .wordmark .wm-line { font-size: 10px; white-space: nowrap; } }
@@ -2600,7 +2602,7 @@ function placeStars(w) {
   placeStructureHits();
   const ox = OX, oy = OY, narrow = innerWidth < 700;
   // brightest at night; by day they still show, faint, the way Venus does
-  const k = (0.55 + 0.45 * Math.min(1, w[0] + 0.5 * (w[1] + w[3]))) * (1 - .6 * storm.level);   // an overcast sky veils them
+  const k = (0.72 + 0.28 * Math.min(1, w[0] + 0.5 * (w[1] + w[3]))) * (1 - .25 * storm.level);   // an overcast sky veils them a little, but the links never vanish
   const L = starLayout();
   for (const ps of PSTARS) {
     const [x, y] = L[ps.name];
