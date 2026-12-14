@@ -2746,7 +2746,7 @@ function frame(t) {
   wgl.uniform4f(wu.C2, controls.fish, controls.glow, TREE_MODE ? 0 : controls.lights, 0);   // no hut, no lamps, on the tree's island
   wgl.uniform4f(wu.SUN, sunGlowX, sunY, sunShow * (w[3] + w[1] * .3) * (1 - st), 0);
   wgl.uniform3fv(wu.HAZE, haze);
-  wgl.uniform4f(wu.WX, st, fl * near, rain, 0);
+  wgl.uniform4f(wu.WX, Math.max(st, (storm.overhead || 0) * (storm.rain ? Math.min(1, storm.rain.I) : 0)), fl * near, rain, 0);   // the sea roughens and clouds over under the rain
   { const R = storm.rain; wgl.uniform4f(wu.RAIN, R ? R.zF : -1, R ? R.zB : -1, R ? R.I : 0, R ? R.wind : 0);
     wgl.uniform4fv(wu.RP, R ? R.P : [0, 0, .5, 1]); wgl.uniform1f(wu.RFAT, R ? R.fat : 0); }
   wgl.uniform3f(wu.STRIKE, storm.strike ? storm.strike.x : 0, storm.strike ? storm.strike.y : 0, storm.strike ? fl : 0);
