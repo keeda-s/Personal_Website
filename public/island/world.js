@@ -486,10 +486,10 @@
       const n = Math.max(2, Math.floor((rt.pts.length - 1) * s)), base = pos.length / 3, C = [], Rr = [];
       for (let i = 0; i <= n; i++) {
         const t = i / (rt.pts.length - 1), age = Math.max(0, G - (rt.birth + rt.dur * t));
-        const r = Math.max(.05, mix(rt.r0, 1.6, Math.pow(t, .9)) * girth * mix(.3, 1, smooth(age / .5)) * (i === n && s < .999 ? .3 : 1));
+        const r = Math.max(.05, rt.r0 * mix(1, .42, t) * (1 - .7 * smooth((t - .88) / .12)) * girth * mix(.3, 1, smooth(age / .5)) * (i === n && s < .999 ? .3 : 1));
         // here and there it sinks into the stone and comes up again further down, as if it grew out of the rock
         const dip = t < .12 ? 0 : smooth((Math.sin(t * 23 + rt.ph) + Math.sin(t * 9.7 + rt.ph * 2.3) * .7 - .9) / .5);
-        const q = rt.pts[i], w = q.dir.clone().multiplyScalar(q.D - r * UNIT * (.3 - 1.25 * dip)).add(CAM0).sub(tree.position).divideScalar(UNIT);
+        const q = rt.pts[i], w = q.dir.clone().multiplyScalar(q.D - r * UNIT * (.3 - .75 * dip)).add(CAM0).sub(tree.position).divideScalar(UNIT);
         C.push([w.x, w.y, w.z]); Rr.push([r, t]);
       }
       for (let i = 0; i <= n; i++) {
@@ -498,9 +498,9 @@
         const up = norm(cross(cross(d, toEye), d)), side = cross(d, up);   // flattened against the stone, facing the viewer
         for (let k = 0; k <= RAD; k++) {
           const a = k / RAD * 6.283, ca = Math.cos(a), sa = Math.sin(a);
-          const off = [side[0] * ca + up[0] * sa * .55, side[1] * ca + up[1] * sa * .55, side[2] * ca + up[2] * sa * .55];
+          const off = [side[0] * ca + up[0] * sa * .4, side[1] * ca + up[1] * sa * .4, side[2] * ca + up[2] * sa * .4];
           const nn = norm([side[0] * ca + up[0] * sa, side[1] * ca + up[1] * sa, side[2] * ca + up[2] * sa]);
-          const knob = 1 + .12 * Math.sin(t * 40 + k) * Math.sin(t * 13);
+          const knob = 1 + .06 * Math.sin(t * 17 + rt.ph) + .05 * Math.sin(k * .9 + t * 7);
           pos.push(p[0] + off[0] * r * knob, p[1] + off[1] * r * knob, p[2] + off[2] * r * knob); nor.push(...nn); lim.push(0);
           uvs.push(k / RAD * Math.max(1, Math.round(r * .45)), t * 6);
         }
@@ -648,11 +648,11 @@
     const c0 = (PJ.x * .5 + .5) * N - .5, r0 = (PJ.y * .5 + .5) * N - .5;
     // they leave the trunk all round its foot and fan out over the rock, the outer ones running round its shoulders
     const tw = 13;   // the trunk's half width on the face map, in its pixels
-    [[-1.45, 9, .36], [-1.0, 11, .3], [-.55, 12, .33], [-.15, 10, .42], [.25, 12, .3], [.7, 11, .36], [1.1, 11, .32], [1.5, 9, .44]].forEach(([ang, r, birth], i) => {
+    [[-1.15, 6, .36], [-.8, 7, .3], [-.45, 7.5, .33], [-.12, 6, .42], [.2, 7.5, .3], [.5, 7, .36], [.85, 7, .32], [1.15, 6, .44]].forEach(([ang, r, birth], i) => {
       const pts = walk(c0 + Math.sin(ang) * tw, r0 + 10 - Math.cos(ang) * 8, ang, 220, 11 + i);
       if (pts.length < 4) return;
       ROOTS.push({ pts, r0: r, birth, dur: .55, ph: i * 1.7 });
-      for (let k = 0; k < 2; k++) {   // rootlets, off to the side, also feeling their way down
+      for (let k = 0; k < 0; k++) {   // rootlets (off for now: thin ones read as needles at this distance)
         const j = Math.floor(pts.length * (.3 + .3 * k)); if (j < 2 || j > pts.length - 3) continue;
         const P = pts[j].dir.clone().multiplyScalar(pts[j].D).add(CAM0); PJ.copy(P).project(FM.cam);
         const sub = walk((PJ.x * .5 + .5) * N - .5, (PJ.y * .5 + .5) * N - .5, ang + (k ? .9 : -.9), 50, 40 + i * 3 + k);
@@ -691,8 +691,9 @@
   const stepSplit = (G, S, girth) => {
     // the trunk's foot, in the world, and how wide it has wedged the crack
     const tr = 15 * girth * S * mix(.25, 1, Math.pow(smooth(G / .45), .8)) * UNIT, opened = smooth((G - .012) / .05);
-    const gap = .004 + opened * Math.max(.02, tr * .95);
-    split.position.set(BASE.x, BASE.y - .19, BASE.z + .05);
+    const gap = .022 + opened * Math.min(.22, Math.max(.02, tr * .95));
+    split.position.set(BASE.x, BASE.y - .19 - .32 * smooth((G - .25) / .35), BASE.z + .05);   // once the tree has its hold, the broken pieces settle back into the rock
+    split.visible = G < .6;
     shards.forEach((m, i) => { const sd = i ? 1 : -1; m.position.set(sd * (gap + .02), -.02 * opened, 0); m.rotation.z = -sd * .22 * opened * smooth(tr / .4); });
     split.children.forEach((c) => { if (!c.userData.d) return; const u = c.userData, k = smooth((G - .02 - u.sp * .03) / .05);
       c.visible = k > .01; c.position.set(Math.sin(u.a) * (gap + u.d * k), .2 - .05 * k - u.d * .25 * k, Math.cos(u.a) * u.d * k * .6 + .1); c.scale.setScalar(u.s * (.5 + .5 * k)); });
@@ -700,7 +701,7 @@
   const stepSeed = (G) => {
     const sp = smooth((G - .004) / .02), gone = smooth((G - .05) / .04);
     seed.visible = gone < .99;
-    seed.children.forEach((h, i) => { const sd = i ? -1 : 1; h.position.set(.25 * sd * sp + .9 * sd * gone, -.55 + .3 * sp - .2 * gone, 0); h.rotation.z = sd * (.5 * sp + 1.2 * gone); });
+    seed.children.forEach((h, i) => { const sd = i ? -1 : 1; h.position.set(.25 * sd * sp + .9 * sd * gone, .5 + .3 * sp - .2 * gone, 0); h.rotation.z = sd * (.5 * sp + 1.2 * gone); });
   };
 
   // ---------- growth from the projects ----------
