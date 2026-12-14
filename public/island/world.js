@@ -430,16 +430,21 @@
     limb(2, [10, 46, 0], [[[44, 46, -4], [70, 59, -6]], [[92, 67, -6], [114, 58, -8]]], 6, .36, gp[1]);      // Rig2Rescue to the right
     limb(3, [-21, 87, 0], [[[-8, 100, 6], [5, 117, 8]]], 3.4, .5, gp[2]);                                     // the next one, a young shoot
     { const p = at(T[2], .5), o = br(p, [p[0] + 14, p[1] + 2, 6], [p[0] + 30, p[1] + 8, 8], 3, 1, .3, .14, 0); pad(o, 20, 8, 14, .43, 0); }
-    // every pad's leaves, fixed for good: each leaf opens in its turn, from the twig outward
+    // every pad is twigs off the branch, each carrying its leaves on short stalks: the twig grows out, its leaves open
+    // in turn from its base to its tip, inner twigs first. Fixed for good, so the tree is the same tree every visit.
     for (const p of P) {
-      const r = rng(p.seed), L = [];
-      for (let i = 0; i < p.n * 6; i++) {
+      const r = rng(p.seed), TW = [], nt = Math.max(3, Math.round(p.n * 6 / 9));
+      for (let i = 0; i < nt; i++) {
         let x, y, z; do { x = r() * 2 - 1; y = r() * 2 - 1; z = r() * 2 - 1; } while (x * x + y * y + z * z > 1);
-        y = y > 0 ? y : y * .55;
-        const d = Math.hypot(x, y * 1.5, z);
-        L.push({ x, y, z, d, open: p.birth + d * .12 + r() * .04, rx: -1.1 + r() * .9 + y * .4, ry: r() * 6.283, rz: (r() - .5) * 1.4, s: 3.6 + r() * 2, kind: (r() * 8) | 0, ao: .45 + .55 * smooth(Math.hypot(x, z) * .7 + (y + .6) * .5), hue: .9 + r() * .2 });
+        const rr = Math.hypot(x, y, z) || 1, ps = Math.pow(rr, .45) / rr; x *= ps; y *= ps; z *= ps;   // twig ends lie towards the pad's skin
+        y = y > 0 ? y * .75 : y * .4;
+        const d = Math.hypot(x, y * 1.5, z), nl = 7 + (r() * 6 | 0), Ls = [];
+        for (let j = 0; j < nl; j++) { const u = .22 + .78 * (j + r() * .5) / nl;
+          Ls.push({ u, side: j % 2 ? 1 : -1, tw: (r() - .5) * 1.2, up: .2 + r() * .5, s: 3.4 + r() * 2.1, kind: (r() * 8) | 0, hue: .9 + r() * .2 }); }
+        TW.push({ x, y, z, t: .55 + .45 * r(), arch: .1 + r() * .25, r: .32 + r() * .18, birth: p.birth + d * .12 + r() * .04,
+          ao: .45 + .55 * smooth(Math.hypot(x, z) * .7 + (y + .6) * .5), L: Ls });
       }
-      p.leaves = L;
+      p.twigs = TW;
     }
     return { B, P, T };
   }
@@ -457,11 +462,12 @@
     float glowOf(float l){ return l < .5 ? 0. : l < 1.5 ? uGlow.x : l < 2.5 ? uGlow.y : uGlow.z; }`;
   const treeShader = (leafy) => (sh) => {
     Object.assign(sh.uniforms, UG);
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nuniform float uT, uWind; uniform vec3 uGlow; attribute float aLimb; varying float vGlow;\n${WIND}`)
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nuniform float uT, uWind; uniform vec3 uGlow; attribute float aLimb; varying float vGlow;${leafy ? "" : " attribute float aGreen; varying float vGreen;"}\n${WIND}`)
       .replace("#include <begin_vertex>", leafy
         ? "#include <begin_vertex>\nvGlow = glowOf(aLimb); { vec3 ip = instanceMatrix[3].xyz; transformed += (inverse(mat3(instanceMatrix)) * windAt(ip, 1.)); }"
-        : "#include <begin_vertex>\nvGlow = glowOf(aLimb); transformed += windAt(position, 0.);");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uFlash, uDay; varying float vGlow;")
+        : "#include <begin_vertex>\nvGlow = glowOf(aLimb); vGreen = aGreen; transformed += windAt(position, 0.);");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uFlash, uDay; varying float vGlow;" + (leafy ? "" : " varying float vGreen;"))
+      .replace("#include <map_fragment>", leafy ? "#include <map_fragment>" : "#include <map_fragment>\n// new growth: a soft green shoot, browning into bark behind\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(.36, .44, .17) * (.8 + .4 * dot(diffuseColor.rgb, vec3(.3))), vGreen * .85);")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1., .86, .62) * vGlow * ${leafy ? ".32" : ".22"} + diffuseColor.rgb * uFlash * .5;`
         + (leafy ? "\n// light through the leaves\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.14, .18, .05) * uDay;" : ""));
   };
@@ -482,7 +488,7 @@
     // a young tree is a small tree: everything starts small and fills out over the years
     const S = mix(.32, 1, smooth(G / 1.1));
     const girth = mix(.04, 1.15, Math.pow(smooth(G / 1.5), .9));
-    const pos = [], nor = [], uvs = [], lim = [], idx = [], RAD = 14, grown = new Map();
+    const pos = [], nor = [], uvs = [], lim = [], grn = [], idx = [], RAD = 14, grown = new Map();
     for (const o of shape.B) {
       const s = smooth((G - o.birth) / o.dur); grown.set(o, s); if (s <= .001) continue;
       const len = Math.hypot(o.b[0] - o.a[0], o.b[1] - o.a[1], o.root ? o.b[2] - o.a[2] : 0) + 1, nseg = Math.max(4, Math.ceil(len * s / (o.root ? 1.1 : 1.6))), base = pos.length / 3, v0 = o.v0 || 0;
@@ -492,17 +498,20 @@
         const p = [(p0[0] - d[0] * back) * S, (p0[1] - d[1] * back) * S, (p0[2] - d[2] * back) * S];
         // wood laid down long ago is thick, the new shoot at the tip is thin: girth goes with the age of each part
         const formed = o.birth + o.dur * t, age = Math.max(0, G - formed);
-        const tipK = i === nseg && s < .999 ? .25 : 1;
-        const r = Math.max(.05, mix(o.r0, o.r1, t) * girth * S * mix(.25, 1, Math.pow(smooth(age / .45), .8)) * tipK);
+        // the growing tip is a soft green shoot that narrows to a point, not the cut end of a pipe; it thickens and browns behind
+        const toTip = (s - t) * len, tz = 3 + 3 * Math.min(1, o.r0 / 12), grow = s < .999;
+        const taper = grow ? mix(.2, 1, Math.sqrt(smooth(toTip / tz))) : 1;
+        const r = Math.max(.04, mix(o.r0, o.r1, t) * girth * S * mix(.18, 1, Math.pow(smooth(age / .5), .8)) * taper);
+        const green = o.root ? 0 : Math.max(grow ? 1 - smooth(toTip / (tz * 2.2)) : 0, 1 - smooth(age / .1));
         // roots lie on the rock: they follow its surface down, half sunk into the cracks
         if (o.root) {
           const wv = new THREE.Vector3(p[0], p[1], p[2]).multiplyScalar(UNIT).add(tree.position), on = ontoRock(wv, r * UNIT * .12);
           if (on) { const k = smooth(t / .05); wv.lerp(on, k); p[0] = (wv.x - tree.position.x) / UNIT; p[1] = (wv.y - tree.position.y) / UNIT; p[2] = (wv.z - tree.position.z) / UNIT; lastOn = true; }
         }
-        C.push(p); Rr.push([r, t]);
+        C.push(p); Rr.push([r, t, green]);
       }
       for (let i = 0; i <= nseg; i++) {
-        const p = C[i], [r, t] = Rr[i], q0 = C[Math.max(0, i - 1)], q1 = C[Math.min(nseg, i + 1)];
+        const p = C[i], [r, t, gr] = Rr[i], q0 = C[Math.max(0, i - 1)], q1 = C[Math.min(nseg, i + 1)];
         const d = norm([q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]]);
         const side = norm(o.root ? cross(d, [0, 1, 0]) : Math.abs(d[2]) > .85 ? cross(d, [1, 0, 0]) : cross(d, [0, 0, 1])), up = cross(side, d);
         const flat = o.root ? .6 : 1;   // roots spread flat where they press on the stone
@@ -511,7 +520,7 @@
           const n = [side[0] * Math.cos(a) + up[0] * Math.sin(a), side[1] * Math.cos(a) + up[1] * Math.sin(a), side[2] * Math.cos(a) + up[2] * Math.sin(a)];
           const ridge = 1 + .08 * Math.sin(a * 5 + t * 9 + o.a[0]) * Math.min(1, r / 3);
           const off = [side[0] * ca + up[0] * sa, side[1] * ca + up[1] * sa, side[2] * ca + up[2] * sa];
-          pos.push(p[0] + off[0] * r * ridge, p[1] + off[1] * r * ridge, p[2] + off[2] * r * ridge); nor.push(...n); lim.push(o.limb || 0);
+          pos.push(p[0] + off[0] * r * ridge, p[1] + off[1] * r * ridge, p[2] + off[2] * r * ridge); nor.push(...n); lim.push(o.limb || 0); grn.push(gr);
           uvs.push(k / RAD * Math.max(1, Math.round(r * .45)), v0 + t * len / 22);
         }
         if (i) for (let k = 0; k < RAD; k++) { const a0 = base + (i - 1) * (RAD + 1) + k, b0 = a0 + RAD + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
@@ -538,48 +547,73 @@
           const off = [side[0] * ca * 1.15 + up[0] * sa * .3, side[1] * ca * 1.15 + up[1] * sa * .3, side[2] * ca * 1.15 + up[2] * sa * .3];   // pressed flat against the stone
           const nn = norm([side[0] * ca + up[0] * sa, side[1] * ca + up[1] * sa, side[2] * ca + up[2] * sa]);
           const knob = 1 + .06 * Math.sin(t * 17 + rt.ph) + .05 * Math.sin(k * .9 + t * 7);
-          pos.push(p[0] + off[0] * r * knob, p[1] + off[1] * r * knob, p[2] + off[2] * r * knob); nor.push(...nn); lim.push(0);
+          pos.push(p[0] + off[0] * r * knob, p[1] + off[1] * r * knob, p[2] + off[2] * r * knob); nor.push(...nn); lim.push(0); grn.push(0);
           uvs.push(k / RAD * Math.max(1, Math.round(r * .45)), t * 6);
         }
         if (i) for (let k = 0; k < RAD; k++) { const a0 = base + (i - 1) * (RAD + 1) + k, b0 = a0 + RAD + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
       }
     }
+    // the pads' twigs: thin stems off the branch, out to the pad's skin, growing from the branch outward
+    const twNow = [];
+    for (const p of shape.P) {
+      const s = grown.get(p.on) || 0; if (s <= .001) continue;
+      const c = bez(p.on.a, p.on.c, p.on.b, s * .9);
+      for (const tw of p.twigs) {
+        const k = smooth((G - tw.birth) / .1); if (k <= .002) continue;
+        const b0 = bez(p.on.a, p.on.c, p.on.b, s * tw.t), e = [c[0] + tw.x * p.rx, c[1] + 2 + tw.y * p.ry, c[2] + tw.z * p.rz];
+        const len = Math.hypot(e[0] - b0[0], e[1] - b0[1], e[2] - b0[2]), m = [(b0[0] + e[0]) / 2, (b0[1] + e[1]) / 2 + len * tw.arch, (b0[2] + e[2]) / 2];
+        twNow.push({ p, tw, b0, m, e, k });
+        const NR = 5, RT = 5, base = pos.length / 3, age = G - tw.birth, gr = .3 + .7 * (1 - smooth(age / .35));
+        for (let i = 0; i <= NR; i++) {
+          const u = i / NR * k, q = bez(b0, m, e, u), d = norm(bezD(b0, m, e, Math.max(u, .001)));
+          const side = norm(Math.abs(d[1]) > .9 ? cross(d, [1, 0, 0]) : cross(d, [0, 1, 0])), up = cross(side, d);
+          const r = Math.max(.03, tw.r * (1 - .7 * i / NR) * mix(.5, 1, k)) * S;
+          for (let j = 0; j <= RT; j++) { const a2 = j / RT * 6.283, ca = Math.cos(a2), sa = Math.sin(a2);
+            const n = [side[0] * ca + up[0] * sa, side[1] * ca + up[1] * sa, side[2] * ca + up[2] * sa];
+            pos.push(q[0] * S + n[0] * r, q[1] * S + n[1] * r, q[2] * S + n[2] * r); nor.push(...n); lim.push(p.limb || 0); grn.push(gr); uvs.push(j / RT, u * 2); }
+          if (i) for (let j = 0; j < RT; j++) { const a0 = base + (i - 1) * (RT + 1) + j, b1 = a0 + RT + 1; idx.push(a0, b1, a0 + 1, a0 + 1, b1, b1 + 1); }
+        }
+      }
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); g.setAttribute("aLimb", new THREE.Float32BufferAttribute(lim, 1)); g.setIndex(idx);
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); g.setAttribute("aLimb", new THREE.Float32BufferAttribute(lim, 1)); g.setAttribute("aGreen", new THREE.Float32BufferAttribute(grn, 1)); g.setIndex(idx);
     if (barkMesh) { tree.remove(barkMesh); barkMesh.geometry.dispose(); }
     barkMesh = new THREE.Mesh(g, barkMat); barkMesh.castShadow = barkMesh.receiveShadow = true; tree.add(barkMesh);
 
     // leaves: each opens small and pale, then grows to full size and darkens; pads fill from the twig outward
     const out = LG.map(() => []);
     const put = (x, y, z, rx, ry, rz, L, kind, col, limb) => { E.set(rx, ry, rz); Q.setFromEuler(E); SC.set(L, L, L); M4.compose(PV.set(x, y, z), Q, SC); out[kind % out.length].push([M4.clone(), col, limb]); };
-    for (const p of shape.P) {
-      const s = grown.get(p.on) || 0; if (s <= .001) continue;
-      const c = bez(p.on.a, p.on.c, p.on.b, s * .9);   // the pad sits round the twig's end, not out past it
-      for (const l of p.leaves) {
-        const k = smooth((G - l.open) / .07); if (k <= .002) continue;
-        const young = 1 - smooth((G - l.open) / .25);
-        const L = l.s * k * S * (.6 + .4 * S);
-        const col = new THREE.Color(l.ao * l.hue * mix(1, 1.25, young), l.ao * mix(1, 1.35, young), l.ao * (2 - l.hue) * .95 * mix(1, .8, young));
-        put((c[0] + l.x * p.rx) * S, (c[1] + 2 + l.y * p.ry) * S, (c[2] + l.z * p.rz) * S, l.rx, l.ry, l.rz, L, l.kind, col, p.limb);
-      }
-    }
+    // each leaf on its stalk off a twig: alternate sides, pointing out and a little forward, its face to the sky and to us
+    { const VX = new THREE.Vector3(), VY = new THREE.Vector3(), VZ = new THREE.Vector3();
+      for (const { p, tw, b0, m, e, k } of twNow) for (const lf of tw.L) {
+        if (lf.u > k) continue;
+        const op = smooth((G - tw.birth - lf.u * .1 - .015) / .07); if (op <= .002) continue;
+        const young = 1 - smooth((G - tw.birth - lf.u * .1) / .25);
+        const q = bez(b0, m, e, lf.u), d = norm(bezD(b0, m, e, lf.u)), side = norm(Math.abs(d[1]) > .9 ? cross(d, [1, 0, 0]) : cross(d, [0, 1, 0]));
+        VY.set(d[0] * .65 + side[0] * lf.side * .75, (d[1] * .65 + side[1] * lf.side * .75) * .5 + lf.up * .35 - .04, d[2] * .65 + side[2] * lf.side * .75).normalize();
+        VZ.set(lf.tw * .5, .8, .6).normalize(); VZ.addScaledVector(VY, -VZ.dot(VY)).normalize(); VX.crossVectors(VY, VZ);
+        const L = lf.s * op * S * (.6 + .4 * S) * mix(.55, 1, op);
+        M4.makeBasis(VX, VY, VZ).scale(SC.set(L, L, L)).setPosition(q[0] * S, q[1] * S, q[2] * S);
+        const ao = tw.ao * (.85 + .15 * lf.u);
+        out[lf.kind % out.length].push([M4.clone(), new THREE.Color(ao * lf.hue * mix(1, 1.25, young), ao * mix(1, 1.35, young), ao * (2 - lf.hue) * .95 * mix(1, .8, young)), p.limb]);
+      } }
     // the sapling: leaves along its young stems, which drop as the bark ages; two seed leaves first
-    for (const o of shape.T.concat(shape.B.filter((b) => b.limb))) {
+    for (const o of shape.B.filter((b) => !b.root)) {
       const s = grown.get(o) || 0; if (s <= .001) continue;
-      const R = rng((o.a[0] * 13 + o.a[1] * 7) | 0), n = 26;
+      const R = rng((o.a[0] * 13 + o.a[1] * 7) | 0), n = o.limb ? 34 : 26, big = o.limb ? 1.7 : 1;
       for (let i = 0; i < n; i++) {
         const t = (i + .5) / n * s, formed = o.birth + o.dur * t, age = G - formed;
-        const life = smooth(age / .03) * (1 - smooth((age - .3) / .2));
+        const life = smooth(age / .03) * (1 - smooth((age - .3) / .2)) * smooth((G - .04) / .03);   // the seed leaves come first, alone
         if (life <= .01) continue;
         const p0 = bez(o.a, o.c, o.b, t);
         for (let j = 0; j < 2; j++) {
-          const L = (1.5 + R() * 1.1) * life * mix(.25, 1, smooth(G / .35)) / Math.max(S, .6);
+          const L = (1.5 + R() * 1.1) * big * life * mix(.25, 1, smooth(G / .35)) / Math.max(S, .6);
           put(p0[0] * S, p0[1] * S, p0[2] * S, -.9 + R() * .5, i * 2.4 + j * 3.14 + R(), (j ? 1 : -1) * (.6 + R() * .4), L, (R() * 8) | 0, new THREE.Color(.95, 1.1, .75), o.limb || 0);
         }
       }
       // the growing tip always carries a little tuft of new leaves
-      if (s < .999 && G > .07 && shape.T.includes(o)) {
+      if (s < .999 && G > .07) {   // every growing shoot, trunk or limb, ends in its own soft tuft
         const tp = bez(o.a, o.c, o.b, s), Rt = rng(o.birth * 1e4 | 0);
         for (let j = 0; j < 7; j++) put(tp[0] * S + (Rt() - .5) * .6, tp[1] * S + Rt() * .4, tp[2] * S + (Rt() - .5) * .6, -.6 + Rt() * .5, Rt() * 6.283, (Rt() - .5) * .8, (.6 + Rt() * .6) * mix(.3, 1, smooth(G / .3)), (Rt() * 8) | 0, new THREE.Color(.95, 1.15, .7), 0);
       }
@@ -728,16 +762,98 @@
   const stepSplit = (G, S, girth) => {
     // the trunk's foot, in the world, and how wide it has wedged the crack
     const tr = 15 * girth * S * mix(.25, 1, Math.pow(smooth(G / .45), .8)) * UNIT, opened = smooth((G - .012) / .05);
-    const gap = .022 + opened * Math.min(.22, Math.max(.02, tr * .95));
-    split.position.set(BASE.x, BASE.y - .19 - .32 * smooth((G - .25) / .35), BASE.z + .05);   // once the tree has its hold, the broken pieces settle back into the rock
-    split.visible = G < .6;
+    const gap = .022 + opened * Math.min(.9, Math.max(.02, tr * 1.05));
+    split.position.set(BASE.x, BASE.y - .19 - .1 * smooth((G - .25) / .5), BASE.z + .05);   // the broken halves stay where the trunk pushed them, settling a little into the grit
+    split.visible = true;
     shards.forEach((m, i) => { const sd = i ? 1 : -1; m.position.set(sd * (gap + .02), -.02 * opened, 0); m.rotation.z = -sd * .22 * opened * smooth(tr / .4); });
     split.children.forEach((c) => { if (!c.userData.d) return; const u = c.userData, k = smooth((G - .02 - u.sp * .03) / .05);
       c.visible = k > .01; c.position.set(Math.sin(u.a) * (gap + u.d * k), .2 - .05 * k - u.d * .25 * k, Math.cos(u.a) * u.d * k * .6 + .1); c.scale.setScalar(u.s * (.5 + .5 * k)); });
   };
+  // ---------- the first seconds: inside the rock, seen side-on, as if the stone were cut through ----------
+  // A cut face through the seed: granite, a hairline crack up to the surface, the seed in a pocket of grit. The root goes
+  // down first, then the shoot pushes up the crack, bent over in a hook to protect its tip, opens it, breaks the surface,
+  // straightens and opens its two seed leaves. Then we rise out of the stone into the close-up over the rock.
+  const SEC = 6;
+  const sec = new THREE.Group(); scene.add(sec); sec.visible = false;
+  const SU = { uO: { value: 0 }, uT: UG.uT, uL: { value: new THREE.Color(1, 1, 1) }, uA: { value: 1 }, uTip: { value: -1 } };
+  const SD = .075;   // how deep the seed lies under the surface, metres
+  const crackX = (y) => .006 * Math.sin(y * 90 + 1.3) + .004 * Math.sin(y * 230);   // the crack's line, y up from the surface (negative inside)
+  { const g = new THREE.PlaneGeometry(.7, .32, 1, 1); g.translate(0, -.12, 0);
+    const m = new THREE.ShaderMaterial({ uniforms: SU, transparent: true, depthWrite: true,
+      vertexShader: "varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      fragmentShader: "varying vec2 vP; uniform float uO, uT, uA, uTip; uniform vec3 uL;" + NOISE + `
+        void main(){
+          vec2 p = vP; float x = p.x, y = p.y;
+          float surf = -1.6 * x * x + .006 * (n3(vec3(x * 60., 0., 1.)) - .5) + .003 * (n3(vec3(x * 240., 3., 0.)) - .5);
+          if (y > surf) discard;
+          // granite: pale feldspar, grey quartz, black mica, in grains; weathered and warmer towards the top
+          float g1 = grain(vec3(p * 70., 1.)), g2 = grain(vec3(p * 160., 7.)), g3 = grain(vec3(p * 25., 3.));
+          vec3 c = mix(vec3(.50, .46, .45), vec3(.72, .68, .66), smoothstep(.35, .7, g1));
+          c = mix(c, vec3(.45, .45, .47), smoothstep(.62, .75, g2) * .8);
+          c = mix(c, vec3(.07, .06, .06), smoothstep(.66, .74, grain(vec3(p * 140., 11.))));
+          c *= .86 + .22 * g3;
+          c = mix(c, c * vec3(1.08, .98, .9), smoothstep(-.05, .0, y - surf) * .5);
+          // the crack, from the seed's pocket to the surface; it opens wider above the shoot as it pushes through
+          float cx = .006 * sin(y * 90. + 1.3) + .004 * sin(y * 230.);
+          float below = smoothstep(${(-SD - .07).toFixed(3)}, ${(-SD - .02).toFixed(3)}, y);
+          float w = .0022 + .0018 * n3(vec3(0., y * 300., 2.)) + uO * .009 * smoothstep(uTip - .03, uTip + .01, y) * 0. + uO * .008 * (1. - smoothstep(uTip, uTip + .03, y));
+          float dc = abs(x - cx);
+          float crack = (1. - smoothstep(w, w + .0015, dc)) * below;
+          float hair = (1. - smoothstep(.0, .0012, abs(x - cx - .02 * sin(y * 40.) - (y + .05) * .3))) * smoothstep(-.08, -.03, y) * .5;   // a fine side fracture
+          // the pocket the seed lies in, with grit and a little soil washed down the crack
+          float pk = length((p - vec2(crackX0, ${(-SD).toFixed(3)})) * vec2(1., 1.25));
+          float pocket = 1. - smoothstep(.034, .038, pk);
+          vec3 grit = vec3(.17, .13, .10) * (.6 + .8 * n3(vec3(p * 700., 5.)));
+          c = mix(c, grit, max(pocket, crack));
+          c = mix(c, c * .55, (1. - smoothstep(.0, .012, dc - w)) * below * .5 + (1. - smoothstep(.034, .06, pk)) * .35 + hair * .6);
+          c *= mix(.72, 1., smoothstep(-.2, -.02, y));                    // deeper in the stone, less light reaches the cut
+          c *= 1. + .25 * (1. - smoothstep(.0, .004, surf - y));             // the lit edge of the surface
+          c *= uL * 1.15;
+          gl_FragColor = vec4(c, uA);
+        }`.replace("crackX0", crackX(-SD).toFixed(5)) });
+    const card = new THREE.Mesh(g, m); card.renderOrder = 6; sec.add(card); sec.userData.card = m; }
+  // the seed in its pocket (the same husk as on the rock), its root, its shoot, its seed leaves
+  const sSeed = new THREE.Group(); sec.add(sSeed);
+  for (const h of seed.children) { const c = new THREE.Mesh(h.geometry, h.material); c.scale.copy(h.scale).multiplyScalar(UNIT); c.rotation.copy(h.rotation); sSeed.add(c); }
+  sSeed.position.set(crackX(-SD), -SD, .004); sSeed.rotation.z = .5;
+  const sGreen = new THREE.MeshStandardMaterial({ color: new THREE.Color(.70, .74, .45), roughness: .55 });
+  const sRoot = new THREE.MeshStandardMaterial({ color: new THREE.Color(.62, .52, .38), roughness: .7 });
+  let sShoot = null, sRad = null; const sLeaves = [];
+  const tube = (pts, r0, r1, mat, old) => {
+    if (old) { sec.remove(old); old.geometry.dispose(); }
+    if (pts.length < 2) return null;
+    const pos = [], nor = [], idx = [], RT = 8;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q0 = pts[Math.max(0, i - 1)], q1 = pts[Math.min(pts.length - 1, i + 1)], d = norm([q1[0] - q0[0], q1[1] - q0[1], 0]);
+      const side = [-d[1], d[0], 0], r = mix(r0, r1, i / (pts.length - 1)) * (i === pts.length - 1 ? .6 : 1);
+      for (let k = 0; k <= RT; k++) { const a = k / RT * 6.283, n = [side[0] * Math.cos(a), side[1] * Math.cos(a), Math.sin(a)];
+        pos.push(p[0] + n[0] * r, p[1] + n[1] * r, .004 + n[2] * r); nor.push(...n); }
+      if (i) for (let k = 0; k < RT; k++) { const a0 = (i - 1) * (RT + 1) + k, b0 = a0 + RT + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+    const m = new THREE.Mesh(g, mat); m.renderOrder = 7; sec.add(m); return m;
+  };
+  const stepSection = (tA) => {
+    const radK = smooth((tA - .7) / 1.6), shK = smooth((tA - 1.5) / 2.6), emerge = smooth((tA - 3.7) / .6), leafK = smooth((tA - 4.1) / 1.1);
+    sSeed.children.forEach((h, i) => { h.rotation.z = (i ? -1 : 1) * .25 * smooth((tA - .5) / .8); });
+    // the root: down and a little sideways, following the crack below the seed
+    { const pts = [], n = Math.max(2, Math.round(24 * radK)); for (let i = 0; i <= n; i++) { const u = i / 24, y = -SD - .02 - u * .075; pts.push([crackX(y) + u * u * .01, y]); }
+      sRad = radK > .01 ? tube(pts, .0032, .0009, sRoot, sRad) : tube([], 0, 0, sRoot, sRad); }
+    // the shoot: up the crack, its top bent over in a hook until it is out in the light, then it straightens
+    const topY = -SD + .012 + shK * (SD + .016), hook = 1 - emerge;
+    { const pts = [], n = 28; for (let i = 0; i <= n; i++) { const u = i / n, y = mix(-SD + .012, topY, u); pts.push([crackX(Math.min(y, -.002)) + .002, y]); }
+      // the hook: the last stretch curls over, so the stem's shoulder leads the way through the grit
+      const H = .016 * hook, L2 = pts.length; for (let i = 0; i < 8; i++) { const a = (i + 1) / 8 * Math.PI * .95 * hook; pts.push([pts[L2 - 1][0] + Math.sin(a) * H * .6, topY + (Math.cos(a) - 1) * H * .5 + .004 * (1 - hook) * (i + 1) / 8]); }
+      sShoot = shK > .01 ? tube(pts, .0026, .0022, sGreen, sShoot) : tube([], 0, 0, sGreen, sShoot);
+      SU.uTip.value = topY; SU.uO.value = shK; }
+    // two seed leaves fold open at the top once it is out
+    if (!sLeaves.length && LG[2]) for (let j = 0; j < 2; j++) { const m = new THREE.Mesh(LG[2], new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: .5, side: THREE.DoubleSide, color: new THREE.Color(.95, 1.15, .7) })); m.renderOrder = 7; sec.add(m); sLeaves.push(m); }
+    sLeaves.forEach((m, j) => { m.visible = leafK > .01; const sd = j ? 1 : -1; m.position.set(crackX(-.002) + .002, topY + .004, .006); m.rotation.set(0, 0, sd * (.15 + 1.1 * leafK)); m.scale.setScalar(.003 + .011 * leafK); });
+  };
+
   const stepSeed = (G) => {
     const sp = smooth((G - .004) / .02), gone = smooth((G - .05) / .04);
-    seed.visible = gone < .99;
+    seed.visible = false;   // the seed stays in its pocket in the stone (seen in the cut at the start); only the shoot comes up
     seed.children.forEach((h, i) => { const sd = i ? -1 : 1; h.position.set(.2 * sd * sp + .8 * sd * gone, .42 + .26 * sp - .16 * gone, 0); h.rotation.z = sd * (.5 * sp + 1.2 * gone); });
   };
 
@@ -801,9 +917,9 @@
       dolly = 1;
       if (intro.on) {
         if (!intro.hold) intro.t += o.dt * (intro.skip ? 8 : 1);
-        const t = intro.t, L = intro.len;
+        const t = Math.max(0, intro.t - SEC), L = intro.len;   // first SEC seconds inside the rock
         const e = smooth((t - 2.2) / (L - 2.6));
-        cur.G = t < 2.2 ? .03 * smooth(t / 2.2) : mix(.03, target.G, Math.pow(e, 1.3));
+        cur.G = t < 2.2 ? .03 : mix(.03, target.G, Math.pow(e, 1.3));   // it is already up when we come out of the stone
         cur.gp = target.gp.slice();
         // a hand's width from the seed, then out over the sea: the painting zooms (and blurs) up to 4x, the 3D camera does the rest
         const Zt = Math.pow(150, 1 - smooth(clamp((t - 1.2) / (L - 1.4), 0, 1)));
@@ -835,7 +951,30 @@
         // turn the camera so the sprout stays exactly where the painting's lens puts it
         if (wE > 0) camera.quaternion.setFromUnitVectors(aim.clone().sub(CAM0).normalize(), aim.clone().sub(camera.position).normalize());
       } else camera.position.copy(CAM0);
-      project(o, w, h, 0);
+      // inside the stone: side-on to the cut face, then up out of it into the close-up
+      const tA = intro.on ? intro.t : 99;
+      if (tA < SEC) {
+        stepSection(tA);
+        const b = smooth((tA - (SEC - 1.1)) / 1.1);
+        sec.visible = b < .999; sec.position.copy(BASE); SU.uA.value = 1 - smooth(b / .8);
+        sec.children.forEach((m, i) => { if (i) m.visible = (sLeaves.includes(m) ? m.visible : true) && b < .5; });
+        // a dissolve, not a fly-through: the cut fades to the soft sky, and the close-up over the rock fades in
+        canvas.style.opacity = (1 - Math.sin(Math.PI * b)).toFixed(3);
+        const swap = b >= .5;
+        if (!swap) { camera.position.copy(BASE).add(new THREE.Vector3(0, -.06, .26)); camera.quaternion.identity(); }
+        const inside = !swap;
+        for (const c of scene.children) if (c !== sec && !c.isLight && c !== sun.target) { if (c.userData.vis0 === undefined) c.userData.vis0 = c.visible; c.visible = inside ? false : c.userData.vis0; }
+        if (!inside) { for (const c of scene.children) delete c.userData.vis0; }
+        tree.visible = split.visible = !inside; sec.visible = b < .999;
+        SU.uL.value.setRGB(.98, .95, .92).multiplyScalar(.42 + .45 * UG.uDay.value);
+        project(o, w, h, 0);
+        // a plain, centred lens for the cut face, easing into the painting's lens as we rise
+        const PM = camera.projectionMatrix.clone(), n = camera.near, f = h * 1.15;
+        camera.projectionMatrix.makePerspective(-w / 2 / f * n, w / 2 / f * n, h / 2 / f * n, -h / 2 / f * n, n, camera.far);
+        if (swap) camera.projectionMatrix.copy(PM);
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      } else { if (sec.visible) { for (const c of scene.children) if (c.userData.vis0 !== undefined) { c.visible = c.userData.vis0; delete c.userData.vis0; } } sec.visible = false; tree.visible = true; canvas.style.opacity = ""; project(o, w, h, 0); }
+
       camera.updateMatrixWorld();
       // light
       const Lt = lightNow(o.w, o.storm);
