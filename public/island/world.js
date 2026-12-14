@@ -87,7 +87,7 @@
       return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
                  mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
     float grain(vec3 p){ return n3(p) * .5 + n3(p * 2.7) * .3 + n3(p * 7.3) * .2; }`;
-  const UG = { uDay: { value: 1 }, uWet: { value: 0 }, uFlash: { value: 0 }, uT: { value: 0 }, uWind: { value: 1 }, uGlow: { value: new THREE.Vector3() } };
+  const UG = { uShal: { value: new THREE.Color(1, 1, 1) }, uDay: { value: 1 }, uWet: { value: 0 }, uFlash: { value: 0 }, uT: { value: 0 }, uWind: { value: 1 }, uGlow: { value: new THREE.Vector3() } };
 
   // ---------- the rocks ----------
   // Rounded granite boulders, each placed where the painting has one (pixels of the 2752 x 1536 plate) at a distance Z.
@@ -232,6 +232,7 @@
     const cx = rocks.children.reduce((a, m) => a + m.position.x, 0) / rocks.children.length, cz = -9.9;
     const g = new THREE.PlaneGeometry(30, 9, 300, 90); g.rotateX(-Math.PI / 2);
     const P = g.getAttribute("position"), col = new Float32Array(P.count * 3), q = new THREE.Vector3(), w = new THREE.Vector3();
+    const sandY = new Float32Array(P.count);
     const hash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
     const vn = (x, z) => { const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
       return mix(mix(hash(ix, iz), hash(ix + 1, iz), sx), mix(hash(ix, iz + 1), hash(ix + 1, iz + 1), sx), sz); };
@@ -245,6 +246,7 @@
       const n = vn(w.x * 1.3, w.z * 2.1) * .7 + vn(w.x * 4, w.z * 5) * .3;
       const y = .09 - Math.max(0, d) * (.36 + .1 * n) + (n - .5) * .05 - Math.max(0, d - 1.0) * .5;
       P.setXYZ(i, w.x, y, w.z);
+      sandY[i] = y;
       const wet = 1 - smooth((y - .0) / .07), k = (.92 + .12 * n) * mix(1, .62, wet);
       col[i * 3] = k; col[i * 3 + 1] = k * .97; col[i * 3 + 2] = k * .93;
     }
@@ -255,10 +257,31 @@
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWP; uniform float uT;" + NOISE).replace("#include <map_fragment>", `#include <map_fragment>
         { float sw = .02 + .018 * sin(uT * .9 + vWP.x * 1.7);                       // the swash runs up the sand and back
           float h = vWP.y - sw * .5, lace = grain(vec3(vWP.xz * 14., uT * .4));
-          diffuseColor.rgb *= mix(1., .7, 1. - smoothstep(.0, sw + .03, vWP.y));      // dark where the last wave wet it
+          diffuseColor.rgb *= mix(1., .58, 1. - smoothstep(.0, sw + .06, vWP.y)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.82, .95, .97), 1. - smoothstep(.0, .045, vWP.y));      // dark where the last wave wet it
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.95, .97, .99), (1. - smoothstep(.0, .02, abs(h - .005))) * smoothstep(.35, .6, lace) * .9); }`); };
     const sand = new THREE.Mesh(g, sandMat);
     sand.receiveShadow = true; scene.add(sand);
+    // the shallows: a clear turquoise film over the sand where it slopes under the sea, with a lace of foam at the edge, so the island sits in the water
+    { const g2 = g.clone(), P2 = g2.getAttribute("position"), dep = new Float32Array(P2.count);
+      for (let i = 0; i < P2.count; i++) { dep[i] = -sandY[i]; P2.setY(i, .003); }
+      g2.setAttribute("aD", new THREE.BufferAttribute(dep, 1)); g2.deleteAttribute("color"); g2.deleteAttribute("normal");
+      const sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false,
+        uniforms: { uT: UG.uT, uL: UG.uShal, uWet: UG.uWet },
+        vertexShader: `attribute float aD; varying float vD; varying vec3 vWP;
+          void main() { vD = aD; vec4 wp = modelMatrix * vec4(position, 1.); vWP = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+        fragmentShader: `varying float vD; varying vec3 vWP; uniform float uT; uniform vec3 uL; uniform float uWet;` + NOISE + `
+          void main() {
+            float d = vD, sw = .02 + .016 * sin(uT * .9 + vWP.x * 1.7);
+            if (d < -.004) discard;
+            vec3 c = mix(vec3(.66, .90, .84), vec3(.16, .48, .56), smoothstep(.0, .34, d));
+            float a = (1. - smoothstep(.06, .6, d)) * .8 * smoothstep(-.004, .01, d);
+            float lace = grain(vec3(vWP.xz * 9., uT * .35)), band = 1. - smoothstep(.0, .05 + sw, abs(d - sw * .6));
+            float foam = band * smoothstep(.3, .62, lace) * (1. - .5 * uWet);
+            float lace2 = grain(vec3(vWP.xz * 4. + 7., uT * .2)) * (1. - smoothstep(.05, .22, d)) * .35;
+            c = mix(c, vec3(.96, .98, 1.), clamp(foam + lace2 * .5, 0., 1.));
+            gl_FragColor = vec4(c * uL, clamp(a + foam * .8 + lace2 * .4, 0., .9));
+          }` });
+      const sh = new THREE.Mesh(g2, sm); sh.renderOrder = 2; scene.add(sh); }
   }
 
   // ---------- rain: real drops in the scene, so it pours around the tree and behind it, and lands on the sea and the stone ----------
@@ -682,12 +705,12 @@
   const seed = new THREE.Group(); tree.add(seed);
   { // a real husk: ridged, glossy dark brown, its texture from the bark scan at a tiny scale
     const sd = tx("tex/bark_diff.jpg", true), sn = tx("tex/bark_nor.jpg"); sd.repeat.set(.6, 1.6); sn.repeat.set(.6, 1.6);
-    const m = new THREE.MeshStandardMaterial({ map: sd, normalMap: sn, normalScale: new THREE.Vector2(2, 2), color: new THREE.Color(.55, .36, .24), roughness: .42 });
+    const m = new THREE.MeshStandardMaterial({ map: sd, normalMap: sn, normalScale: new THREE.Vector2(1.3, 1.3), color: new THREE.Color(.46, .34, .25), roughness: .68 });
     for (let i = 0; i < 2; i++) {
       const g = new THREE.SphereGeometry(1, 32, 20, 0, Math.PI), P = g.getAttribute("position");
       for (let k = 0; k < P.count; k++) { const y = P.getY(k), w = 1 - .45 * Math.max(0, y) * Math.max(0, y); P.setX(k, P.getX(k) * w); P.setZ(k, P.getZ(k) * w); }   // a teardrop, pointed at the top
       g.computeVertexNormals();
-      const h = new THREE.Mesh(g, m); h.scale.set(.5, .95, .45); h.rotation.y = i * Math.PI; h.castShadow = true; seed.add(h); } }
+      const h = new THREE.Mesh(g, m); h.scale.set(.36, .7, .33); h.rotation.y = i * Math.PI; h.castShadow = true; seed.add(h); } }
   // the crack it lies in: the top of its rock, split in two by the growing trunk, with grit spilled out of the crack
   const split = new THREE.Group(); scene.add(split);
   const shards = [];
@@ -715,7 +738,7 @@
   const stepSeed = (G) => {
     const sp = smooth((G - .004) / .02), gone = smooth((G - .05) / .04);
     seed.visible = gone < .99;
-    seed.children.forEach((h, i) => { const sd = i ? -1 : 1; h.position.set(.25 * sd * sp + .9 * sd * gone, .5 + .3 * sp - .2 * gone, 0); h.rotation.z = sd * (.5 * sp + 1.2 * gone); });
+    seed.children.forEach((h, i) => { const sd = i ? -1 : 1; h.position.set(.2 * sd * sp + .8 * sd * gone, .42 + .26 * sp - .16 * gone, 0); h.rotation.z = sd * (.5 * sp + 1.2 * gone); });
   };
 
   // ---------- growth from the projects ----------
@@ -834,6 +857,10 @@
         barkMat.color.setRGB(1.7 * (1 - .35 * rn.wet), 1.5 * (1 - .35 * rn.wet), 1.38 * (1 - .33 * rn.wet));
         leafMat.color.setRGB(1.08 * (1 - .24 * rn.wet), 1.14 * (1 - .22 * rn.wet), .8 * (1 - .2 * rn.wet)); }
       else UR.uR.value.set(-1, -1, 0, 0);
+      { const W = o.w, wt = rn ? rn.wet : 0, g = [[.9, .95, 1.06], [1.06, .97, .9], [.95, 1, .95], [1.14, .93, .78]];
+        const t = [0, 1, 2].map(j => (W[0] * g[0][j] + W[1] * g[1][j] + W[2] * g[2][j] + W[3] * g[3][j]) / Math.max(.001, W[0] + W[1] + W[2] + W[3]));
+        leafMat.color.setRGB(1.04 * t[0] * (1 - .24 * wt), 1.08 * t[1] * (1 - .22 * wt), .8 * t[2] * (1 - .2 * wt));
+        UG.uShal.value.setRGB(...Lt.sky).multiplyScalar(.55 * Lt.hi).add(new THREE.Color().setRGB(...Lt.haze).multiplyScalar(.35)).multiplyScalar(.5 + .5 * UG.uDay.value); }
       for (const m of window.__rainMeshes || []) m.visible = !!(rn && rn.I > .001 && rn.zB > 0);
       UR.uRes.value.set(w * dpr / 2, h * dpr / 2); UR.uPx.value = dpr;
       renderer.render(scene, camera);
