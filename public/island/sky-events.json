@@ -1,21 +1,32 @@
 {
   "version": 1,
-  "updated": "2026-12-14T12:30:00Z",
-  "by": "scout (first hand-made run)",
+  "updated": "2026-12-14T23:05:00Z",
+  "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
     {
-      "id": "geminids-2026",
-      "kind": "meteor-shower",
-      "title": "Geminids peak tonight",
-      "blurb": "The year's richest meteor shower. From Perth, 20 to 40 an hour after 11 pm, best 1 to 3 am, low in the north-east. The Moon sets early, so the sky stays dark.",
-      "when": "Tonight, 11 pm to dawn",
-      "start": "2026-12-13T10:00:00Z",
-      "end": "2026-12-15T22:00:00Z",
-      "peak": "2026-12-14T14:00:00Z",
-      "strength": 0.8,
-      "scene": { "radiant": [0.84, 0.1] },
-      "source": "https://www.skyatnightmagazine.com/news/stargazing-december-2026"
+      "id": "rubin-inauguration-2026",
+      "kind": "notable",
+      "title": "Rubin Observatory opens",
+      "blurb": "Inaugurated in Chile on 11 Dec. Its 3,200-megapixel camera will photograph the whole southern sky every few nights for ten years: the sky over Perth, as a movie.",
+      "when": "Opened 11 Dec, in Chile",
+      "start": "2026-12-14T23:00:00Z",
+      "end": "2026-12-18T16:00:00Z",
+      "strength": 0.6,
+      "scene": { "at": [0.22, 0.18] },
+      "source": "https://www.pauta.cl/actualidad/2026/12/11/la-primera-pelicula-del-universo-tendra-a-chile-como-escenario-presidente-kast-inaugura-observatorio-rubin.html"
+    },
+    {
+      "id": "supermoon-2026-12",
+      "kind": "supermoon",
+      "title": "Christmas Eve supermoon",
+      "blurb": "The nearest full Moon since 2018, about 356,700 km away. From Perth it rises in the east around sunset on the 23rd and 24th, looking its biggest just after it clears the horizon.",
+      "when": "23 and 24 Dec, from sunset",
+      "start": "2026-12-23T08:00:00Z",
+      "end": "2026-12-25T00:00:00Z",
+      "peak": "2026-12-24T01:28:00Z",
+      "strength": 0.7,
+      "source": "https://watchers.news/epicenter/decembers-supermoon-will-be-the-closest-full-moon-since-2018-but-the-difference-from-a-regular-full-moon-is-subtle/"
     }
   ]
 }
