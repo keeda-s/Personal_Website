@@ -425,6 +425,7 @@
   barkMat.color.setRGB(1.7, 1.5, 1.38);   // the painting's old pine is pale, sun-bleached wood
   const leafTex = tx("tex/leaves.png", true); leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
   const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: .5, side: THREE.DoubleSide, roughness: .7 });
+  const leafDepth = new THREE.MeshDepthMaterial({ map: leafTex, alphaTest: .5, depthPacking: THREE.RGBADepthPacking });   // leaves cast leaf-shaped shadows, not squares
   leafMat.color.setRGB(1.08, 1.14, .8);   // the painting's sage-olive, not a fresh green
   const WIND = `vec3 windAt(vec3 p, float leafy){ float h = max(0., p.y) / 120.; return vec3((sin(uT * .8 + p.y * .02) * 1.4 * h * h + leafy * sin(uT * 1.7 + p.x * .07 + p.z * .05) * .6 * h) * uWind, leafy * sin(uT * 1.3 + p.x * .05) * .35 * h * uWind, 0.); }
     float glowOf(float l){ return l < .5 ? 0. : l < 1.5 ? uGlow.x : l < 2.5 ? uGlow.y : uGlow.z; }`;
@@ -575,7 +576,7 @@
       const lb = new Float32Array(Math.max(1, mine.length));
       mine.forEach((m, i) => { im.setMatrixAt(i, m[0]); im.setColorAt(i, m[1]); lb[i] = m[2]; });
       geo.setAttribute("aLimb", new THREE.InstancedBufferAttribute(lb, 1));
-      im.count = mine.length; im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
+      im.count = mine.length; im.customDepthMaterial = leafDepth; im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
       im.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafTex, alphaTest: .5 });
       tree.add(im); return im;
     });
