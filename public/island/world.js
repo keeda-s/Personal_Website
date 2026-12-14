@@ -523,10 +523,10 @@
       const n = Math.max(2, Math.floor((rt.pts.length - 1) * s)), base = pos.length / 3, C = [], Rr = [];
       for (let i = 0; i <= n; i++) {
         const t = i / (rt.pts.length - 1), age = Math.max(0, G - (rt.birth + rt.dur * t));
-        const r = Math.max(.05, rt.r0 * mix(1, .42, t) * (1 - .7 * smooth((t - .88) / .12)) * girth * mix(.3, 1, smooth(age / .5)) * (i === n && s < .999 ? .3 : 1));
+        const r = Math.max(.05, rt.r0 * mix(1, .5, t) * (1 - .55 * smooth((t - .8) / .2)) * girth * mix(.3, 1, smooth(age / .5)) * (i === n && s < .999 ? .3 : 1));
         // here and there it sinks into the stone and comes up again further down, as if it grew out of the rock
         const dip = t < .12 ? 0 : smooth((Math.sin(t * 23 + rt.ph) + Math.sin(t * 9.7 + rt.ph * 2.3) * .7 - .9) / .5);
-        const q = rt.pts[i], w = q.dir.clone().multiplyScalar(q.D - r * UNIT * (.3 - .75 * dip)).add(CAM0).sub(tree.position).divideScalar(UNIT);
+        const q = rt.pts[i], w = q.dir.clone().multiplyScalar(q.D - r * UNIT * (.3 - .75 * dip - 1.6 * smooth((t - .6) / .4))).add(CAM0).sub(tree.position).divideScalar(UNIT);
         C.push([w.x, w.y, w.z]); Rr.push([r, t]);
       }
       for (let i = 0; i <= n; i++) {
@@ -693,7 +693,7 @@
         const j = Math.floor(pts.length * (.3 + .3 * k)); if (j < 2 || j > pts.length - 3) continue;
         const P = pts[j].dir.clone().multiplyScalar(pts[j].D).add(CAM0); PJ.copy(P).project(FM.cam);
         const sub = walk((PJ.x * .5 + .5) * N - .5, (PJ.y * .5 + .5) * N - .5, ang + (k ? .9 : -.9), 50, 40 + i * 3 + k);
-        if (sub.length > 4) ROOTS.push({ pts: sub, r0: r * mix(.85, .4, j / pts.length) * .6, birth: birth + .55 * j / pts.length, dur: .35, ph: i * 2.9 + k });
+        if (sub.length > 4) ROOTS.push({ pts: sub, r0: r * mix(.85, .5, j / pts.length) * .75, birth: birth + .55 * j / pts.length, dur: .35, ph: i * 2.9 + k });
       }
     });
   }
@@ -847,7 +847,7 @@
       { const vi = o.rain ? o.rain.veilIsl || 0 : 0; scene.fog.near = 0; scene.fog.far = vi > .001 ? Math.min(62, 26 / vi) : 62;   // a little of the sky's haze on the island, as in the painting
         if (vi > .001) scene.fog.color.lerp(new THREE.Color(.5, .54, .6).multiplyScalar(.4 + .6 * (o.w[2] + .6 * (o.w[1] + o.w[3]))), .4 * vi); }
       UG.uDay.value = (.12 + .88 * (o.w[2] + .75 * (o.w[1] + o.w[3]))) * (1 - .6 * o.storm);
-      UG.uT.value = o.clock; UG.uWind.value = 1 + 2.5 * o.storm; UG.uFlash.value = o.flash || 0;
+      UG.uT.value = o.clock; UG.uWind.value = 1 + o.storm * (2.6 + 1.6 * Math.max(0, Math.sin(o.clock * .37) * Math.sin(o.clock * 1.13))); UG.uFlash.value = o.flash || 0;
       UG.uGlow.value.set(o.glow[1] || 0, o.glow[2] || 0, o.glow[3] || 0);
       // rain: the band from the storm, the stone wet where it has fallen, the light of the moment on the drops
       const rn = o.rain;
