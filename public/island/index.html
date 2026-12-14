@@ -5,7 +5,7 @@
 <base href="/island/">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Keeda's idea-isms</title>
-<meta name="claude:search" content="A living scene of a small thatched village on a rocky island in clear tropical water, drawn live in the browser. Water, clouds, sea life, weather and light change with the time of day; a hut gets built, storms roll in, and hovering the moon shows its phase with local sea conditions. Like an ambient diorama or a calm screensaver you sit and watch.">
+<meta name="claude:search" content="A living scene of a small granite boulder island in clear tropical water, drawn live in the browser. The island and its bonsai-like tree are real-time 3D; the tree grows from a seed in a crack of the rock and gets bigger over time. Water, clouds, sea life, weather and light change with the time of day, and three named stars open project cards. Like an ambient diorama you sit and watch.">
 <link rel="stylesheet" href="sky-controls.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap">
@@ -55,6 +55,17 @@
     mask-composite: intersect, add, add;
   }
   .stars .hero-frame { position: absolute; inset: 0; }
+  /* tree mode: the painting without the old pine, and the bonsai drawn on its own canvas */
+  body.treemode .stars { -webkit-mask: var(--moon-hole), url(masks6-sky.png) var(--sky-pos), var(--ext); -webkit-mask-composite: source-in, source-over, source-over;
+    mask: var(--moon-hole), url(masks6-sky.png) var(--sky-pos), var(--ext); mask-composite: intersect, add, add; }
+  body.treemode .stage canvas.bolt.far { -webkit-mask-image: url(masks6-open.png); mask-image: url(masks6-open.png); }
+  canvas.tree { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
+  .skip-chip { position: fixed; z-index: 30; right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); min-height: 36px; padding: 0 16px; border-radius: 999px;
+    border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 12.5px; letter-spacing: .08em; cursor: pointer;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); transition: opacity .6s; }
+  .skip-chip.gone { opacity: 0; pointer-events: none; }
+  body.tree-intro .pstar, body.tree-intro .wordmark, body.tree-intro .mywork, body.tree-intro .local-time, body.tree-intro .controls { opacity: 0; pointer-events: none; }
+  .pstar, .wordmark, .mywork { transition: opacity 1.2s ease; }
   /* the sky's own layout rules from the site (app/styles/hero-sky.css); without them the canvas showed at twice its size, which blurred it */
   .hero-night-sky { position: absolute; z-index: 4; inset: 0; overflow: hidden; pointer-events: none; }
   .hero-night-sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -91,6 +102,22 @@
     color: rgba(255,255,255,.78); padding: 6px 2px; pointer-events: none;
     font-variant-numeric: tabular-nums; text-shadow: 0 1px 10px rgba(0,0,0,.35); letter-spacing: .02em;
   }
+  /* sound: a small pane of glass with a speaker that shows its waves when the sound is on */
+  .sound { position: absolute; left: 24px; bottom: 18px; z-index: 6; display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px 7px 11px; border: 0; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 13px; letter-spacing: .03em; color: rgba(255,255,255,.9); text-shadow: 0 1px 8px rgba(0,0,0,.3);
+    background: rgba(12,20,34,.26); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.28), 0 6px 24px rgba(0,0,0,.18); transition: background .3s, box-shadow .3s, opacity .6s; }
+  .sound:hover { background: rgba(12,20,34,.38); box-shadow: inset 0 0 0 1px rgba(255,255,255,.34), inset 0 1px 0 rgba(255,255,255,.36), 0 6px 24px rgba(0,0,0,.2); }
+  .sound svg { width: 16px; height: 16px; flex: none; overflow: visible; }
+  .sound svg .w { opacity: 0; transition: opacity .4s; }
+  .sound svg .x { opacity: 1; transition: opacity .4s; }
+  .sound[aria-pressed="true"] svg .w { opacity: 1; animation: sw 2.4s ease-in-out infinite; }
+  .sound[aria-pressed="true"] svg .w2 { animation-delay: .3s; }
+  .sound[aria-pressed="true"] svg .x { opacity: 0; }
+  @keyframes sw { 50% { opacity: .45; } }
+  .sound[hidden] { display: none; }
+  body.has-controls .sound { left: 160px; }
+  body.tree-intro .sound, body.sheet-up .sound { opacity: .15; }
   /* the ring the moon wears when you point at it, as on the current site */
   .moon-ring { position: absolute; left: 0; top: 0; z-index: 4; border-radius: 50%; pointer-events: none; opacity: 0; transform: scale(.82);
     transition: opacity .22s ease, transform .22s ease; }
@@ -293,6 +320,7 @@
   <div class="mywork">My work</div>
   <div id="pstars"></div>
   <div class="local-time" id="localTime"></div>
+  <button class="sound" id="sound" type="button" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" fill-opacity=".85"/><path class="w" d="M10.4 5.9a3 3 0 0 1 0 4.2"/><path class="w w2" d="M12.3 4a5.6 5.6 0 0 1 0 8"/><path class="x" d="M10.6 6.2l3.6 3.6M14.2 6.2l-3.6 3.6"/></svg><span>Sound off</span></button>
   <div class="moon-ring" id="moonRing"></div>
   <div id="spots"></div>
   <div class="moon-card spot-card" id="spotCard" role="dialog"></div>
@@ -333,6 +361,7 @@
     </div>
     <div class="row"><span class="label">Island</span>
       <button id="btnBuild">Build the hut</button>
+      <button id="btnGrow" hidden>Grow from a seed</button>
     </div>
     <div class="row"><span class="label">Sky</span>
       <button id="btnStorm" aria-pressed="false">Thunderstorm</button>
@@ -348,6 +377,10 @@ const HZ = 0.5911;   // horizon height in the frame (0 top, 1 bottom)
 const F = 2.2;       // how wide the view is; matches the lake
 const MAX_DROPS = 12;
 const params = new URLSearchParams(location.search);
+const TREE_MODE = !params.has("village");   // the island with one bonsai (?village brings back the settlement) that grows with the work (tree.js), instead of the settlement
+if (TREE_MODE) document.body.classList.add("treemode");
+const WORLD3D = TREE_MODE && !params.has("tree2d");   // the island itself in real 3D (world.js) over a sea with no painted island
+const PLATE = WORLD3D ? "plate5" : TREE_MODE ? "plate4" : "plate3", MASKS = WORLD3D ? "masks6" : TREE_MODE ? "masks5" : "masks4";
 
 const stage = document.getElementById("stage");
 const skyBase = document.getElementById("skyBase");
@@ -369,7 +402,7 @@ readControls();
 
 // ---------- layout: the stage covers the window ----------
 let scale = 1, OX = 0, OY = 0, EXT = 0;
-const PORTRAIT_SPAN = .48, PORTRAIT_CX = .527, PORTRAIT_HZ = .62, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
+const PORTRAIT_SPAN = .6, PORTRAIT_CX = .445, PORTRAIT_HZ = .62, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
 const layout = () => {
   const w = innerWidth, h = innerHeight;
   const cover = Math.max(w / STAGE_W, h / STAGE_H);
@@ -382,7 +415,25 @@ const layout = () => {
     OY = Math.max(OY, h - STAGE_H * scale * (1 + MAX_EXT));
     EXT = Math.max(0, (h - OY) / (STAGE_H * scale) - 1);
   } else { scale = cover; OX = w / 2 - STAGE_W * scale / 2; OY = h / 2 - STAGE_H * scale / 2; EXT = 0; }
+  BASE.scale = scale; BASE.OX = OX; BASE.OY = OY;
+  sizeCanvases();
+  applyView();
+  placePerson();
+};
+// the view: normally the layout above; during the tree's first-visit intro it starts close on the sprout and eases back
+const BASE = { scale: 1, OX: 0, OY: 0 };
+let viewBlur = "";
+function applyView() {
+  const w = innerWidth, h = innerHeight, Z = window.ISLAND_ZOOM;
+  scale = BASE.scale; OX = BASE.OX; OY = BASE.OY;
+  if (Z && Z.z > 1.0001) {
+    const ax = OX + Z.u * STAGE_W * scale, ay = OY + Z.v * STAGE_H * scale;          // the anchor where it normally is
+    const sx = ax + (w / 2 - ax) * Z.k, sy = ay + (h * (Z.vy || .52) - ay) * Z.k;     // drifts to the middle of the screen while close
+    scale = BASE.scale * Z.z; OX = sx - Z.u * STAGE_W * scale; OY = sy - Z.v * STAGE_H * scale;
+  }
   stage.style.transform = `translate(${OX}px, ${OY}px) scale(${scale})`;
+  { const b = Z && Z.blur > .2 ? `blur(${Z.blur.toFixed(1)}px)` : "";            // the close-up's shallow focus
+    if (b !== viewBlur) { viewBlur = b; for (const id of ["stage", "stars", "moon"]) { const el = document.getElementById(id); if (el) el.style.filter = b; } } }
   const st = document.getElementById("stars").style, ext = Math.max(0, OY);
   st.setProperty("--sx", OX + "px"); st.setProperty("--sy", OY + "px");
   st.setProperty("--sw", STAGE_W * scale + "px"); st.setProperty("--sh", STAGE_H * scale + "px");
@@ -390,9 +441,7 @@ const layout = () => {
   // clouds, rain and the storm deck fade out at the painting's top edge instead of stopping there
   const fade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
   for (const id of ["clouds", "rain"]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = fade; c.style.maskImage = fade; } }
-  sizeCanvases();
-  placePerson();
-};
+}
 // the person on the rock: a hit area over them, and where their words appear
 function placePerson() {
   const ox = OX, oy = OY;
@@ -510,6 +559,7 @@ uniform vec4 DECK;  // the storm's dark base on the cloud plane: x, z, radius, h
 uniform vec3 FLASH; // lightning: x, y, brightness
 uniform vec4 CELL;  // the storm cloud: x in the frame, size, boiling time, how much of it there is
 uniform sampler2D SKYS;  // a painted storm sky (a shelf cloud rolling over), from the top of the frame to just below the horizon
+uniform vec4 RV;         // rain: how much hangs between us and the horizon, how much is falling on us, the wind
 uniform vec4 SKYP;       // x: how much of it has formed, y: how close it has come (zoom), z: loaded
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
 ${NOISE}
@@ -650,9 +700,14 @@ void main(){
     // the top of the cloud mass: a billowing edge, not the painting's border
     float topE = smoothstep(-.02, .16, su.y + (n - .5) * .16);
     // under the lip, once it is over us: the low dark base, churning and streaked with rain
-    float base = smoothstep(.74, 1.06, su.y + (n - .5) * .22) * smoothstep(.25, .6, t);
-    vec3 bc = mix(vec3(.20, .23, .29), vec3(.36, .42, .47), day2) * (.75 + .5 * fbm2(v * vec2(A, 1.) * 6. + vec2(T * .05, T * .02)));
-    bc *= .96 + .08 * n2(vec2(v.x * A * 9. + v.y * 3., T * .2));
+    float base = smoothstep(.74, 1.06, su.y + (n - .5) * .22) * smoothstep(.25, .6, t) * mix(smoothstep(.1, .55, RV.x + RV.y), 1., smoothstep(.45, .55, t));   // only once the rain is on us
+    // the low base overhead, dark and churning, and under it, out to the horizon, the rain: paler with distance, in shafts that drift with the wind
+    float hzk = smoothstep(HZ - .42, HZ, v.y);
+    float shafts = smoothstep(.25, .8, fbm2(vec2(v.x * A * 3. - T * .03 * sign(RV.z + 1e-4) + (HZ - v.y) * RV.z * 4., T * .025)));
+    vec3 bTop = mix(vec3(.16, .18, .23), vec3(.30, .35, .40), day2) * (.8 + .4 * fbm2(v * vec2(A, 1.) * 5. + vec2(T * .05, T * .02)));
+    vec3 bFar = mix(vec3(.24, .27, .32), vec3(.55, .60, .65), day2) * (.92 + .16 * shafts);
+    vec3 bc = mix(bTop, bFar, hzk * (.65 + .35 * shafts));
+    bc *= .97 + .06 * n2(vec2((v.x * A + (HZ - v.y) * RV.z) * 300., v.y * 6. + T * 4.));
     sc = mix(sc, bc, base);
     // the trailing edge: clear sky opens at the horizon and climbs, with the cloud's underside lit where it ends
     float backY = HZ + .02 - smoothstep(.70, .98, t) * (HZ + .28);
@@ -669,6 +724,18 @@ void main(){
       sc += vec3(.62, .68, .95) * FLASH.z * exp(-fr * 3.5) * (.25 + l * l * 4.);
     }
     outc = mix(outc, sc, form); outa = max(outa, form);
+  }
+  // rain hanging under the cloud between us and the horizon: curtains that drift with the wind, streaked, never a flat wall
+  if (RV.x > .001) {
+    float e = HZ - v.y;
+    float top = .10 + .55 * RV.y + (fbm2(vec2(v.x * A * 4. + T * .01, 3.)) - .5) * .12;   // the ragged cloud base the rain hangs from
+    float reach = 1. - smoothstep(top - .08, top + .04, e);
+    float shaft = .25 + 1.1 * smoothstep(.3, .72, fbm2(vec2(v.x * A * 3.4 - T * .025 * sign(RV.z + 1e-4) + e * RV.z * 3., T * .02)));
+    float streak = .9 + .1 * n2(vec2((v.x * A + e * RV.z * 1.2) * 420., e * 9. + T * 5.)) + .08 * (n2(vec2((v.x * A + e * RV.z) * 30., e * 4. + T * .8)) - .5);
+    vec3 rc = mix(vec3(.20, .23, .28), vec3(.60, .64, .69), day2) * streak;
+    rc += vec3(.6, .66, .9) * FLASH.z * .25;
+    float ra = clamp(RV.x * reach * shaft, 0., .92);
+    outc = mix(outc, rc, ra); outa = max(outa, ra);
   }
   // lightning brightens the rest of the sky a little
   if (FLASH.z > .001) {
@@ -718,6 +785,11 @@ uniform vec4 C2;                // fish, glow, lights
 uniform vec4 SUN;
 uniform vec3 HAZE;
 uniform vec4 WX;                // storm, lightning flash, rain, 0
+uniform vec4 RAIN, RP;          // the rain band: front, back, how hard, wind; its shape (steady, squall, where, how long)
+uniform float RFAT;
+float rDens(float z){ float u = (z - RAIN.x) / max(RAIN.y - RAIN.x, .001); if (u < 0. || u > 1.) return 0.;
+  float e = smoothstep(0., .03, u) * (1. - smoothstep(.78, 1., u));
+  float k = (u - RP.z) / RP.w; return e * ((RP.x + RP.y * exp(-k * k)) * smoothstep(.04, .11, u) + RFAT * .35 * (1. - smoothstep(.03, .1, u))) * RAIN.z; }
 uniform vec3 MOON;              // moon x, y in the frame, strength of its path on the water
 uniform vec3 STRIKE;            // where lightning hits the sea, and how bright
 uniform float EXT, MIRK;        // how far the world reaches below the painting, and how the painting's near water is folded down to fill it
@@ -824,10 +896,11 @@ void main(){
       }
     }
     slope = g * C.x * (1. + WX.x * .9) + r2 * C.y * 2.4;
-    if (WX.z > .01) {
+    float rd = rDens(P.y);
+    if (rd > .01) {
       float rl; vec2 rs = rainRings(P, rl);
       float near = smoothstep(.18, .6, q);
-      slope += rs * WX.z * near * 1.6; r2 += rs * WX.z * near * .5;
+      slope += rs * min(rd, 1.3) * near * 2.4; r2 += rs * min(rd, 1.3) * near * .7;
     }
     vec2 off = vec2(slope.x * .4, slope.y) * (.0030 + .010 * min(q, (1. - HZ) * F)) * m * MIRK / max(MIRK + 1.5 * max(v.y - 1., 0.), .001);   // below the painting the folded water bends less, so it never smears
     u = v + off; u.y = max(u.y, HZ + .003);
@@ -1030,6 +1103,15 @@ void main(){
   }
   // in the heaviest rain the island and the far islands sink into the grey
   c = mix(c, HAZE * vec3(.82, .88, .96), WX.x * WX.z * .32 * (1. - smoothstep(.0, .5, m)) * (1. - skyA));
+  // the rain band on the water: where it is raining the sea is pocked and dulled, and everything beyond sinks into the rain
+  if (RAIN.z > .001 && m > .004) {
+    float Z = 1. / max((v.y - HZ) * F, .002), rdw = rDens(Z);
+    c = mix(c, c * .62 + HAZE * vec3(.82, .88, .96) * .14, min(rdw, 1.) * .75);   // pocked by the drops: no clear view down, no caustics
+    float len = 0.;
+    for (int k = 0; k < 10; k++) { float z0 = .5 + float(k) * .1 * (min(Z, 60.) - .5); len += rDens(z0) * .1 * (min(Z, 60.) - .5); }
+    float streak = .85 + .3 * n2(vec2((v.x * A + (v.y - HZ) * RAIN.w * 2.) * 60., T * 2.));
+    c = mix(c, HAZE * vec3(.80, .86, .94) * streak, (1. - exp(-len * .07)) * m);
+  }
   // the water below the painting deepens towards us at night, which also hides the fold
   c *= 1. - .5 * smoothstep(.97, 1.5, v.y) * (W.x + .5 * W.w);
   // the waterline: rock darkened where the water wets it, and a thin lap of foam that comes and goes along it
@@ -1066,7 +1148,7 @@ const wu = program(wgl, WORLD_FRAG, WVERT);
 let quality = 1, cloudQuality = 0.5;
 function sizeCanvases() {
   const dpr = Math.min(devicePixelRatio || 1, 1.75);
-  const px = STAGE_W * scale * dpr;
+  const px = STAGE_W * BASE.scale * dpr;
   const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A * (1 + EXT));
   if (worldCanvas.width !== wW || worldCanvas.height !== wH) { worldCanvas.width = wW; worldCanvas.height = wH; }
   worldCanvas.style.height = (100 * (1 + EXT)).toFixed(3) + "%";
@@ -1076,7 +1158,7 @@ function sizeCanvases() {
 
 const small = innerWidth < 820;
 const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-Promise.all([load(small ? "plate3-s.webp" : "plate3.webp"), load("masks4.png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
+Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
   texture(wgl, 0, plate);
   texture(wgl, 1, masks);
   texture(wgl, 4, boat); wgl.uniform1i(wu.BOATM, 4);
@@ -1091,7 +1173,7 @@ Promise.all([load(small ? "plate3-s.webp" : "plate3.webp"), load("masks4.png"), 
       texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.STRUCT, 14); wgl.uniform1i(wu.SMASK, 15); SETTLE.ready = 1;
     }).catch(() => {});
     if (!params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.VILT, 13); villager.ready = 1; }).catch(() => {});
-    Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`plate3-${k}${sfx}.webp`)).concat(load("plate3-ratio.png"))).then((imgs) => {
+    Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`${PLATE}-${k}${sfx}.webp`)).concat(load("plate3-ratio.png"))).then((imgs) => {
       imgs.forEach((img, i) => texture(wgl, 8 + i, img));
       wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PN, 8); wgl.uniform1i(wu.PA, 9); wgl.uniform1i(wu.PD, 10); wgl.uniform1i(wu.PS, 11); wgl.uniform1i(wu.RATIO, 12);
       relitReady = 1;
@@ -1112,11 +1194,11 @@ const SETTLED = [1, 1, 1, 1]; window.__settle = SETTLE;
 const SETTLE_PLAN = [[3.0, 4.0], [8.2, 3.2], [12.6, 2.6], [16.2, 2.4]];   // start and length (s) for home, tower, ropes, poles
 (function () {
   let seen = false; try { seen = localStorage.getItem("island-settled") === "1"; } catch (e) {}
-  SETTLE.history = params.has("settle") || (!seen && !params.has("bare") && !params.has("p"));
+  SETTLE.history = !TREE_MODE && (params.has("settle") || (!seen && !params.has("bare") && !params.has("p")));
   if (!SETTLE.history && !params.has("bare")) SETTLE.on = SETTLED.slice();
 })();
 function stepSettle(dt) {
-  if (params.has("bare")) { SETTLE.on = [0, 0, 0, 0]; return; }
+  if (params.has("bare") || TREE_MODE) { SETTLE.on = [0, 0, 0, 0]; if (TREE_MODE) settleGlow(dt); return; }
   if (SETTLE.history && SETTLE.ready) {
     if (SETTLE.t0 < 0) SETTLE.t0 = clock;
     const t = clock - SETTLE.t0;
@@ -1135,7 +1217,10 @@ function stepSettle(dt) {
       if (!document.querySelector(".pstar.on") && !sheet.dataset.open) { ps.el.classList.add("on"); setTimeout(() => { if (sheet.dataset.open !== ps.name && !ps.el.matches(":hover")) ps.el.classList.remove("on"); }, 3200); }
     }
   }
-  // a hovered star lights its structure
+  settleGlow(dt);
+}
+// a hovered star lights its structure (or, in tree mode, its limb)
+function settleGlow(dt) {
   const hov = document.querySelector(".pstar.on");
   const want = [0, 0, 0, 0]; if (hov) { const i = SETTLE.star[hov.dataset.name]; if (i != null) want[i] = 1; }
   for (let i = 0; i < 4; i++) SETTLE.glow[i] += (want[i] - SETTLE.glow[i]) * Math.min(1, dt * 4);
@@ -1851,18 +1936,50 @@ addEventListener("pointerdown", (e) => {
 // overhead with rain and lightning (flickering inside the clouds, now and then striking the water), and
 // then it moves on and the sky opens again behind it.
 const storm = { t: -1, dur: 360, x0: .5, dir: 1, level: 0, build: 0, cellX: .5, cellS: .3, cellW: 0,
-  nextFlash: 0, flash: 0, flashes: [], bolt: null, strike: null, boil: 0 };
-const stormyDay = rnd(dayNumber * 1.7 + 31) < 0.1;
-function beginStorm(at, dur, t0) {
-  storm.t = t0 || 0; storm.dur = dur; storm.x0 = rand(.38, .62); storm.dir = Math.random() < .5 ? -1 : 1;
+  nextFlash: 0, flash: 0, flashes: [], bolt: null, strike: null, boil: 0, kind: "thunder", wet: 0, rain: null };
+// Every storm is different. Its rain is a band that sweeps in from the horizon and passes over: a few fat drops at the
+// front, then the squall, then it settles and fades to a drizzle at the back. How hard, how long, how windy and how much
+// thunder depend on the kind, and vary within it.
+//   P: steady rain, squall strength, where in the band the squall is, how long it lasts; fat: the first big drops
+const STORM_KINDS = {
+  squall:   { P: [.22, 1.0, .16, .10], fat: .75, I: [.95, 1.15], wind: [.32, .55], end: [.82, .88], bolts: .8, sky: 1, dur: [240, 330] },
+  downpour: { P: [.80, .35, .30, .25], fat: .45, I: [.85, 1.0], wind: [.06, .18], end: [.88, .95], bolts: .35, sky: 1, dur: [420, 600] },
+  shower:   { P: [.40, .30, .35, .30], fat: .30, I: [.40, .55], wind: [.08, .26], end: [.80, .90], bolts: 0, sky: .72, dur: [200, 300] },
+  thunder:  { P: [.45, .75, .22, .18], fat: .9, I: [.75, .9], wind: [.14, .34], end: [.85, .92], bolts: 1.5, sky: 1, dur: [360, 480] },
+};
+const KIND_NAMES = Object.keys(STORM_KINDS);
+const stormRoll = rnd(dayNumber * 1.7 + 31), stormyDay = stormRoll < 0.12;     // about one day in eight has weather
+function beginStorm(at, dur, t0, kind) {
+  storm.kind = kind || KIND_NAMES[Math.floor(Math.random() * KIND_NAMES.length)];
+  const K = STORM_KINDS[storm.kind];
+  storm.t = t0 || 0; storm.dur = dur || rand(...K.dur); storm.x0 = rand(.38, .62); storm.dir = Math.random() < .5 ? -1 : 1;
   storm.startAt = at; storm.nextFlash = 0;
+  storm.I0 = rand(...K.I); storm.windK = rand(...K.wind) * storm.dir; storm.tEnd = rand(...K.end); storm.seed = Math.random() * 100;
+  storm.P = K.P.map((x, i) => i === 2 ? x + rand(-.04, .06) : x * rand(.85, 1.15));
 }
-if (stormyDay) beginStorm(rand(60, 240), rand(420, 600));
-if (params.has("storm")) { const st0 = parseFloat(params.get("storm")); beginStorm(0.3, isNaN(st0) ? 200 : 1e6, isNaN(st0) ? 0.42 : st0); }   // ?storm=0.6 holds that moment of a storm
+if (stormyDay) beginStorm(rand(60, 240), 0, 0, KIND_NAMES[Math.floor(rnd(dayNumber * 3.1 + 7) * KIND_NAMES.length)]);
+if (params.has("storm")) { const st0 = parseFloat(params.get("storm")); beginStorm(0.3, isNaN(st0) ? 200 : 1e6, isNaN(st0) ? 0.42 : st0, params.get("kind") || "thunder"); }   // ?storm=0.6 holds that moment of a storm
+let previewKind = Math.floor(Math.random() * 4);
 function toggleStorm() {
   if (storm.t >= 0 && storm.t < 1) { storm.t = Math.max(storm.t, .8); }      // hurry it on its way
-  else beginStorm(clock, 110, .05);      // the preview runs a little quicker than a real one
+  else { const k = KIND_NAMES[previewKind++ % KIND_NAMES.length]; beginStorm(clock, { squall: 95, downpour: 140, shower: 90, thunder: 120 }[k], .05, k); }   // the preview runs quicker than a real one, and a different kind each time
 }
+// the rain band at time t, as distances from us: front, back, how hard it rains now, the wind
+const rainBand = (t) => {
+  const V = 60, zF = V * (.48 - t), zB = zF + V * (storm.tEnd - .48);
+  const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  const vn = (x) => { const i = Math.floor(x), f = x - i, h = (n) => rnd(n + storm.seed); const u = f * f * (3 - 2 * f); return h(i) * (1 - u) + h(i + 1) * u; };
+  // gusts: the rain comes in bursts and lulls, never the same twice
+  const gust = .62 + .5 * vn(clock * .11) + .3 * Math.max(0, vn(clock * .37 + 40) - .55) * 2.2;
+  const I = storm.I0 * ss(.1, .24, t) * gust;
+  const wind = storm.windK * (.75 + .5 * vn(clock * .2 + 9));
+  return { zF, zB, I, wind, P: storm.P, fat: STORM_KINDS[storm.kind].fat };
+};
+// how hard it rains at distance z (the same as the shaders)
+const rainAt = (R, z) => { if (!R) return 0; const u = (z - R.zF) / Math.max(R.zB - R.zF, .001); if (u < 0 || u > 1) return 0;
+  const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  const e = ss(0, .03, u) * (1 - ss(.78, 1, u)), sq = R.P[0] + R.P[1] * Math.exp(-(((u - R.P[2]) / R.P[3]) ** 2));
+  return e * (sq * ss(.04, .11, u) + R.fat * .35 * (1 - ss(.03, .1, u))) * R.I; };
 const boltCanvas = document.getElementById("bolt"), boltCtx = boltCanvas.getContext("2d");
 const rainCanvas = document.getElementById("rain"), rainCtx = rainCanvas.getContext("2d");
 const rainDrops = [];
@@ -1907,6 +2024,7 @@ function lightning(force) {
     if (far) { x = Math.random() < .5 ? rand(.01, .085) : rand(.845, .99); gy = HZ + rand(.002, .012); top = Math.max(.05, base - rand(0, .05)); }
     else { const z = rand(5.2, 8.4); x = Math.min(.95, Math.max(.05, storm.cellX + rand(-.18, .18))); gy = HZ + 1 / (F * z); top = rand(.04, .2); }
     storm.bolt = { strokes: boltPath(x + rand(-.05, .05), top, x, gy, .012, 3), x, y: top + .05 };
+    if (window.AMB) AMB.thunder(far ? rand(22, 40) : 1 / Math.max((gy - HZ) * F, .02), true);
     storm.strike = { x, y: gy };
     boltCanvas.classList.toggle("far", far);
   } else {
@@ -1914,6 +2032,7 @@ function lightning(force) {
     const x = storm.cellX + rand(-.3, .3) * S / A, y = HZ - rand(.2, .75) * S;
     const crawl = Math.random() < .35 && storm.t > .2;
     storm.bolt = { strokes: crawl ? boltPath(x, base - rand(.0, .03), x + rand(-.25, .25) * S, base - rand(-.01, .04), .008, 4) : null, x, y, crawl };
+    if (window.AMB) AMB.thunder(Math.max(3, (storm.pz || 8) + rand(2, 10)), false);
     storm.strike = null;
   }
   storm.flashes = [0, rand(.06, .12), rand(.2, .35), rand(.45, .6)].slice(0, 1 + ((Math.random() * 4) | 0)).map((o) => ({ t: clock + o, b: rand(.5, 1) }));
@@ -1925,7 +2044,14 @@ function stepStorm(dt) {
   const t = storm.t >= 0 && storm.t <= 1 ? storm.t : -1;
   const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   storm.build = t < 0 ? Math.max(0, storm.build - dt / 20) : ss(0, .32, t) * (1 - ss(.86, 1, t));
-  storm.level = t < 0 ? Math.max(0, storm.level - dt / 20) : ss(.15, .38, t) * (1 - ss(.74, .95, t));   // overhead: rain, dim light
+  const skyK = STORM_KINDS[storm.kind].sky;
+  storm.level = t < 0 ? Math.max(0, storm.level - dt / 20) : ss(.15, .38, t) * (1 - ss(.74, .95, t)) * skyK;   // overhead: rain, dim light
+  storm.rain = t >= 0 ? rainBand(t) : null;
+  { const R = storm.rain, atIsland = rainAt(R, 10);
+    storm.wet = Math.min(1, Math.max(0, storm.wet + (atIsland > .05 ? dt * atIsland * .2 : -dt / 120)));
+    // how much rain hangs between us and the horizon, and how much is falling on us
+    let len = 0; if (R) for (let z = .5; z < 60; z += 1.5) len += rainAt(R, z) * 1.5;
+    storm.veil = 1 - Math.exp(-len * .07); storm.overhead = R ? Math.min(1, rainAt(R, .8) / Math.max(R.I, .01)) : 0; }
   if (t >= 0) {
     // the storm's heart on the cloud plane: it comes in from far off, passes over, and goes on behind us
     storm.pz = 10 - 12.5 * t; storm.px = storm.dir * (t - .45) * 16 + (storm.x0 - .5) * 6;
@@ -1938,8 +2064,9 @@ function stepStorm(dt) {
   } else { storm.cellW = Math.max(0, storm.cellW - dt / 10); storm.deckA = Math.max(0, (storm.deckA || 0) - dt / 20); }
   storm.boil += dt * (0.6 + storm.build);
   // lightning: flickers inside the cloud once it has grown, more often at its height
-  if (t > .14 && t < .92 && clock > storm.nextFlash) {
-    storm.nextFlash = clock + rand(2.5, 8) / (0.5 + storm.level);
+  const bolts = STORM_KINDS[storm.kind].bolts;
+  if (t > .14 && t < .92 && clock > storm.nextFlash && bolts > 0) {
+    storm.nextFlash = clock + rand(2.5, 9) / (0.5 + storm.level) / bolts;
     lightning();
   }
   let f = 0;
@@ -1966,7 +2093,7 @@ function stepStorm(dt) {
   const RW = Math.min(worldCanvas.width, 1600), RH = Math.round(RW / A);
   if (rainCanvas.width !== RW) { rainCanvas.width = RW; rainCanvas.height = RH; }
   rainCtx.clearRect(0, 0, RW, RH);
-  const want = Math.round(rain * (small ? 260 : 520));
+  const want = WORLD3D ? 0 : Math.round(rain * (small ? 260 : 520));     // the 3D island has real rain in its scene
   while (rainDrops.length < want) rainDrops.push({ x: Math.random(), y: Math.random(), d: Math.random() });
   if (rainDrops.length > want) rainDrops.length = want;
   if (want) {
@@ -2467,8 +2594,10 @@ function placeStars(w) {
   // a thread of light from the lit star down to the thing it built
   const on = PSTARS.find((o) => o.el.classList.contains("on")), th = document.getElementById("thread");
   const si = on ? SETTLE.star[on.name] : null;
-  if (on && si != null && SETTLE.on[si] > .9 && storm.level < .5) {
-    const [tu, tv] = STRUCT_TOP[si], x2 = ox + tu * STAGE_W * scale, y2 = oy + tv * STAGE_H * scale - 6;
+  const tipT = TREE_MODE && window.TREE && si != null && !TREE.intro ? TREE.tip(si) : null;
+  if (on && si != null && (TREE_MODE ? tipT : SETTLE.on[si] > .9) && storm.level < .5) {
+    const [tu, tv] = TREE_MODE ? [0, 0] : STRUCT_TOP[si];
+    const x2 = TREE_MODE ? tipT[0] : ox + tu * STAGE_W * scale, y2 = TREE_MODE ? tipT[1] - 4 : oy + tv * STAGE_H * scale - 6;
     const plEl = on.el.querySelector(".pline"), x1 = on.sx, y1 = on.sy + plEl.offsetTop + plEl.offsetHeight + 8, len = Math.hypot(x2 - x1, y2 - y1);
     { // keep the thread off the name and its line
       const nm = on.el.querySelector(".pname"), pl = on.el.querySelector(".pline"), hw = Math.max(nm.offsetWidth, pl.offsetWidth) / 2 + 8, hole = document.getElementById("threadHole");
@@ -2486,6 +2615,7 @@ const STRUCT_TOP = [null, [.482, .25], [.655, .35], [.745, .37]];   // the top o
 // ---------- the frame loop ----------
 let resizeNext = false, clock = 0, cloudClock = 0, last = performance.now(), slowFrames = 0, frameN = 0;
 const dropData = new Float32Array(MAX_DROPS * 4);
+let zoomWas = false;
 function frame(t) {
   const dt = Math.min(0.1, (t - last) / 1000); last = t; clock += dt; frameN++;
   if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
@@ -2499,6 +2629,7 @@ function frame(t) {
   const night = Math.min(1, w[0] * 1.05 + 0.15 * (w[1] + w[3])); nightNow = night;
 
   const rain = stepStorm(dt), st = storm.level, fl = storm.flash, near = 0.3 + 0.7 * storm.level;
+  if (window.AMB) AMB.frame(clock, storm.rain, st);
   // a storm greys the sky; lightning lights it
   const greyed = (c) => { const g = (c[0] + c[1] + c[2]) / 3 * 0.5; const k2 = Math.max(st, storm.build * .45); return c.map((x, k) => x + ((g * [0.74, 0.92, 1.18][k]) - x) * k2 * 0.8 + fl * 60 * near); };
   const top = greyed(mixC(w, SKY_TOP)), mid = greyed(mixC(w, SKY_MID)), hz = greyed(mixC(w, SKY_HZ));
@@ -2537,7 +2668,8 @@ function frame(t) {
     stormSky.amount = t < 0 ? Math.max(0, stormSky.amount - dt / 6) : 1;
     if (t >= 0) stormSky.t = t;
     stormSky.zoom = t < 0 ? stormSky.zoom : 1.12 - .14 * ss(0, .7, t);
-    cgl.uniform4f(cu.SKYP, stormSky.amount, stormSky.zoom, painted ? 1 : 0, stormSky.t || 0); }
+    cgl.uniform4f(cu.RV, storm.rain ? storm.veil : 0, storm.overhead || 0, storm.rain ? storm.rain.wind : 0, 0);
+    cgl.uniform4f(cu.SKYP, stormSky.amount * (storm.t >= 0 && storm.t <= 1 ? STORM_KINDS[storm.kind].sky : 1), stormSky.zoom, painted ? 1 : 0, stormSky.t || 0); }
   cgl.drawArrays(cgl.TRIANGLE_STRIP, 0, 4);
 
   stepBuild();
@@ -2577,6 +2709,14 @@ function frame(t) {
     wgl.uniform4f(wu.BOXC, person.box[0], person.box[1], person.box[2], person.box[3]);
     wgl.uniform2f(wu.LOOK, person.look * person.look * (3 - 2 * person.look), person.ready); }
   wgl.uniform4f(wu.W, w[0], w[1], w[2], w[3]);
+  if (TREE_MODE) {
+    if (window.ISLAND_ZOOM || zoomWas) { applyView(); zoomWas = !!window.ISLAND_ZOOM; }
+    let rainO = null;
+    if (storm.rain) { let li = 0; for (let z = .5; z < 10; z += .5) li += rainAt(storm.rain, z) * .5;
+      rainO = Object.assign({}, storm.rain, { wet: storm.wet, veilIsl: 1 - Math.exp(-li * .09) }); }
+    else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
+    if (window.TREE) TREE.frame({ dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
+  }
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
   wgl.uniform4fv(wu.D, dropData);
@@ -2585,6 +2725,8 @@ function frame(t) {
   wgl.uniform4f(wu.SUN, sunGlowX, sunY, sunShow * (w[3] + w[1] * .3) * (1 - st), 0);
   wgl.uniform3fv(wu.HAZE, haze);
   wgl.uniform4f(wu.WX, st, fl * near, rain, 0);
+  { const R = storm.rain; wgl.uniform4f(wu.RAIN, R ? R.zF : -1, R ? R.zB : -1, R ? R.I : 0, R ? R.wind : 0);
+    wgl.uniform4fv(wu.RP, R ? R.P : [0, 0, .5, 1]); wgl.uniform1f(wu.RFAT, R ? R.fat : 0); }
   wgl.uniform3f(wu.STRIKE, storm.strike ? storm.strike.x : 0, storm.strike ? storm.strike.y : 0, storm.strike ? fl : 0);
   wgl.uniform3f(wu.MOON, moonPos.x, moonPos.y, moonPath * 0.9);
   wgl.drawArrays(wgl.TRIANGLE_STRIP, 0, 4);
@@ -2622,6 +2764,11 @@ document.getElementById("btnWhale").addEventListener("click", () => startWhale(c
 document.getElementById("btnDolphins").addEventListener("click", () => startDolphins(clock));
 document.getElementById("btnBuild").addEventListener("click", replayBuild);
 document.getElementById("btnStorm").addEventListener("click", () => toggleStorm());
+if (WORLD3D) {   // the tree's whole life again, from the seed in the rock
+  document.getElementById("btnBuild").hidden = true;
+  const g = document.getElementById("btnGrow"); g.hidden = false;
+  g.addEventListener("click", () => { if (window.TREE && TREE.replay) TREE.replay(); });
+}
 if (params.has("dolphins")) setTimeout(() => startDolphins(clock, true), 300);
 if (params.has("whale")) setTimeout(() => startWhale(clock, true), 300);
 if (params.has("fish")) setTimeout(() => startSchool(clock, true), 300);
@@ -2629,6 +2776,96 @@ if (params.has("shark")) setTimeout(() => startShark(clock), 300);
 if (params.has("catch")) setTimeout(() => startShark(clock, true), 300);
 if (params.has("controls")) document.getElementById("controls").open = true;
 if (params.has("debug")) window.__island = { get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
+// ---------- sound: the sea, and the weather when it comes (made here, in code), with the site's own music where it has it ----------
+// The sound switch turns it all on. The rain is noise shaped by how much rain is near and far; the first fat drops
+// patter one by one; thunder comes after the flash, later and lower the further off it struck.
+const AMB = window.AMB = (() => {
+  let ctx = null, master = null, on = false; const L = {};
+  const buf = (sec, kind) => { const n = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+    let last = 0, b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1;
+      if (kind === "brown") { last = (last + .02 * w) / 1.02; d[i] = last * 3.5; }
+      else if (kind === "pink") { b0 = .99765 * b0 + w * .099046; b1 = .963 * b1 + w * .2965; b2 = .57 * b2 + w * 1.0526; d[i] = (b0 + b1 + b2 + w * .1848) * .11; }
+      else d[i] = w; }
+    return b; };
+  const layer = (b, filters) => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; let n = s;
+    for (const [type, f, q] of filters) { const bq = ctx.createBiquadFilter(); bq.type = type; bq.frequency.value = f; bq.Q.value = q; n.connect(bq); n = bq; }
+    const g = ctx.createGain(); g.gain.value = 0; n.connect(g); g.connect(master); s.start(0, Math.random() * b.duration); return g; };
+  function start() {
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0;
+    const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination);
+    const white = buf(3, "white"), pink = buf(5, "pink"), brown = buf(7, "brown");
+    L.sea = layer(brown, [["lowpass", 380, .7]]);
+    L.wash = layer(pink, [["bandpass", 900, .6], ["lowpass", 2500, .5]]);
+    L.hiss = layer(white, [["highpass", 2200, .5], ["lowpass", 9000, .5]]);
+    L.body = layer(pink, [["lowpass", 1500, .5], ["highpass", 150, .5]]);
+    L.wind = layer(pink, [["bandpass", 420, 1.4]]);
+    L.white = white; L.brown = brown;
+  }
+  const set = (g, v, k) => g.gain.setTargetAtTime(v, ctx.currentTime, k || .4);
+  let patterAt = 0;
+  return {
+    get on() { return on; },
+    toggle(v) { on = v; if (on && !ctx) start(); if (!ctx) return; if (on) ctx.resume(); set(master, on ? .9 : 0, .6); },
+    frame(clock, R, st) {
+      if (!ctx || !on) return;
+      let near = 0, far = 0;
+      if (R) { for (let z = .5; z < 6; z += .5) near += rainAt(R, z) * .5 / (1 + z * .4); for (let z = 6; z < 40; z += 2) far += rainAt(R, z) * 2 / (1 + z * .15); }
+      const swell = .75 + .25 * Math.sin(clock * .45) * Math.sin(clock * .13 + 1);
+      set(L.sea, .16 * swell * (1 + st)); set(L.wash, .035 * (.6 + .4 * Math.sin(clock * .31 + 2)) * (1 + st * 2));
+      set(L.hiss, Math.min(.5, .22 * near + .03 * far)); set(L.body, Math.min(.6, .2 * near + .07 * far));
+      set(L.wind, (Math.abs(R ? R.wind : 0) * 1.2 + .15 * st) * (.6 + .4 * Math.sin(clock * .7) * Math.sin(clock * .23)) * .35, .8);
+      // the first fat drops, one by one, on the water and the stone near us
+      if (R) { const fatNear = R.fat * Math.max(0, 1 - Math.abs((.5 - R.zF) / Math.max(R.zB - R.zF, 1)) * 12) * R.I;
+        while (patterAt < clock + .1 && fatNear > .02) { patterAt = Math.max(patterAt, clock) + rand(.02, .14) / fatNear;
+          const s = ctx.createBufferSource(); s.buffer = L.white; const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = rand(900, 3800); f.Q.value = rand(2, 6);
+          const g = ctx.createGain(), t0 = ctx.currentTime + Math.max(0, patterAt - clock); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(rand(.15, .5), t0 + .002); g.gain.exponentialRampToValueAtTime(.001, t0 + rand(.03, .08));
+          s.connect(f); f.connect(g); g.connect(master); s.start(t0, Math.random() * 2, .1); } }
+    },
+    // a strike or a flash in the cloud, dist away (1 is the height of our eyes above the sea, the island is 10 off)
+    thunder(dist, strike) {
+      if (!ctx || !on) return;
+      const delay = Math.min(12, dist * .32), dur = Math.min(9, 3 + dist * .12), sr = ctx.sampleRate, n = Math.floor(sr * dur);
+      const b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0), src = L.brown.getChannelData(0), wh = L.white.getChannelData(0);
+      const bumps = []; for (let k = 0, nk = 3 + (Math.random() * 6 | 0); k < nk; k++) bumps.push([Math.pow(Math.random(), 1.6) * dur * .6, rand(.3, 1), rand(.4, 1.8)]);
+      const o = Math.random() * (src.length - n - 1) | 0, crack = strike && dist < 14 ? 1 - dist / 14 : 0;
+      for (let i = 0; i < n; i++) { const t = i / sr; let e = 0;
+        for (const [t0, a, k] of bumps) if (t > t0) e += a * Math.exp(-(t - t0) / k) * Math.min(1, (t - t0) * 12);
+        e *= Math.min(1, t * 8);
+        d[i] = src[(o + i) % src.length] * e * .5 + (crack ? wh[i % wh.length] * crack * Math.exp(-t * 9) * .8 : 0); }
+      const s = ctx.createBufferSource(); s.buffer = b;
+      const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 160 + 1400 / (1 + dist * .25);
+      const g = ctx.createGain(); g.gain.value = Math.min(1.4, 2.2 / (1 + dist * .12));
+      s.connect(f); f.connect(g); g.connect(master); s.start(ctx.currentTime + delay);
+    },
+  };
+})();
+{
+  const TRACKS = ["/music/Return to your Center (1 hour handpan music)  Malte Marten.mp3"];   // the handpan only
+  const btn = document.getElementById("sound"), label = btn.querySelector("span");
+  let audio = null, idx = 0, fadeT = 0, hasMusic = false;
+  btn.hidden = false;      // the sea and the weather are made here, so the switch always has something to play
+  if (document.getElementById("controls") && getComputedStyle(document.getElementById("controls")).display !== "none") document.body.classList.add("has-controls");
+  fetch(encodeURI(TRACKS[0]), { method: "HEAD" }).then((r) => { hasMusic = r.ok; }).catch(() => {});
+  const fade = (to, done) => { clearInterval(fadeT); fadeT = setInterval(() => { const v = audio.volume + (to > audio.volume ? .04 : -.06); audio.volume = Math.max(0, Math.min(1, v));
+    if ((to > 0 && audio.volume >= to) || (to === 0 && audio.volume <= 0)) { clearInterval(fadeT); audio.volume = to; if (done) done(); } }, 60); };
+  const set = (on) => { btn.setAttribute("aria-pressed", on ? "true" : "false"); label.textContent = on ? "Sound on" : "Sound off"; };
+  btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const turnOn = !AMB.on;
+    AMB.toggle(turnOn); set(turnOn);
+    if (!hasMusic) return;
+    if (!audio) { audio = new Audio(encodeURI(TRACKS[0])); audio.preload = "auto"; audio.loop = TRACKS.length === 1; audio.volume = 0;
+      audio.addEventListener("ended", () => { idx = (idx + 1) % TRACKS.length; audio.src = encodeURI(TRACKS[idx]); audio.play().catch(() => {}); }); }
+    if (turnOn) audio.play().then(() => fade(.55)).catch(() => {});
+    else fade(0, () => audio.pause());
+  });
+}
+if (TREE_MODE) {
+  const add = (src) => new Promise((ok, no) => { const el = document.createElement("script"); el.src = src; el.onload = ok; el.onerror = no; document.head.appendChild(el); });
+  add("three.min.js").then(() => add(WORLD3D ? "world.js" : "tree.js")).catch(() => {});
+}
 })();
 </script>
 <script src="night-sky.js"></script>
