@@ -1,0 +1,1500 @@
+{
+ "note": "A recorded day of GitHub answers for a made-up repo (titles, asks and commit ids are stand-ins), and what the factory's own feed.py makes of it. lib/fleet/feed.ts must make the same.",
+ "until": "2026-12-17T16:00:00Z",
+ "hours": 12,
+ "home": "acme/factory",
+ "registry": {
+  "fleet": "on",
+  "dispatch": "off",
+  "parallel": {
+   "claude": 1,
+   "codex": 1,
+   "openrouter": 0,
+   "other": 0
+  },
+  "fairness_floor": 3,
+  "machine_account": "marlo-code",
+  "projects": [
+   {
+    "repo": "acme/shop",
+    "state": "on",
+    "priority": 1,
+    "kind": "other",
+    "added": "2026-12-01",
+    "merge_gate": "off",
+    "caps": {
+     "planner": 1,
+     "builder": 1,
+     "reviewer": 1
+    }
+   }
+  ]
+ },
+ "seats": {
+  "vendors": {
+   "claude": "on",
+   "codex": "on",
+   "openrouter": "on",
+   "other": "on"
+  },
+  "seats": {
+   "claude-fable-high": {
+    "vendor": "claude",
+    "surface": "Claude scheduled task",
+    "model": "Fable 5.2",
+    "effort": "high",
+    "family": "claude",
+    "class": "judgment",
+    "label": "Agent: Fable 5.2 High",
+    "was": [],
+    "fallback": [
+     "codex-astra-high"
+    ]
+   },
+   "claude-opus-medium": {
+    "vendor": "claude",
+    "surface": "Claude scheduled task",
+    "model": "Opus 5.5",
+    "effort": "medium",
+    "family": "claude",
+    "class": "volume",
+    "label": "Agent: Opus 5.5 Medium",
+    "was": [],
+    "fallback": [
+     "codex-sol-high",
+     "openrouter-select"
+    ]
+   },
+   "claude-sonnet-high": {
+    "vendor": "claude",
+    "surface": "Claude scheduled task",
+    "model": "Sonnet 5.5",
+    "effort": "high",
+    "family": "claude",
+    "class": "volume",
+    "label": "Agent: Sonnet 5.5 High",
+    "was": [],
+    "fallback": [
+     "codex-sol-high",
+     "openrouter-select"
+    ]
+   },
+   "codex-astra-high": {
+    "vendor": "codex",
+    "surface": "Codex task",
+    "model": "Astra 6.2",
+    "effort": "high",
+    "family": "gpt",
+    "class": "judgment",
+    "label": "Agent: Astra 6.2 High",
+    "was": [],
+    "fallback": [
+     "claude-fable-high"
+    ]
+   },
+   "codex-sol-high": {
+    "vendor": "codex",
+    "surface": "Codex task",
+    "model": "Sol 6.2",
+    "effort": "high",
+    "family": "gpt",
+    "class": "volume",
+    "label": "Agent: Sol 6.2 High",
+    "was": [],
+    "fallback": [
+     "claude-opus-medium",
+     "openrouter-select"
+    ]
+   },
+   "openrouter-select": {
+    "vendor": "openrouter",
+    "surface": "OpenRouter runner",
+    "model": "SELECT_AND_VERIFY",
+    "effort": "medium",
+    "family": "select-and-verify",
+    "class": "volume",
+    "label": "Agent: SELECT_AND_VERIFY Medium",
+    "was": [],
+    "fallback": []
+   }
+  }
+ },
+ "routes": {
+  "repos/acme/shop": {
+   "name": "shop",
+   "full_name": "acme/shop",
+   "description": "A shop that answers in DMs."
+  },
+  "repos/acme/shop/issues/events": [
+   {
+    "id": 39781267597,
+    "event": "closed",
+    "created_at": "2026-12-17T22:31:04Z",
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39770960215,
+    "event": "labeled",
+    "created_at": "2026-12-17T20:43:43Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39770958766,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T20:43:42Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39769586688,
+    "event": "labeled",
+    "created_at": "2026-12-17T20:30:22Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39769584386,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T20:30:21Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39769582459,
+    "event": "labeled",
+    "created_at": "2026-12-17T20:30:20Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39756747312,
+    "event": "labeled",
+    "created_at": "2026-12-17T18:33:16Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39756745548,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T18:33:15Z",
+    "label": {
+     "name": "status:blocked"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39751714668,
+    "event": "labeled",
+    "created_at": "2026-12-17T17:50:41Z",
+    "label": {
+     "name": "status:blocked"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39751712170,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T17:50:40Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39751710394,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T17:50:40Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39744842944,
+    "event": "labeled",
+    "created_at": "2026-12-17T16:51:01Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39744840699,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T16:51:00Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39743419953,
+    "event": "labeled",
+    "created_at": "2026-12-17T16:38:52Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39743417985,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T16:38:51Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39743416251,
+    "event": "labeled",
+    "created_at": "2026-12-17T16:38:50Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39735643669,
+    "event": "labeled",
+    "created_at": "2026-12-17T15:30:38Z",
+    "label": {
+     "name": "tier:strong"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39735643568,
+    "event": "labeled",
+    "created_at": "2026-12-17T15:30:38Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39735643460,
+    "event": "labeled",
+    "created_at": "2026-12-17T15:30:38Z",
+    "label": {
+     "name": "review:pair"
+    },
+    "issue": {
+     "number": 1507
+    }
+   },
+   {
+    "id": 39735344946,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T15:28:07Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39735302078,
+    "event": "closed",
+    "created_at": "2026-12-17T15:27:46Z",
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39730343009,
+    "event": "labeled",
+    "created_at": "2026-12-17T14:47:03Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39730341408,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T14:47:02Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39729362858,
+    "event": "labeled",
+    "created_at": "2026-12-17T14:38:50Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39729360978,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T14:38:49Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39729359150,
+    "event": "labeled",
+    "created_at": "2026-12-17T14:38:48Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39717200535,
+    "event": "labeled",
+    "created_at": "2026-12-17T12:52:17Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39717199139,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T12:52:16Z",
+    "label": {
+     "name": "status:blocked"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39714974218,
+    "event": "labeled",
+    "created_at": "2026-12-17T12:30:35Z",
+    "label": {
+     "name": "status:blocked"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39714972241,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T12:30:34Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39714970306,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T12:30:33Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "event": "labeled",
+    "created_at": "2026-12-17T10:55:44Z",
+    "label": {
+     "name": "bounced"
+    },
+    "issue": {
+     "number": 1505,
+     "pull_request": {}
+    }
+   },
+   {
+    "id": 39704506406,
+    "event": "labeled",
+    "created_at": "2026-12-17T10:47:24Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39704505000,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T10:47:23Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39703672462,
+    "event": "labeled",
+    "created_at": "2026-12-17T10:39:04Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39703670750,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T10:39:02Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39703668501,
+    "event": "labeled",
+    "created_at": "2026-12-17T10:39:01Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39692758781,
+    "event": "closed",
+    "created_at": "2026-12-17T08:51:24Z",
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39692756964,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T08:51:23Z",
+    "label": {
+     "name": "status:blocked"
+    },
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39691843502,
+    "event": "labeled",
+    "created_at": "2026-12-17T08:41:42Z",
+    "label": {
+     "name": "status:blocked"
+    },
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39691841983,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T08:41:41Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39691840822,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T08:41:40Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39691578721,
+    "event": "labeled",
+    "created_at": "2026-12-17T08:38:50Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39691577194,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T08:38:49Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39691575581,
+    "event": "labeled",
+    "created_at": "2026-12-17T08:38:48Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39682294289,
+    "event": "labeled",
+    "created_at": "2026-12-17T06:52:14Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39682293118,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T06:52:13Z",
+    "label": {
+     "name": "status:blocked"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39676301938,
+    "event": "labeled",
+    "created_at": "2026-12-17T05:32:58Z",
+    "label": {
+     "name": "status:blocked"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39676301037,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T05:32:58Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39676300244,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T05:32:57Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "event": "labeled",
+    "created_at": "2026-12-17T05:29:14Z",
+    "label": {
+     "name": "bounced"
+    },
+    "issue": {
+     "number": 1500,
+     "pull_request": {}
+    }
+   },
+   {
+    "id": 39674123529,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T05:01:32Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39674122622,
+    "event": "labeled",
+    "created_at": "2026-12-17T05:01:31Z",
+    "label": {
+     "name": "status:review"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39672566397,
+    "event": "unlabeled",
+    "created_at": "2026-12-17T04:38:56Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39672565099,
+    "event": "labeled",
+    "created_at": "2026-12-17T04:38:55Z",
+    "label": {
+     "name": "status:in-progress"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39672565029,
+    "event": "labeled",
+    "created_at": "2026-12-17T04:38:55Z",
+    "label": {
+     "name": "Agent: Opus 5.5 Medium"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39657914280,
+    "event": "labeled",
+    "created_at": "2026-12-17T01:16:00Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1451
+    }
+   },
+   {
+    "id": 39657911839,
+    "event": "labeled",
+    "created_at": "2026-12-17T01:15:58Z",
+    "label": {
+     "name": "status:ready"
+    },
+    "issue": {
+     "number": 1382
+    }
+   },
+   {
+    "id": 39657911770,
+    "event": "labeled",
+    "created_at": "2026-12-17T01:15:58Z",
+    "label": {
+     "name": "review:pair"
+    },
+    "issue": {
+     "number": 1382
+    }
+   }
+  ],
+  "repos/acme/shop/issues?state=open": [
+   {
+    "number": 92,
+    "title": "TITLE-92 private words",
+    "state": "open",
+    "state_reason": null,
+    "created_at": "2026-11-11T03:18:43Z",
+    "html_url": "https://github.com/acme/shop/issues/92",
+    "labels": [
+     {
+      "name": "needs-keeda"
+     }
+    ],
+    "body": "Keeda ask: ASK-OLD first private ask",
+    "user": {
+     "login": "acme"
+    }
+   }
+  ],
+  "repos/acme/shop/issues?state=closed": [
+   {
+    "number": 1382,
+    "title": "TITLE-1382 private words",
+    "state": "closed",
+    "state_reason": "completed",
+    "created_at": "2026-12-13T08:54:25Z",
+    "html_url": "https://github.com/acme/shop/issues/1382",
+    "labels": [
+     {
+      "name": "slice"
+     },
+     {
+      "name": "tier:strong"
+     },
+     {
+      "name": "Agent: Opus 5.5 Medium"
+     },
+     {
+      "name": "review:pair"
+     }
+    ],
+    "body": ""
+   },
+   {
+    "number": 1451,
+    "title": "TITLE-1451 private words",
+    "state": "closed",
+    "state_reason": "not_planned",
+    "created_at": "2026-12-15T04:57:07Z",
+    "html_url": "https://github.com/acme/shop/issues/1451",
+    "labels": [
+     {
+      "name": "tier:strong"
+     }
+    ],
+    "body": ""
+   },
+   {
+    "number": 1507,
+    "title": "TITLE-1507 private words",
+    "state": "closed",
+    "state_reason": "completed",
+    "created_at": "2026-12-17T15:27:59Z",
+    "html_url": "https://github.com/acme/shop/issues/1507",
+    "labels": [
+     {
+      "name": "status:review"
+     },
+     {
+      "name": "tier:strong"
+     },
+     {
+      "name": "Agent: Opus 5.5 Medium"
+     },
+     {
+      "name": "review:pair"
+     }
+    ],
+    "body": ""
+   },
+   {
+    "number": 1500,
+    "title": "TITLE-1500 private words",
+    "state": "closed",
+    "state_reason": null,
+    "created_at": "2026-12-17T05:01:21Z",
+    "html_url": "https://github.com/acme/shop/issues/1500",
+    "labels": [
+     {
+      "name": "tier:strong"
+     },
+     {
+      "name": "bounced"
+     },
+     {
+      "name": "review:pair"
+     }
+    ],
+    "body": "## Issue\nCloses #1382",
+    "pull_request": {}
+   },
+   {
+    "number": 1505,
+    "title": "TITLE-1505 private words",
+    "state": "closed",
+    "state_reason": null,
+    "created_at": "2026-12-17T10:47:16Z",
+    "html_url": "https://github.com/acme/shop/issues/1505",
+    "labels": [
+     {
+      "name": "tier:strong"
+     },
+     {
+      "name": "bounced"
+     },
+     {
+      "name": "review:pair"
+     }
+    ],
+    "body": "## Issue\nCloses #1382",
+    "pull_request": {}
+   },
+   {
+    "number": 1506,
+    "title": "TITLE-1506 private words",
+    "state": "closed",
+    "state_reason": null,
+    "created_at": "2026-12-17T14:46:54Z",
+    "html_url": "https://github.com/acme/shop/issues/1506",
+    "labels": [
+     {
+      "name": "tier:strong"
+     },
+     {
+      "name": "review:pair"
+     }
+    ],
+    "body": "## Issue\nCloses #1382",
+    "pull_request": {}
+   }
+  ],
+  "repos/acme/shop/issues/comments": [
+   {
+    "created_at": "2026-12-17T05:10:25Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1500",
+    "body": "Verdict for head 17c27be7e28d0c62664fb533584505aeabc496bf: APPROVE-WITH-NITS\nNext: merge\n\n\u2014 Agent: Opus 5.5 Medium",
+    "user": {
+     "login": "marlo-code"
+    }
+   },
+   {
+    "created_at": "2026-12-17T05:28:52Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1500",
+    "body": "Verdict for head 17c27be7e28d0c62664fb533584505aeabc496bf: BLOCK\nNext: fix\n\n\u2014 Agent: Astra 6.2 High",
+    "user": {
+     "login": "acme"
+    }
+   },
+   {
+    "created_at": "2026-12-17T05:32:56Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1500",
+    "body": "Fixed and pushed.\n\n\u2014 Agent: Opus 5.5 Medium",
+    "user": {
+     "login": "marlo-code"
+    }
+   },
+   {
+    "created_at": "2026-12-17T10:55:43Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1505",
+    "body": "Verdict for head e26b94669570f52457b783d7dc826d7ba0ce9784: BLOCK\nNext: fix\n\n\u2014 Agent: Opus 5.5 Medium",
+    "user": {
+     "login": "marlo-code"
+    }
+   },
+   {
+    "created_at": "2026-12-17T11:27:20Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1505",
+    "body": "Verdict for head e26b94669570f52457b783d7dc826d7ba0ce9784: BLOCK\nNext: fix\n\n\u2014 Agent: Astra 6.2 High",
+    "user": {
+     "login": "acme"
+    }
+   },
+   {
+    "created_at": "2026-12-17T11:34:55Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1505",
+    "body": "Fixed and pushed.\n\n\u2014 Agent: Opus 5.5 Medium",
+    "user": {
+     "login": "marlo-code"
+    }
+   },
+   {
+    "created_at": "2026-12-17T11:45:10Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1505",
+    "body": "Verdict for head a2501a6491056199ad29e622d95403761bc43c02: APPROVE-WITH-NITS\nNext: merge\n\n\u2014 Agent: Opus 5.5 Medium",
+    "user": {
+     "login": "marlo-code"
+    }
+   },
+   {
+    "created_at": "2026-12-17T12:30:14Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1505",
+    "body": "Verdict for head a2501a6491056199ad29e622d95403761bc43c02: BLOCK\nNext: back to planner\n\n\u2014 Agent: Astra 6.2 High",
+    "user": {
+     "login": "acme"
+    }
+   },
+   {
+    "created_at": "2026-12-17T14:53:26Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1506",
+    "body": "Verdict for head 151457e78531bcb63d3a5c5300bbf62ad9b1894b: APPROVE-WITH-NITS\nNext: merge (once the outside half approves this same head and CI `check` is green)\n\n\u2014 Agent: Opus 5.5 Medium",
+    "user": {
+     "login": "marlo-code"
+    }
+   },
+   {
+    "created_at": "2026-12-17T15:27:17Z",
+    "issue_url": "https://api.github.com/repos/acme/shop/issues/1506",
+    "body": "Verdict for head 151457e78531bcb63d3a5c5300bbf62ad9b1894b: APPROVE-WITH-NITS\nNext: merge\n\n\u2014 Agent: Astra 6.2 High",
+    "user": {
+     "login": "acme"
+    }
+   }
+  ],
+  "repos/acme/shop/issues/92/comments": [
+   {
+    "created_at": "2026-11-19T19:49:43Z",
+    "body": "Keeda ask: ASK-MIDDLE second private ask\n\n\u2014 Agent: Fable 5.2 High (planner)",
+    "user": {
+     "login": "acme"
+    }
+   },
+   {
+    "created_at": "2026-11-28T00:15:57Z",
+    "body": "Status.\n\nKeeda ask: ASK-NEWEST third private ask\n\n\u2014 Agent: Fable 5.2 High (planner)",
+    "user": {
+     "login": "acme"
+    }
+   }
+  ],
+  "repos/acme/shop/issues/92/events": [
+   {
+    "id": 1,
+    "event": "labeled",
+    "created_at": "2026-11-11T03:18:45Z",
+    "label": {
+     "name": "needs-keeda"
+    }
+   }
+  ],
+  "search/issues?closed": {
+   "total_count": 3
+  },
+  "search/issues?merged": {
+   "total_count": 2
+  },
+  "repos/acme/factory": {
+   "name": "factory",
+   "full_name": "acme/factory",
+   "description": ""
+  },
+  "repos/acme/factory/issues/events": [],
+  "repos/acme/factory/issues?state=open": [
+   {
+    "number": 9,
+    "title": "Fleet log",
+    "state": "open",
+    "created_at": "2026-12-01T00:00:00Z",
+    "labels": []
+   }
+  ],
+  "repos/acme/factory/issues?state=closed": [],
+  "repos/acme/factory/issues/comments": [],
+  "repos/acme/factory/issues/9/comments": [
+   {
+    "created_at": "2026-12-17T09:00:00Z",
+    "user": {
+     "login": "acme"
+    },
+    "body": "fleet-ticket id=20261217T090000Z-1 repo=acme/shop role=builder seat=claude-opus-medium slot=1 target=1382\n\n\u2014 Agent: fleet"
+   },
+   {
+    "created_at": "2026-12-17T09:20:00Z",
+    "user": {
+     "login": "acme"
+    },
+    "body": "fleet-done id=20261217T090000Z-1 failed\n\n\u2014 Agent: Opus 5.5 Medium"
+   },
+   {
+    "created_at": "2026-12-17T09:30:00Z",
+    "user": {
+     "login": "stranger"
+    },
+    "body": "fleet-ticket id=20261217T093000Z-1 repo=acme/shop role=builder seat=claude-opus-medium slot=1 target=1451"
+   }
+  ]
+ },
+ "expected": {
+  "version": 1,
+  "generated": "2026-12-19T06:00:52Z",
+  "since": "2026-12-17T04:00:00Z",
+  "until": "2026-12-17T16:00:00Z",
+  "projects": [
+   {
+    "repo": "acme/shop",
+    "name": "shop",
+    "state": "on",
+    "backlog": 0,
+    "start": [
+     {
+      "n": 92,
+      "at": "owner",
+      "who": null,
+      "since": "2026-11-11T03:18:45Z"
+     },
+     {
+      "n": 1382,
+      "at": "ready",
+      "who": null,
+      "since": "2026-12-17T01:15:58Z"
+     },
+     {
+      "n": 1451,
+      "at": "ready",
+      "who": null,
+      "since": "2026-12-17T01:16:00Z"
+     }
+    ],
+    "events": [
+     {
+      "t": "2026-12-17T04:38:55Z",
+      "from": "ready",
+      "to": "build",
+      "who": "Agent: Opus 5.5 Medium",
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T05:01:31Z",
+      "from": "build",
+      "to": "review",
+      "who": "Agent: Opus 5.5 Medium",
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T05:10:25Z",
+      "n": 1382,
+      "mark": "approve",
+      "verdict": "APPROVE-WITH-NITS",
+      "pr": 1500,
+      "by": "Agent: Opus 5.5 Medium"
+     },
+     {
+      "t": "2026-12-17T05:28:52Z",
+      "n": 1382,
+      "mark": "bounce",
+      "verdict": "BLOCK",
+      "pr": 1500,
+      "by": "Agent: Astra 6.2 High"
+     },
+     {
+      "t": "2026-12-17T05:32:58Z",
+      "from": "review",
+      "to": "blocked",
+      "who": null,
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T06:52:14Z",
+      "from": "blocked",
+      "to": "ready",
+      "who": null,
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T08:38:50Z",
+      "from": "ready",
+      "to": "build",
+      "who": "Agent: Opus 5.5 Medium",
+      "n": 1451
+     },
+     {
+      "t": "2026-12-17T08:41:42Z",
+      "from": "build",
+      "to": "blocked",
+      "who": null,
+      "n": 1451
+     },
+     {
+      "t": "2026-12-17T08:51:24Z",
+      "from": "blocked",
+      "to": "drop",
+      "who": null,
+      "n": 1451
+     },
+     {
+      "t": "2026-12-17T10:39:04Z",
+      "from": "ready",
+      "to": "build",
+      "who": "Agent: Opus 5.5 Medium",
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T10:47:24Z",
+      "from": "build",
+      "to": "review",
+      "who": "Agent: Opus 5.5 Medium",
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T10:55:43Z",
+      "n": 1382,
+      "mark": "bounce",
+      "verdict": "BLOCK",
+      "pr": 1505,
+      "by": "Agent: Opus 5.5 Medium"
+     },
+     {
+      "t": "2026-12-17T11:27:20Z",
+      "n": 1382,
+      "mark": "bounce",
+      "verdict": "BLOCK",
+      "pr": 1505,
+      "by": "Agent: Astra 6.2 High"
+     },
+     {
+      "t": "2026-12-17T11:45:10Z",
+      "n": 1382,
+      "mark": "approve",
+      "verdict": "APPROVE-WITH-NITS",
+      "pr": 1505,
+      "by": "Agent: Opus 5.5 Medium"
+     },
+     {
+      "t": "2026-12-17T12:30:14Z",
+      "n": 1382,
+      "mark": "bounce",
+      "verdict": "BLOCK",
+      "pr": 1505,
+      "by": "Agent: Astra 6.2 High"
+     },
+     {
+      "t": "2026-12-17T12:30:35Z",
+      "from": "review",
+      "to": "blocked",
+      "who": null,
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T12:52:17Z",
+      "from": "blocked",
+      "to": "ready",
+      "who": null,
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T14:38:50Z",
+      "from": "ready",
+      "to": "build",
+      "who": "Agent: Opus 5.5 Medium",
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T14:47:03Z",
+      "from": "build",
+      "to": "review",
+      "who": "Agent: Opus 5.5 Medium",
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T14:53:26Z",
+      "n": 1382,
+      "mark": "approve",
+      "verdict": "APPROVE-WITH-NITS",
+      "pr": 1506,
+      "by": "Agent: Opus 5.5 Medium"
+     },
+     {
+      "t": "2026-12-17T15:27:17Z",
+      "n": 1382,
+      "mark": "approve",
+      "verdict": "APPROVE-WITH-NITS",
+      "pr": 1506,
+      "by": "Agent: Astra 6.2 High"
+     },
+     {
+      "t": "2026-12-17T15:27:46Z",
+      "from": "review",
+      "to": "ship",
+      "who": "Agent: Opus 5.5 Medium",
+      "n": 1382
+     },
+     {
+      "t": "2026-12-17T15:27:59Z",
+      "from": null,
+      "to": "backlog",
+      "who": null,
+      "n": 1507
+     },
+     {
+      "t": "2026-12-17T15:30:38Z",
+      "from": "backlog",
+      "to": "ready",
+      "who": null,
+      "n": 1507
+     }
+    ],
+    "issues": {
+     "92": {
+      "title": "TITLE-92 private words",
+      "url": "https://github.com/acme/shop/issues/92",
+      "tier": null,
+      "pair": false,
+      "labels": [],
+      "created": "2026-11-11T03:18:43Z",
+      "pr": null,
+      "ask": "ASK-NEWEST third private ask"
+     },
+     "1382": {
+      "title": "TITLE-1382 private words",
+      "url": "https://github.com/acme/shop/issues/1382",
+      "tier": "strong",
+      "pair": true,
+      "labels": [
+       "slice"
+      ],
+      "created": "2026-12-13T08:54:25Z",
+      "pr": 1500,
+      "ask": null
+     },
+     "1451": {
+      "title": "TITLE-1451 private words",
+      "url": "https://github.com/acme/shop/issues/1451",
+      "tier": "strong",
+      "pair": false,
+      "labels": [],
+      "created": "2026-12-15T04:57:07Z",
+      "pr": null,
+      "ask": null
+     },
+     "1507": {
+      "title": "TITLE-1507 private words",
+      "url": "https://github.com/acme/shop/issues/1507",
+      "tier": "strong",
+      "pair": true,
+      "labels": [],
+      "created": "2026-12-17T15:27:59Z",
+      "pr": null,
+      "ask": null
+     }
+    }
+   }
+  ],
+  "agents": [
+   {
+    "label": "Agent: Astra 6.2 High",
+    "role": "reviewer",
+    "last_seen": "2026-12-17T15:27:17Z",
+    "last": [
+     {
+      "t": "2026-12-17T05:28:52Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "verdict BLOCK on PR #1500"
+     },
+     {
+      "t": "2026-12-17T11:27:20Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "verdict BLOCK on PR #1505"
+     },
+     {
+      "t": "2026-12-17T12:30:14Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "verdict BLOCK on PR #1505"
+     },
+     {
+      "t": "2026-12-17T15:27:17Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "verdict APPROVE-WITH-NITS on PR #1506"
+     }
+    ],
+    "seat": "codex-astra-high",
+    "vendor": "codex",
+    "family": "gpt",
+    "model": "Astra 6.2"
+   },
+   {
+    "label": "Agent: Fable 5.2 High",
+    "role": null,
+    "last_seen": null,
+    "last": [],
+    "seat": "claude-fable-high",
+    "vendor": "claude",
+    "family": "claude",
+    "model": "Fable 5.2"
+   },
+   {
+    "label": "Agent: Opus 5.5 Medium",
+    "role": null,
+    "last_seen": "2026-12-17T11:34:55Z",
+    "last": [
+     {
+      "t": "2026-12-17T05:32:56Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "note"
+     },
+     {
+      "t": "2026-12-17T11:34:55Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "note"
+     }
+    ],
+    "seat": "claude-opus-medium",
+    "vendor": "claude",
+    "family": "claude",
+    "model": "Opus 5.5"
+   },
+   {
+    "label": "Agent: Opus 5.5 Medium",
+    "role": "builder",
+    "last_seen": "2026-12-17T14:38:50Z",
+    "last": [
+     {
+      "t": "2026-12-17T04:38:55Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "claimed"
+     },
+     {
+      "t": "2026-12-17T08:38:50Z",
+      "repo": "acme/shop",
+      "n": 1451,
+      "did": "claimed"
+     },
+     {
+      "t": "2026-12-17T10:39:04Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "claimed"
+     },
+     {
+      "t": "2026-12-17T14:38:50Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "claimed"
+     }
+    ],
+    "seat": "claude-opus-medium",
+    "vendor": "claude",
+    "family": "claude",
+    "model": "Opus 5.5"
+   },
+   {
+    "label": "Agent: Opus 5.5 Medium",
+    "role": "reviewer",
+    "last_seen": "2026-12-17T14:53:26Z",
+    "last": [
+     {
+      "t": "2026-12-17T05:10:25Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "verdict APPROVE-WITH-NITS on PR #1500"
+     },
+     {
+      "t": "2026-12-17T10:55:43Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "verdict BLOCK on PR #1505"
+     },
+     {
+      "t": "2026-12-17T11:45:10Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "verdict APPROVE-WITH-NITS on PR #1505"
+     },
+     {
+      "t": "2026-12-17T14:53:26Z",
+      "repo": "acme/shop",
+      "n": 1382,
+      "did": "verdict APPROVE-WITH-NITS on PR #1506"
+     }
+    ],
+    "seat": "claude-opus-medium",
+    "vendor": "claude",
+    "family": "claude",
+    "model": "Opus 5.5"
+   },
+   {
+    "label": "Agent: Sol 6.2 High",
+    "role": null,
+    "last_seen": null,
+    "last": [],
+    "seat": "codex-sol-high",
+    "vendor": "codex",
+    "family": "gpt",
+    "model": "Sol 6.2"
+   },
+   {
+    "label": "Agent: Sonnet 5.5 High",
+    "role": null,
+    "last_seen": null,
+    "last": [],
+    "seat": "claude-sonnet-high",
+    "vendor": "claude",
+    "family": "claude",
+    "model": "Sonnet 5.5"
+   }
+  ],
+  "vendors": {
+   "claude": "on",
+   "codex": "on",
+   "openrouter": "on",
+   "other": "on"
+  },
+  "runs": [
+   {
+    "id": "20261217T090000Z-1",
+    "repo": "acme/shop",
+    "role": "builder",
+    "seat": "claude-opus-medium",
+    "target": "1382",
+    "at": "2026-12-17T09:00:00Z",
+    "state": "failed"
+   }
+  ],
+  "unreachable": []
+ }
+}
