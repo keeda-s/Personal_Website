@@ -387,6 +387,7 @@
       <button id="btnGrow" hidden>Grow from a seed</button>
       <button id="btnReal" hidden>Scanned tree (example)</button>
       <button id="btnJun" hidden>Juniper model</button>
+      <button id="btnSak" hidden>Sakura</button>
     </div>
     <div class="row"><span class="label">Sky</span>
       <button id="btnStorm" aria-pressed="false">Thunderstorm</button>
@@ -2797,8 +2798,14 @@ if (WORLD3D) {   // the tree's whole life again, from the seed in the rock
   g.addEventListener("click", () => { if (window.TREE && TREE.replay) TREE.replay(); });
   const rb = document.getElementById("btnReal"); rb.hidden = false;   // switch between the generated tree and the scanned one (reloads)
   if (params.has("realtree")) rb.textContent = "Generated tree";
-  { const jb = document.getElementById("btnJun"); jb.hidden = false; jb.textContent = params.has("gentree") || params.has("realtree") ? "Juniper (default)" : "Generated tree";
-    jb.addEventListener("click", () => { const q = new URLSearchParams(location.search); if (q.has("gentree") || q.has("realtree")) { q.delete("gentree"); q.delete("realtree"); } else q.set("gentree", ""); location.search = q.toString().replace(/=(&|$)/g, "$1"); }); }
+  { // which tree: the sakura (default), the juniper model, or the generated one; each reloads
+    const pick = (t) => { const q = new URLSearchParams(location.search); q.delete("gentree"); q.delete("realtree"); q.delete("tree"); if (t === "gen") q.set("gentree", ""); else if (t) q.set("tree", t); location.search = q.toString().replace(/=(&|$)/g, "$1"); };
+    const now = params.has("gentree") ? "gen" : params.has("realtree") ? "real" : (params.get("tree") || "sakura");
+    const sb = document.getElementById("btnSak"), jb = document.getElementById("btnJun");
+    sb.hidden = jb.hidden = false;
+    sb.textContent = now === "sakura" ? "Juniper" : "Sakura"; sb.addEventListener("click", () => pick(now === "sakura" ? "juniper" : ""));
+    jb.textContent = "Generated tree"; jb.hidden = now === "gen"; jb.addEventListener("click", () => pick("gen"));
+    if (now !== "gen") { const g = document.getElementById("btnGrow"); if (g) g.hidden = true; } }
   rb.addEventListener("click", () => { const q = new URLSearchParams(location.search); if (q.has("realtree")) q.delete("realtree"); else q.set("realtree", ""); location.search = q.toString().replace(/=(&|$)/g, "$1"); });
 }
 if (params.has("dolphins")) setTimeout(() => startDolphins(clock, true), 300);
