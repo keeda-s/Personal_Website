@@ -13,7 +13,13 @@ const nextConfig: NextConfig = {
     : {
         // The living island is the home page; /tides and the API routes stay as they are.
         async rewrites() {
-          return { beforeFiles: [{ source: "/", destination: "/island/index.html" }] };
+          return {
+            beforeFiles: [
+              { source: "/", destination: "/island/index.html" },
+              // The fleet kitchen: a static page that reads /api/fleet-feed.
+              { source: "/kitchen", destination: "/kitchen/index.html" },
+            ],
+          };
         },
       }),
 };

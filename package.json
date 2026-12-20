@@ -6,7 +6,8 @@
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:fleet": "node --experimental-strip-types --test test/fleet/feed.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-accordion": "^1.2.14",
