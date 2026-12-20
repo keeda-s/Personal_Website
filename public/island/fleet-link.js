@@ -15,7 +15,9 @@
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.2), 0 24px 80px rgba(0,0,0,.5); }
   .fleet-card iframe { width: 100%; height: 100%; border: 0; display: block; }
   .fleet-x { position: absolute; top: 10px; right: 10px; z-index: 2; width: 34px; height: 34px; border: 0; border-radius: 50%; cursor: pointer; color: #fff; font-size: 18px; line-height: 1;
-    background: rgba(12,20,34,.5); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }`;
+    background: rgba(12,20,34,.5); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
+  @media (pointer: coarse), (max-width: 700px) { .fleet-pill { min-height: 44px; padding: 10px 18px; font-size: 14px; right: calc(14px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+    .fleet-veil { padding: 0; } .fleet-card { width: 100%; height: 100%; border-radius: 0; } .fleet-x { width: 44px; height: 44px; top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px; font-size: 22px; } }`;
   const style = document.createElement("style"); style.textContent = css; document.head.appendChild(style);
   const pill = document.createElement("button"); pill.className = "fleet-pill"; pill.type = "button"; pill.textContent = "See the fleet";
   const veil = document.createElement("div"); veil.className = "fleet-veil"; veil.setAttribute("role", "dialog"); veil.setAttribute("aria-label", "The fleet kitchen");
