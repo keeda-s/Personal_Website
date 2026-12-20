@@ -3,7 +3,8 @@ import { NextResponse } from "next/server"
 import { teaser } from "@/lib/fleet/feed"
 import { configured, COOKIE, liveFeed, unlocked } from "@/lib/fleet/server"
 
-// The feed the kitchen page (public/kitchen) draws. Anyone gets the teaser: the same moves with
+// The feed the kitchen page (public/kitchen) draws. With no passphrase set it is public, real details
+// included. With KITCHEN_PASSPHRASE and KITCHEN_COOKIE_SECRET set, anyone gets the teaser: the same moves with
 // no title, ask, link or real number. The full feed needs the unlock cookie (api/fleet-unlock).
 export const dynamic = "force-dynamic"
 

@@ -4,17 +4,18 @@
 //
 //   FLEET_GITHUB_TOKEN   read-only token for the repos below (issues, pull requests, contents)
 //   FLEET_HOME           the factory's own repo (registry, seats, run log); default below
-//   FLEET_WATCH          extra repos to show, comma-separated (read-only)
-//   FLEET_HOOK_SECRET    the secret GitHub signs webhook deliveries with
-//   KITCHEN_PASSPHRASE   what unlocks titles, asks and links
-//   KITCHEN_COOKIE_SECRET  signs the unlock cookie
+//   FLEET_WATCH          extra repos to show, comma-separated (read-only); default keeda-s/Personal_Website
+//   FLEET_HOOK_SECRET    optional: the secret GitHub signs webhook deliveries with. Unset, deliveries are
+//                        refused and the feed refreshes by polling (within HEAL seconds)
+//   KITCHEN_PASSPHRASE + KITCHEN_COOKIE_SECRET  optional: set both and titles, asks and links need the
+//                        passphrase again. Unset, the kitchen is public with its real details.
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { revalidateTag, unstable_cache } from "next/cache"
 import { assemble, authorsFor, buildProject, runs, targets, zulu, type Target } from "./feed"
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const HOME = () => process.env.FLEET_HOME || "keeda-s/Software-Factory"
-const WATCH = () => (process.env.FLEET_WATCH || "").split(",").map((s) => s.trim()).filter(Boolean)
+const WATCH = () => (process.env.FLEET_WATCH || "keeda-s/Personal_Website").split(",").map((s) => s.trim()).filter(Boolean)
 const DAY = 24 * 3600_000
 const HEAL = 120 // seconds: a repo's part is rebuilt at least this often, so a missed delivery heals
 const SLOW = 600 // seconds: the registry, and one issue's own comments or events
@@ -136,6 +137,9 @@ export function signedByGitHub(body: string, header: string | null) {
 export const COOKIE = "kitchen"
 const MONTH = 30 * 24 * 3600
 
+// The lock is on only when both a passphrase and the cookie secret are set.
+export const isProtected = () => Boolean(process.env.KITCHEN_PASSPHRASE && process.env.KITCHEN_COOKIE_SECRET)
+
 export function passes(passphrase: unknown) {
   const real = process.env.KITCHEN_PASSPHRASE
   return Boolean(real && process.env.KITCHEN_COOKIE_SECRET && typeof passphrase === "string" && equal(passphrase, real))
@@ -148,6 +152,7 @@ export function pass() {
 }
 
 export function unlocked(cookie: string | undefined) {
+  if (!isProtected()) return true // no passphrase set: the kitchen is public
   const secret = process.env.KITCHEN_COOKIE_SECRET
   if (!secret || !cookie) return false
   const [until, mac] = cookie.split(".")

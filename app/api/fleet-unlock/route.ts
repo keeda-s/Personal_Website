@@ -1,6 +1,6 @@
 import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
-import { COOKIE, pass, passes, unlocked } from "@/lib/fleet/server"
+import { COOKIE, isProtected, pass, passes, unlocked } from "@/lib/fleet/server"
 
 // The passphrase unlocks the full kitchen (titles, asks, links) in this browser for a month.
 export const dynamic = "force-dynamic"
@@ -10,7 +10,7 @@ const cookie = { httpOnly: true, secure: true, sameSite: "strict" as const, path
 // Whether this browser is unlocked, so the page can offer the right button.
 export async function GET() {
   const open = unlocked((await cookies()).get(COOKIE)?.value)
-  return NextResponse.json({ unlocked: open }, { headers: { "Cache-Control": "private, no-store" } })
+  return NextResponse.json({ unlocked: open, protected: isProtected() }, { headers: { "Cache-Control": "private, no-store" } })
 }
 
 export async function POST(request: Request) {

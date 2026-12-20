@@ -142,7 +142,7 @@ window.KITCHEN = {feed: '/api/fleet-feed', poll: 8};
 (async () => {
   const lock = document.getElementById('lock'), gate = document.getElementById('gate'), msg = document.getElementById('lockMsg'), pass = document.getElementById('pass');
   let open = false;
-  try { const r = await fetch('/api/fleet-unlock', {cache: 'no-store'}); if (!r.ok) return; open = (await r.json()).unlocked; } catch { return; }
+  try { const r = await fetch('/api/fleet-unlock', {cache: 'no-store'}); if (!r.ok) return; const st = await r.json(); if (!st.protected) return; open = st.unlocked; } catch { return; }
   lock.textContent = open ? 'Lock' : 'Unlock'; lock.hidden = false;
   lock.onclick = async () => { if (!open) { msg.textContent = ''; pass.value = ''; gate.showModal(); return; } await fetch('/api/fleet-unlock', {method: 'DELETE'}); location.reload(); };
   document.getElementById('gateNo').onclick = () => gate.close();
