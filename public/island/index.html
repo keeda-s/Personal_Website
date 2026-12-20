@@ -385,10 +385,11 @@
     <div class="row"><span class="label">Island</span>
       <button id="btnBuild">Build the hut</button>
       <button id="btnGrow" hidden>Grow from a seed</button>
+      <button id="btnReal" hidden>Scanned tree (example)</button>
+      <button id="btnJun" hidden>Juniper model</button>
     </div>
     <div class="row"><span class="label">Sky</span>
       <button id="btnStorm" aria-pressed="false">Thunderstorm</button>
-      <button id="btnMeteors" aria-pressed="false">Meteor shower</button>
     </div>
   </details>
 </div>
@@ -2726,7 +2727,6 @@ function frame(t) {
     wgl.uniform4f(wu.SBOX, SETTLE.box[0], SETTLE.box[1], SETTLE.box[2], SETTLE.box[3]);
     wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
     wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
-  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: 0, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale) } });   // tonight's sky events (sky-events.js)
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
   wgl.uniform4f(wu.VBOX, villager.box[0], villager.box[1], villager.box[2], villager.box[3]);
@@ -2791,11 +2791,15 @@ document.getElementById("btnWhale").addEventListener("click", () => startWhale(c
 document.getElementById("btnDolphins").addEventListener("click", () => startDolphins(clock));
 document.getElementById("btnBuild").addEventListener("click", replayBuild);
 document.getElementById("btnStorm").addEventListener("click", () => toggleStorm());
-document.getElementById("btnMeteors").addEventListener("click", (e) => { if (window.SKYEVENTS) e.currentTarget.setAttribute("aria-pressed", String(SKYEVENTS.demo("meteor-shower"))); });
 if (WORLD3D) {   // the tree's whole life again, from the seed in the rock
   document.getElementById("btnBuild").hidden = true;
   const g = document.getElementById("btnGrow"); g.hidden = false;
   g.addEventListener("click", () => { if (window.TREE && TREE.replay) TREE.replay(); });
+  const rb = document.getElementById("btnReal"); rb.hidden = false;   // switch between the generated tree and the scanned one (reloads)
+  if (params.has("realtree")) rb.textContent = "Generated tree";
+  { const jb = document.getElementById("btnJun"); jb.hidden = false; jb.textContent = params.has("gentree") || params.has("realtree") ? "Juniper (default)" : "Generated tree";
+    jb.addEventListener("click", () => { const q = new URLSearchParams(location.search); if (q.has("gentree") || q.has("realtree")) { q.delete("gentree"); q.delete("realtree"); } else q.set("gentree", ""); location.search = q.toString().replace(/=(&|$)/g, "$1"); }); }
+  rb.addEventListener("click", () => { const q = new URLSearchParams(location.search); if (q.has("realtree")) q.delete("realtree"); else q.set("realtree", ""); location.search = q.toString().replace(/=(&|$)/g, "$1"); });
 }
 if (params.has("dolphins")) setTimeout(() => startDolphins(clock, true), 300);
 if (params.has("whale")) setTimeout(() => startWhale(clock, true), 300);
@@ -2932,6 +2936,5 @@ if (TREE_MODE) {
 })();
 </script>
 <script src="night-sky.js"></script>
-<script src="sky-events.js"></script>
 </body>
 </html>
