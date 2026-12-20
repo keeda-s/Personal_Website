@@ -769,6 +769,126 @@
     split.children.forEach((c) => { if (!c.userData.d) return; const u = c.userData, k = smooth((G - .02 - u.sp * .03) / .05);
       c.visible = k > .01; c.position.set(Math.sin(u.a) * (gap + u.d * k), .2 - .05 * k - u.d * .25 * k, Math.cos(u.a) * u.d * k * .6 + .1); c.scale.setScalar(u.s * (.5 + .5 * k)); });
   };
+  // ---------- ?realtree: a scanned tree (Poly Haven, CC0) instead of the generated one, grown by a number ----------
+  // Every vertex carries how far it is from the foot of the trunk along the wood (worked out offline), the point at the
+  // middle of its branch, and which main stem it belongs to. A uniform says how grown the tree is: wood past that is not
+  // there yet, wood near the front is thin, leaves open once the wood under them has grown. Live stats drive the number.
+  const REAL = params.has("realtree"); let real = null;
+  const RU = { uGrow: { value: 0 }, uGL: { value: new THREE.Vector3(1, 1, 1) }, uFoot: { value: new THREE.Vector3() } };
+  if (REAL) Promise.all(["realtree/realtree.json", "realtree/realtree-leaves.json"].map((u) => fetch(u).then((r) => r.json()))).then(([jw, jl]) => {
+    real = new THREE.Group(); real.position.copy(BASE).add(new THREE.Vector3(0, -.06, 0)); real.rotation.y = .4; scene.add(real);
+    addParts(jw, 0); addParts(jl, 2); }).catch((e) => console.warn("realtree", e));
+  function addParts(j, first) {
+    if (j.foot) RU.uFoot.value.fromArray(j.foot);
+    const raw = atob(j.b64), buf = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+    const B = buf.buffer, lo = j.lo, hi = j.hi, deq = (o, n) => { const q = new Uint16Array(B, o, n * 3), f = new Float32Array(n * 3);
+      for (let i = 0; i < n * 3; i++) { const k = i % 3; f[i] = lo[k] + q[i] / 65535 * (hi[k] - lo[k]); } return f; };
+    const names = ["island_tree_02", "island_tree_02_branches", "island_tree_02_leaves"];
+    j.parts.forEach((h, pj) => {
+      const pi = first + pj, g = new THREE.BufferGeometry(), n = h.n, leafy = pi === 2;
+      g.setAttribute("position", new THREE.BufferAttribute(deq(h.pos, n), 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(B, h.nor, n * 3), 3, true));
+      const uh = new Uint16Array(B, h.uv, n * 2), uf = new Float32Array(n * 2); for (let i = 0; i < n * 2; i++) uf[i] = THREE.DataUtils.fromHalfFloat(uh[i]);
+      g.setAttribute("uv", new THREE.BufferAttribute(uf, 2));
+      g.setAttribute("aOrd", new THREE.BufferAttribute(new Uint16Array(B, h.ordr, n), 1, true));
+      g.setAttribute("aCen", new THREE.BufferAttribute(deq(h.cen, n), 3));
+      for (const k of ["a1", "a2", "a3"]) if (h[k] !== undefined) g.setAttribute("aA" + k[1], new THREE.BufferAttribute(deq(h[k], n), 3));
+      g.setAttribute("aLab", new THREE.BufferAttribute(Float32Array.from(new Uint8Array(B, h.lab, n), (v) => [0, 3, 2, 1][v]), 1));   // the biggest stem is Looksy's, the smallest the next project's
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(B, h.idx, h.ni), 1));
+      const nm = names[pi], arm = tx(`realtree/${nm}_arm_1k.jpg`);
+      const m = new THREE.MeshStandardMaterial({ map: tx(`realtree/${nm}_diff_1k.jpg`, true), normalMap: tx(`realtree/${nm}_nor_gl_1k.jpg`), roughnessMap: arm, aoMap: arm, metalness: 0, side: leafy ? THREE.DoubleSide : THREE.FrontSide });
+      [m.map, m.normalMap, arm].forEach((t) => { t.flipY = false; });
+      const grow = (sh, depth) => {
+        Object.assign(sh.uniforms, RU, { uT: UG.uT, uWind: UG.uWind });
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aOrd, aLab; attribute vec3 aCen" + (leafy ? "" : ", aA1, aA2, aA3") + "; uniform float uGrow, uT, uWind; uniform vec3 uGL, uFoot; varying float vCut;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            float gw = uGrow * (aLab < .5 ? 1. : aLab < 1.5 ? uGL.x : aLab < 2.5 ? uGL.y : uGL.z);
+            ${leafy ? "float k = smoothstep(.0, .08, gw - aOrd); transformed = aCen + (transformed - aCen) * k; vCut = k - .002;"
+                    : `vCut = gw - aOrd + .08;   // a little past the growing tip, nothing: no webs stretched to wood not yet grown
+            if (gw >= aOrd) { float k = clamp((gw - aOrd) / .14, 0., 1.); transformed = aCen + (transformed - aCen) * mix(.1, 1., k * k * (3. - 2. * k)); }
+            else {   // not grown yet: it sits on its own branch's path at the growing tip, so the branch pushes out rather than being cut
+              float f = clamp(gw / max(aOrd, 1e-4), 0., 1.) * 4.;
+              transformed = f < 1. ? mix(uFoot, aA1, f) : f < 2. ? mix(aA1, aA2, f - 1.) : f < 3. ? mix(aA2, aA3, f - 2.) : mix(aA3, aCen, f - 3.); }`}
+            // a breath of wind: the crown sways a few millimetres, the leaves flutter a little more
+            float hw = max(aCen.y - .5, 0.);
+            transformed.x += sin(uT * .6 + aCen.x * .7) * .0035 * uWind * hw;
+            transformed.z += sin(uT * .45 + aCen.z * .9 + 1.3) * .0025 * uWind * hw;
+            ${leafy ? "transformed.y += sin(uT * 2.7 + aCen.x * 13. + aCen.z * 7.) * .004 * uWind * hw;" : ""}`);
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vCut;").replace("void main() {", "void main() {\n  if (vCut < 0.) discard;");
+        if (leafy && !depth) { sh.uniforms.uDay = UG.uDay; sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uDay;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.22, .28, .1) * uDay;   // light through the leaves"); }
+      };
+      m.onBeforeCompile = (sh) => grow(sh, false);
+      const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+      const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); dm.onBeforeCompile = (sh) => grow(sh, true); mesh.customDepthMaterial = dm;
+      real.add(mesh);
+    });
+  }
+
+  // ---------- ?juniper: a modelled juniper (6 limbs, each with its own foliage) in place of the generated tree ----------
+  // Packed offline from the GLB (juniper-prep.py): quantized meshes and resized textures. The trunk stays still; each limb
+  // swings a little about where it meets the trunk, and the sprays on it flutter on their own.
+  const JUN = !params.has("gentree") && !params.has("realtree"); let jun = null; const jLimbs = [];   // the juniper is the island's tree; ?gentree brings back the generated one
+  const JS = +(params.get("jscale") || 19);
+  if (JUN) fetch("juniper/juniper.json").then((r) => r.json()).then((j) => {
+    const raw = atob(j.b64), buf = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+    const B = buf.buffer, T = {}, tex = (n, srgb) => T[n + srgb] || (T[n + srgb] = (() => { const t = tx("juniper/" + n, srgb); t.flipY = false; return t; })());
+    jun = new THREE.Group(); jun.position.copy(BASE).add(new THREE.Vector3(+(params.get("jx") || 0), +(params.get("jy") || -1.05), +(params.get("jz") || -.5)));
+    jun.rotation.y = +(params.get("jry") || 0); jun.scale.setScalar(JS); scene.add(jun);
+    const nodes = {};
+    for (const h of j.parts) {
+      const g = new THREE.BufferGeometry(), n = h.n, lo = h.lo, hi = h.hi, q = new Uint16Array(B, h.pos, n * 3), p = new Float32Array(n * 3);
+      for (let i = 0; i < n * 3; i++) { const k = i % 3; p[i] = lo[k] + q[i] / 65535 * (hi[k] - lo[k]); }
+      g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(B, h.nor, n * 3), 3, true));
+      const uh = new Uint16Array(B, h.uv, n * 2), uf = new Float32Array(n * 2); for (let i = 0; i < n * 2; i++) uf[i] = THREE.DataUtils.fromHalfFloat(uh[i]);
+      g.setAttribute("uv", new THREE.BufferAttribute(uf, 2));
+      if (h.col !== undefined) g.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(B, h.col, n * 3), 3, true));
+      g.setIndex(new THREE.BufferAttribute(h.i16 ? new Uint16Array(B, h.idx, h.ni) : new Uint32Array(B, h.idx, h.ni), 1));
+      const M = h.mat, leafy = M.alpha;
+      const m = new THREE.MeshStandardMaterial({ map: tex(M.map, true), normalMap: tex(M.normal), normalScale: new THREE.Vector2(M.nscale, M.nscale), roughnessMap: tex(M.rough),
+        metalness: 0, vertexColors: h.col !== undefined, side: THREE.DoubleSide, alphaTest: leafy ? M.cut : 0, clippingPlanes: h.name === "rock" ? rockMat.clippingPlanes : null });
+      if (h.name === "rock") m.color.setRGB(1.75, 1.45, 1.35);   // the granite of the island, not grey
+      const patch = (sh, depth) => {
+        if (!leafy) return;
+        sh.uniforms.uT = UG.uT; sh.uniforms.uWind = UG.uWind;
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uT, uWind; varying float vVar;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            // each spray flutters on its own; the far end of the limb's pad moves more than the part near the trunk
+            vec3 cell = floor(position * 90.);
+            float ph = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.283;
+            float reach = clamp(length(position.xz) / .12, 0., 1.);
+            float gst = .6 + .4 * sin(uT * .9 + position.x * 20.);
+            vVar = fract(sin(dot(floor(position * 38.), vec3(41.3, 289.1, 97.7))) * 15731.743);
+            transformed += vec3(sin(uT * 3.1 + ph), .6 * sin(uT * 2.3 + ph * 1.7), .7 * cos(uT * 2.7 + ph)) * .0009 * uWind * (.4 + .6 * reach) * gst;`);
+        if (!depth) { sh.uniforms.uDay = UG.uDay; sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uDay; varying float vVar;")
+          .replace("#include <map_fragment>", `#include <map_fragment>
+            // calmer, bluer juniper green, and no two sprays quite the same shade
+            { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .55, .15));
+              c = mix(vec3(l), c, .5) * vec3(.84, .97, 1.);
+              c *= .7 + .55 * vVar; c = mix(c, c * vec3(1.12, 1.06, .78), smoothstep(.75, 1., vVar) * .5);
+              diffuseColor.rgb = c; }`)
+          .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.10, .14, .05) * uDay;   // light through the sprays"); }
+      };
+      m.onBeforeCompile = (sh) => patch(sh, false);
+      if (h.name === "rock" && !params.has("jownrock")) { const c = g.getAttribute("color"); if (c) { const a = new Float32Array(c.count * 3); for (let i = 0; i < c.count * 3; i++) a[i] = .35 + .55 * Math.min(1, (c.array[i] / 255 - .13) / .6); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); } }
+      const mesh = new THREE.Mesh(g, h.name === "rock" && !params.has("jownrock") ? rockMat : m); mesh.name = h.name; mesh.castShadow = mesh.receiveShadow = true;
+      if (leafy) { const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: M.cut }); dm.onBeforeCompile = (sh) => patch(sh, true); mesh.customDepthMaterial = dm; }
+      mesh.position.fromArray(h.t); nodes[h.name] = mesh; mesh.userData.kids = h.children;
+      if (/^limb_/.test(h.name)) { mesh.userData.ph = jLimbs.length * 1.7; jLimbs.push(mesh); }
+    }
+    for (const k in nodes) for (const c of nodes[k].userData.kids) nodes[k].add(nodes[c]);
+    for (const k of ["rock", "roots", "trunk"]) if (nodes[k]) jun.add(nodes[k]);
+    if (params.has("jnorock") && nodes.rock) nodes.rock.visible = false;
+  }).catch((e) => console.warn("juniper", e));
+  const stepJuniper = (t) => {
+    // limbs: pushed by passing gusts, springing back; a fraction of a degree, the trunk itself stays put
+    const w = UG.uWind.value;
+    for (const l of jLimbs) { const g = .55 + .45 * Math.sin(t * .35 + l.userData.ph * .6) * Math.sin(t * .23 + 1.1);
+      l.rotation.z = (.006 * g + .004 * Math.sin(t * 1.9 + l.userData.ph)) * w;
+      l.rotation.x = .003 * Math.sin(t * 1.4 + l.userData.ph * 1.3) * w * g; }
+    for (const c of tree.children) c.visible = false; split.visible = false;
+  };
+
   // ---------- the first seconds: inside the rock, seen side-on, as if the stone were cut through ----------
   // A cut face through the seed: granite, a hairline crack up to the surface, the seed in a pocket of grit. The root goes
   // down first, then the shoot pushes up the crack, bent over in a hook to protect its tip, opens it, breaks the surface,
@@ -869,9 +989,9 @@
   // first visit: it grows from a sprout while the camera pulls back; later visits: it grows from where you last saw it
   const KEY = "island-tree-v1";
   let last = null; try { last = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {}
-  const intro = { on: params.has("grow") || (!last && !params.has("p") && !params.has("nogrow")), t: 0, len: 16, skip: false };
+  const intro = { on: !JUN && (params.has("grow") || (!last && !params.has("p") && !params.has("nogrow"))), t: 0, len: 16, skip: false };
   if (intro.on) document.body.classList.add("tree-intro");
-  const regrow = { on: !intro.on && !!last && !params.has("nogrow"), t: 0, len: 4.5, from: last };
+  const regrow = { on: !JUN && !intro.on && !!last && !params.has("nogrow"), t: 0, len: 4.5, from: last };
   if (intro.on) cur.G = 0;
   else if (regrow.on) { cur.G = clamp(last.G, 0, G_MAX); cur.gp = last.gp ? last.gp.slice() : cur.gp; }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ G: cur.G, gp: cur.gp, t: Date.now() })); } catch (e) {} };
@@ -951,6 +1071,9 @@
         // turn the camera so the sprout stays exactly where the painting's lens puts it
         if (wE > 0) camera.quaternion.setFromUnitVectors(aim.clone().sub(CAM0).normalize(), aim.clone().sub(camera.position).normalize());
       } else camera.position.copy(CAM0);
+      if (jun) stepJuniper(UG.uT.value);
+      if (real) { const k = clamp(cur.G, 0, 1); RU.uGrow.value = k * 1.12; RU.uGL.value.set(...[0, 1, 2].map((i) => mix(.8, 1, clamp((cur.gp[i] || 0) / 1.2, 0, 1))));
+        real.scale.setScalar(1.5 * mix(.3, 1, smooth(cur.G / 1.1))); for (const c of tree.children) c.visible = false; }
       // inside the stone: side-on to the cut face, then up out of it into the close-up
       const tA = intro.on ? intro.t : 99;
       if (tA < SEC) {
