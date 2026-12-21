@@ -612,7 +612,7 @@ function ledger(p) {
     if (e.to === 'build' && !first[e.key]) first[e.key] = e.t;
     if (e.to === 'ship' && first[e.key]) lead.push(e.t - first[e.key]);
     const w = e.mark ? e.by : e.to === 'build' ? e.who : null; if (w) who[short(w)] = (who[short(w)] || 0) + 1;
-    const h = span - 1 - Math.floor((UNTIL - e.t) / 36e5); if (h >= 0 && h < span) hours[h]++;
+    if (e.t >= SINCE && e.t <= UNTIL) hours[clamp(span - 1 - Math.floor((UNTIL - e.t) / 36e5), 0, span - 1)]++;   // both ends of the window are inside it: the first and the last cell
   }
   lead.sort((a, b) => a - b);
   return {span, moves: ev.length, last: ev.length ? ev[ev.length - 1].t : null, fresh: n(e => e.from === null), taken: n(e => e.to === 'build'), plated: n(e => e.to === 'review'), ok: n(e => e.mark && e.mark !== 'bounce'), back: n(e => e.mark === 'bounce'), served: n(e => e.to === 'ship'),
@@ -633,8 +633,8 @@ function books() {
     const nowT = el('div', 'bts'), dayT = el('div', 'bts'), waiting = at('backlog').filter(t => t.p === p.i).length + p.backlog;
     for (const [lab, v] of nowOf(p)) nowT.append(tile(v, lab, lab === 'Waiting on you' && v ? 'you' : ''));
     nowT.append(tile(waiting, 'Not started'));
-    dayT.append(tile(L.fresh, 'New issues'), tile(L.taken, 'Picked up'), tile(L.plated, 'Sent for review'), tile(L.ok, 'Approvals'), tile(L.back, 'Sent back', L.back ? 'bad' : ''), tile(L.served, 'Merged', L.served ? 'good' : ''));
-    if (L.lead !== null) dayT.append(tile(ago(L.lead), 'Pick-up to merge, typical'));
+    dayT.append(tile(L.fresh, 'New issues'), tile(L.taken, 'Picked up'), tile(L.plated, 'Sent for review'), tile(L.ok, 'Approvals'), tile(L.back, 'Sent back', L.back ? 'bad' : ''), tile(L.served, 'Completed', L.served ? 'good' : ''));
+    if (L.lead !== null) dayT.append(tile(ago(L.lead), 'Pick-up to done, typical'));
     const strip = el('div', 'hrs'), top = Math.max(1, ...L.hours); strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', `Moves in each of the last ${L.span} hours, oldest first: ${L.hours.join(', ')}`);
     L.hours.forEach((c, i) => { const cell = el('i'); cell.style.background = p.color; cell.style.opacity = c ? (.25 + .75 * c / top).toFixed(2) : .07; cell.title = `${c} move${c === 1 ? '' : 's'}, ${L.span - i} h ago`; strip.append(cell); });
     const ends = el('div', 'hrl'); ends.append(el('span', '', `${L.span} h ago`), el('span', '', 'busier is brighter'), el('span', '', 'now'));
@@ -762,9 +762,13 @@ function modeUI() {
   for (const id of ['spd', 'scrub', 'live']) $(id).hidden = !looking;
   $('play').hidden = !looking && playing; $('look').hidden = looking || !EV.length;
 }
-function lookBack() { const from = UNTIL - RULES.replayH * 36e5, k = EV.findIndex(e => e.t >= from);
-  if (k < 0) { toast = {txt: `Nothing moved in the last ${RULES.replayH} hours.`, t: 0, kind: ''}; return; }   // nothing inside the window: nothing older is replayed
-  reset(k); live = false; looking = true; playing = true; if (speed < 4) speed = 4; modeUI(); }
+// Where a replay starts: the first line inside the last hours (?hours= or replayH). Nothing inside
+// them means the end of the list: it has all happened already, and nothing older is replayed.
+const replayHours = () => +new URLSearchParams(location.search).get('hours') || RULES.replayH;
+function replayFrom() { const from = UNTIL - replayHours() * 36e5, k = EV.findIndex(e => e.t >= from); return k < 0 ? EV.length : k; }
+function lookBack() { const k = replayFrom();
+  if (k >= EV.length) { toast = {txt: `Nothing moved in the last ${replayHours()} hours.`, t: 0, kind: ''}; return; }
+  reset(k); live = false; looking = true; playing = true; speed = 4; modeUI(); }
 
 /* ---------- boot ---------- */
 let ready = false, last = performance.now();
@@ -791,7 +795,7 @@ function take(feed, first) {
   LOCKED = !!feed.teaser;
   const done = applied; ingest(feed); cast();
   if (first) { const fresh = polled && Date.now() - GEN < RULES.freshMin * 6e4 && params.get('mode') !== 'replay';
-    if (fresh) { reset(EV.length); live = true; looking = false; } else { looking = true; const from = UNTIL - (+params.get('hours') || RULES.replayH) * 36e5, k = EV.findIndex(e => e.t >= from); reset(k < 0 ? EV.length : k); live = false; }   // nothing inside the replay hours: it has all happened already
+    if (fresh) { reset(EV.length); live = true; looking = false; } else { looking = true; reset(replayFrom()); live = false; }   // nothing inside the replay hours: it has all happened already
   } else {
     // What a ticket IS comes from its lines in time order: every line that has played, and any late
     // line older than one of that ticket's played lines (a project back from a missed poll, a move
@@ -818,7 +822,9 @@ layout();
 if (narrow) { follow = true; kz = 1; $('view').setAttribute('aria-pressed', true); $('view').textContent = 'Close up'; }   // a phone starts close up; the whole kitchen is one tap away
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing = false; }
 const imgs = [bg, ...Object.values(IMG)];
-Promise.all([load(true), ...imgs.map(i => new Promise(r => { if (i.complete && i.naturalWidth) r(); else { i.onload = r; i.onerror = r; } })), document.fonts && document.fonts.load ? document.fonts.load('20px Inter').catch(() => {}) : 0]).then(() => { ready = true; modeUI(); });
+// A page that opens in a hidden tab asks for nothing until someone looks at it
+const seen = () => new Promise(r => { if (!document.hidden) return r(); const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); });
+Promise.all([seen().then(() => load(true)), ...imgs.map(i => new Promise(r => { if (i.complete && i.naturalWidth) r(); else { i.onload = r; i.onerror = r; } })), document.fonts && document.fonts.load ? document.fonts.load('20px Inter').catch(() => {}) : 0]).then(() => { ready = true; modeUI(); });
 requestAnimationFrame(frame);
-window.__k = {get evi() { return evi; }, get n() { return EV.length; }, get live() { return live; }, set speed(v) { speed = v; }, set follow(v) { follow = v; }, reset, get clk() { return clk; }, set clk(v) { clk = v; }, get chars() { return CH.map(a => ({id: a.id, x: Math.round(a.x), s: a.st.s, idle: Math.round(a.idleMin), why: a.st.why})); }, get alerts() { return ALERTS; }, get tickets() { return ORDER.map(k => ({key: k, state: T[k].state, holder: T[k].holder})); }, get stats() { return stats; }, get hits() { return hits; }};
+window.__k = {get evi() { return evi; }, get n() { return EV.length; }, get live() { return live; }, set speed(v) { speed = v; modeUI(); }, set follow(v) { follow = v; }, reset, get clk() { return clk; }, set clk(v) { clk = v; }, get chars() { return CH.map(a => ({id: a.id, x: Math.round(a.x), s: a.st.s, idle: Math.round(a.idleMin), why: a.st.why})); }, get alerts() { return ALERTS; }, get tickets() { return ORDER.map(k => ({key: k, state: T[k].state, holder: T[k].holder})); }, get stats() { return stats; }, get hits() { return hits; }};
 })();
