@@ -94,8 +94,8 @@
   // [x, y, half width, half height, Z, depth/width, seed, squareness]
   const ROCKS = [
     [1787, 872, 118, 232, 10.5, .85, 1, .5],       // the tall upright on the right, its foot sunk deep in the base so it stands
-    [1500, 742, 104, 62, 10.4, .95, 2, .9, .3],         // the round one on top
-    [1333, 676, 74, 58, 10.5, .95, 3, .85, .25],         // the small egg at the top
+    // removed (keeda 21 Dec: the tree stands on top of the island): [1500, 742, 104, 62, 10.4, .95, 2, .9, .3],         // the round one on top
+    // removed (keeda 21 Dec: the tree stands on top of the island): [1333, 676, 74, 58, 10.5, .95, 3, .85, .25],         // the small egg at the top
     [1593, 860, 112, 100, 10.0, .9, 4, .75],       // the one between them
     [1262, 800, 112, 84, 9.9, 1, 5, .7],           // the big block under the top
     [1150, 772, 122, 72, 9.6, 1, 6, .8],           // the tree's rock, brought forward so its roots can be seen pouring over it
@@ -105,7 +105,7 @@
     [1425, 850, 120, 86, 9.85, 1, 10, .7],        // under the round one
     [1665, 796, 76, 56, 10.7, 1, 27, .85, .3],          // tucked between the round one and the tall one
     [1215, 905, 150, 72, 9.45, 1, 9, .72],         // the front of the pile
-    [1420, 718, 60, 40, 10.75, 1, 26, .85, .35],         // behind the egg
+    // removed (keeda 21 Dec: the tree stands on top of the island): [1420, 718, 60, 40, 10.75, 1, 26, .85, .35],         // behind the egg
     // the base the boulders sit on: two broad, low masses of granite, split into sheets along the grain
     [1210, 996, 470, 66, 10.0, .32, 50, .5, .85], [1760, 996, 330, 60, 10.1, .32, 51, .55, .8],
     // a few small stones at the waterline
@@ -969,10 +969,10 @@
             { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .5, .2)); diffuseColor.rgb = mix(c, vec3(l) * vec3(1., .9, .84) * .62, smoothstep(0., .01, vSk) * .9); }`);
         if (kind === "petals") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
             // paler, softer pink than the texture alone reads in sunlight, each flower a little different
-            { vec3 c = diffuseColor.rgb; c = mix(c, vec3(1., .8, .87), .3) * (.95 + .2 * vVar) * (1. + .12 * vFl); diffuseColor.rgb = c; }`);
+            { vec3 c = diffuseColor.rgb; c = mix(c, vec3(1., .58, .74), .38) * (.92 + .2 * vVar) * (1. + .12 * vFl); diffuseColor.rgb = c; }   // a richer cherry pink`);
         if (kind === "leaves") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
-            { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .55, .15)); c *= vec3(1.08, 1.18, .95) * (.9 + .35 * vVar) * (1. + .18 * vFl); diffuseColor.rgb = c; }   // a leaf tipping on its stalk catches the light`);
-        if (!depth) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + (kind !== "bark" ? "totalEmissiveRadiance += diffuseColor.rgb * vec3(.28, .24, .2) * uDay;   // light through petals and leaves\n" : "") + "totalEmissiveRadiance += (diffuseColor.rgb * .5 + vec3(.14, .1, .04)) * vGlow * .6;   // its star is hovered: the limb lights up");
+            { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .55, .15)); c = mix(c, vec3(l) * vec3(.55, 1.05, .42), .45) * vec3(.82, 1.08, .68) * (.82 + .32 * vVar) * (1. + .18 * vFl); diffuseColor.rgb = c; }   // deeper, fresher green   // a leaf tipping on its stalk catches the light`);
+        if (!depth) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + (kind !== "bark" ? (kind === "leaves" ? "totalEmissiveRadiance += diffuseColor.rgb * vec3(.16, .26, .1) * uDay;   // sun through the leaves, green\n" : "totalEmissiveRadiance += diffuseColor.rgb * vec3(.3, .22, .24) * uDay;   // light through the petals\n") : "") + "totalEmissiveRadiance += (diffuseColor.rgb * .5 + vec3(.14, .1, .04)) * vGlow * .6;   // its star is hovered: the limb lights up");
       };
       m.onBeforeCompile = (sh) => patch(sh, false); m.customProgramCacheKey = () => "sak-" + kind;   // the same patch text for every part: without a key three would share one program
       const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
@@ -1145,8 +1145,8 @@
       [L.x, L.y, L.z].forEach((l, i) => { lim[l] = TM[ks[i]].leaves; blo[l] = TM[ks[i]].flowers; });
       const e = Math.min(1, (sakDt || .016) * .35), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e;
       U.set(ease(U.x, lim[1]), ease(U.y, lim[2]), ease(U.z, lim[3]), ease(U.w, lim[4])); SKU.uLeaf5.value = ease(SKU.uLeaf5.value, lim[5]);
-      // flowers come after the leaves: a limb only blooms once it is in leaf
-      Bv.set(ease(Bv.x, blo[1] * smooth(U.x / .3)), ease(Bv.y, blo[2] * smooth(U.y / .3)), ease(Bv.z, blo[3] * smooth(U.z / .3)), ease(Bv.w, blo[4] * smooth(U.w / .3))); SKU.uBloom5.value = ease(SKU.uBloom5.value, blo[5] * smooth(SKU.uLeaf5.value / .3));
+      // flowers don't wait for leaves: a finished project with many users is a bare limb in full bloom
+      Bv.set(ease(Bv.x, blo[1]), ease(Bv.y, blo[2]), ease(Bv.z, blo[3]), ease(Bv.w, blo[4])); SKU.uBloom5.value = ease(SKU.uBloom5.value, blo[5]);
     }
     // the air is mostly still; every so often (10-20 s apart) a gust comes through: it builds over a second and dies away over a few
     const GP = +(params.get("gustp") || 15); let gu = 0;
