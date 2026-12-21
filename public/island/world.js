@@ -905,7 +905,7 @@
     // every limb starts bare and fills in toward its project's numbers (stepSakura eases them), so a visit opens on the tree coming into leaf
     SKU.uBloom.value.setScalar(0); SKU.uBloom5.value = 0; SKU.uLeaf.value.setScalar(0); SKU.uLeaf5.value = 0;
     sak = new THREE.Group(); sak.position.copy(BASE).add(new THREE.Vector3(+(params.get("jx") || 0), +(params.get("jy") || -.7), +(params.get("jz") || .05)));
-    sak.rotation.y = +(params.get("jry") ?? 0); sak.scale.setScalar(+(params.get("jscale") || 18)); scene.add(sak);   // turned side-on so the long limbs read across the page, not into the distance
+    sak.rotation.y = +(params.get("jry") ?? -.5); sak.scale.setScalar(+(params.get("jscale") || 18)); scene.add(sak);   // turned side-on so the long limbs read across the page, not into the distance
     if (j.C) { sakC = j.C.map((c) => new THREE.Vector3(c[0], c[1] / .6, c[2]));
       // the biggest two limbs are Looksy's and Rig2Rescue's: Looksy's star is on the left, so it takes the left one; the smallest is the next project's
       const sx = (c) => c.x * Math.cos(sak.rotation.y) + c.z * Math.sin(sak.rotation.y), a = sx(sakC[0]) <= sx(sakC[1]) ? 1 : 2; SKU.uLabOf.value.set(a, 3 - a, j.C.length); }
@@ -1122,7 +1122,12 @@
   // next) overrides both, for previews; TREE.metrics({ looksy: { leaves, flowers }, ... }) sets them live.
   const TM = { looksy: { leaves: .55, flowers: .25 }, rig2rescue: { leaves: .45, flowers: 0 }, next: { leaves: .12, flowers: 0 } };
   const lg = (x, full) => clamp(Math.log10(1 + Math.max(0, x || 0)) / Math.log10(1 + full), 0, 1);
-  const setTM = (o) => { for (const k of ["looksy", "rig2rescue", "next"]) if (o && o[k]) for (const f of ["leaves", "flowers"]) if (typeof o[k][f] === "number") TM[k][f] = clamp(o[k][f], 0, 1); };
+  let TMlive = null;   // while a preview shows a look, the real numbers wait here
+  const preview = (o) => {
+    if (o) { if (!TMlive) TMlive = JSON.parse(JSON.stringify(TM)); for (const k in TM) { TM[k].leaves = o.leaves; TM[k].flowers = o.flowers; } }
+    else if (TMlive) { for (const k in TM) Object.assign(TM[k], TMlive[k]); TMlive = null; }
+  };
+  const setTM = (o) => { if (TMlive) { const t = TM; for (const k of ["looksy", "rig2rescue", "next"]) if (o && o[k]) Object.assign(TMlive[k], o[k]); return; } for (const k of ["looksy", "rig2rescue", "next"]) if (o && o[k]) for (const f of ["leaves", "flowers"]) if (typeof o[k][f] === "number") TM[k][f] = clamp(o[k][f], 0, 1); };
   if (params.has("work") || params.has("use")) {
     const w = (params.get("work") || "").split(",").map(Number), u = (params.get("use") || "").split(",").map(Number);
     ["looksy", "rig2rescue", "next"].forEach((k, i) => { if (!isNaN(w[i]) && params.get("work")) TM[k].leaves = clamp(w[i], 0, 1); if (!isNaN(u[i]) && params.get("use")) TM[k].flowers = clamp(u[i], 0, 1); });
@@ -1143,7 +1148,7 @@
       const av = (f) => (TM.looksy[f] + TM.rig2rescue[f]) / 2 * .8;
       for (let l = 1; l <= 5; l++) { lim[l] = av("leaves"); blo[l] = av("flowers"); }
       [L.x, L.y, L.z].forEach((l, i) => { lim[l] = TM[ks[i]].leaves; blo[l] = TM[ks[i]].flowers; });
-      const e = Math.min(1, (sakDt || .016) * .35), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e;
+      const e = Math.min(1, (sakDt || .016) * (TMlive ? 1.5 : .35)), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e;
       U.set(ease(U.x, lim[1]), ease(U.y, lim[2]), ease(U.z, lim[3]), ease(U.w, lim[4])); SKU.uLeaf5.value = ease(SKU.uLeaf5.value, lim[5]);
       // flowers don't wait for leaves: a finished project with many users is a bare limb in full bloom
       Bv.set(ease(Bv.x, blo[1]), ease(Bv.y, blo[2]), ease(Bv.z, blo[3]), ease(Bv.w, blo[4])); SKU.uBloom5.value = ease(SKU.uBloom5.value, blo[5]);
@@ -1312,6 +1317,7 @@
     seek(t) { intro.on = true; intro.hold = true; intro.t = t; },   // for checking the close-up frame by frame
     replay() { intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
     metrics(o) { setTM(o); },
+    preview(o) { preview(o); },
     tip(i) { if (sak && sakC) { const l = [0, SKU.uLabOf.value.x, SKU.uLabOf.value.y, SKU.uLabOf.value.z][i]; const c = sakC[l - 1]; return c ? toScreen(sak.localToWorld(c.clone())) : null; }
       const t = tips[i]; if (!t) return null; return toScreen(tree.localToWorld(new THREE.Vector3(...t))); },
     frame(o) {
