@@ -1,9 +1,22 @@
 {
   "version": 1,
-  "updated": "2026-12-20T22:55:00Z",
+  "updated": "2026-12-21T22:46:00Z",
   "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
+    {
+      "id": "starship-flight16-double-catch",
+      "kind": "launch",
+      "title": "Starship ship catch attempt",
+      "blurb": "The launch tower in Texas has already caught Starship's booster. Next it tries to catch the ship, now in orbit. That would make it the first orbital rocket ever recovered whole.",
+      "when": "Wed 23 Dec, about 3:45 am",
+      "start": "2026-12-21T22:00:00Z",
+      "end": "2026-12-22T21:00:00Z",
+      "peak": "2026-12-22T19:44:00Z",
+      "strength": 0.8,
+      "scene": { "at": [0.72, 0.2] },
+      "source": "https://www.teslarati.com/spacex-starship-flight-16-booster-catch/"
+    },
     {
       "id": "supermoon-2026-12",
       "kind": "supermoon",
@@ -17,17 +30,17 @@
       "source": "https://watchers.news/epicenter/decembers-supermoon-will-be-the-closest-full-moon-since-2018-but-the-difference-from-a-regular-full-moon-is-subtle/"
     },
     {
-      "id": "starship-flight16-double-catch",
-      "kind": "launch",
-      "title": "Starship double catch",
-      "blurb": "SpaceX will try to catch both halves of Starship with the launch tower in Texas: the booster minutes after liftoff, the ship about 22 hours later. It would be the first orbital rocket fully recovered.",
-      "when": "Tue 22 Dec, 5 am liftoff",
-      "start": "2026-12-19T23:00:00Z",
-      "end": "2026-12-23T23:00:00Z",
-      "peak": "2026-12-21T21:00:00Z",
+      "id": "moon-jupiter-2026-12-27",
+      "kind": "conjunction",
+      "title": "Moon brushes Jupiter",
+      "blurb": "From Perth, the Moon slides about half a degree from Jupiter, roughly its own width. Look low in the east-north-east from 11 pm on Sunday; the bright point beside the Moon is the planet.",
+      "when": "Sun 27 Dec, 11 pm to 1 am",
+      "start": "2026-12-27T10:00:00Z",
+      "end": "2026-12-27T21:00:00Z",
+      "peak": "2026-12-27T15:42:00Z",
       "strength": 0.6,
-      "scene": { "at": [0.72, 0.2] },
-      "source": "https://spaceflightnow.com/2026/12/20/live-coverage-spacex-attempts-full-rocket-recovery-with-starship-flight-16/"
+      "scene": { "at": [0.3, 0.24] },
+      "source": "https://sky-tonight.com/object/close-approach/Jupiter-Moon-2026-12-27"
     }
   ]
 }
