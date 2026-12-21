@@ -152,10 +152,14 @@
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uFlash * .6;");
   };
   // a rounded block: a sphere pushed toward a box, then weathered
+  const RV2 = params.get("rockv") !== "1";   // ?rockv=1: the earlier, rounder boulders
   function boulder(rx, ry, rz, seed, sq, detail, ter) {
     const g = new THREE.IcosahedronGeometry(1, detail), P = g.getAttribute("position"), src = P.clone(), R = rng(seed);
-    const o = [R() * 50, R() * 50, R() * 50], e = 2 + .9 * sq;
+    const o = [R() * 50, R() * 50, R() * 50], e = 2 + (RV2 && !ter ? 1.25 : .9) * sq, lean = ((L) => [(L() - .5) * .14, (L() - .5) * .1])(rng(seed + 999));
     const cuts = []; for (let k = 0, nk = 3 + (R() * 4 | 0); k < nk; k++) { const v = norm([R() * 2 - 1, R() * 1.6 - .5, R() * 2 - 1]); cuts.push([...v, .74 + R() * .2]); }
+    if (RV2 && !ter) { const R4 = rng(seed + 4242);   // granite breaks along joints: a flat top and a couple of clean faces down the sides
+      cuts.push([...norm([(R4() - .5) * .3, 1, (R4() - .5) * .3]), .62 + R4() * .14]);
+      for (let k = 0; k < 2; k++) { const a = R4() * 6.283; cuts.push([...norm([Math.cos(a), (R4() - .5) * .4, Math.sin(a)]), .7 + R4() * .12]); } }
     const hash = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
     const vn = (x, y, z) => { const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz;
       const s = (t) => t * t * (3 - 2 * t), a = s(fx), b = s(fy), c = s(fz);
@@ -166,15 +170,19 @@
       // superellipsoid: squarer sides and flatter tops, rounded edges
       const k = Math.pow(Math.pow(Math.abs(x), e) + Math.pow(Math.abs(y), e) + Math.pow(Math.abs(z), e), -1 / e);
       x *= k; y *= k; z *= k;
-      for (const [fx, fy, fz, fd] of cuts) { const ex = x * fx + y * fy + z * fz - fd, W = .1;   // a worn, rounded cut, not a sharp facet
-        const k2 = ex <= -W ? 0 : ex >= W ? ex : (ex + W) * (ex + W) / (4 * W); x -= fx * k2 * .75; y -= fy * k2 * .75; z -= fz * k2 * .75; }
+      for (const [fx, fy, fz, fd] of cuts) { const ex = x * fx + y * fy + z * fz - fd, W = RV2 ? .05 : .1;   // a worn joint face: flat, its edges eased
+        const k2 = ex <= -W ? 0 : ex >= W ? ex : (ex + W) * (ex + W) / (4 * W), kk = RV2 ? .92 : .75; x -= fx * k2 * kk; y -= fy * k2 * kk; z -= fz * k2 * kk; }
+      if (RV2 && !ter) {   // weathered granite: broad at the foot, the top drawn in and leaning a little, the mass uneven
+        const lift = (y + 1) / 2, sh = 1 - .16 * lift * lift; x = x * sh + lean[0] * lift * lift; z = z * sh + lean[1] * lift * lift;
+        const big = vn(x * .8 + o[1], y * .8 + o[0], z * .8 + o[2]) - .5; x *= 1 + big * .22; z *= 1 + big * .22; y *= 1 + big * .1; }
       if (ter) {   // sheets: flat ledges stepping down, each a little undercut, the way granite splits along its grain
         const Lr = 5, t = (y + 1) * Lr / 2 + vn(x * 2 + o[0], 0, z * 2 + o[2]) * .5, f = t - Math.floor(t);
         const yn = (Math.floor(t) + smooth((f - .55) / .45)) * 2 / Lr - 1;
         y = mix(y, yn, ter * .75); const ins = 1 - ter * .09 * (1 - smooth(f / .55)); x *= ins; z *= ins; }
       const n = vn(x * 1.6 + o[0], y * 1.6 + o[1], z * 1.6 + o[2]) * .6 + vn(x * 3.7 + o[1], y * 3.7 + o[2], z * 3.7 + o[0]) * .3 + vn(x * 9 + o[2], y * 9, z * 9) * .1;
       const flute = y > 0 ? .025 * Math.sin(Math.atan2(z, x) * 9 + n * 6) * smooth(y) : 0;   // rain grooves down the tops
-      const d = 1 + (n - .5) * .16 + flute;
+      const pit = RV2 ? -.03 * Math.pow(Math.max(0, vn(x * 6 + o[0], y * 6 + o[1], z * 6 + o[2]) - .62) / .38, 2) * smooth(y + .3) : 0;   // weathering pits on the tops
+      const d = 1 + (n - .5) * (RV2 ? .2 : .16) + flute + pit;
       P.setXYZ(i, x * rx * d, y * ry * d, z * rz * d);
     }
     // smooth shading: the sphere's corners are separate copies per face, so average the face normals of each shared point
@@ -288,16 +296,21 @@
   // The storm's rain is a band that sweeps in from the horizon: its front at distance R.x, its back at R.y, R.z how hard
   // it rains, R.w the wind. Inside the band the rain changes: a few fat drops at the front, then the squall, then it
   // settles and fades to a drizzle at the back (RP: steady level, squall strength, where, how long; fat: the first drops).
-  const UR = { uT: UG.uT, uR: { value: new THREE.Vector4(-1, -1, 0, 0) }, uP: { value: new THREE.Vector4(.4, .6, .2, .15) }, uFat: { value: .6 },
+  const UR = { uT: UG.uT, uDay: UG.uDay, uR: { value: new THREE.Vector4(-1, -1, 0, 0) }, uRv: { value: new THREE.Vector2() }, uP: { value: new THREE.Vector4(.4, .6, .2, .15) }, uFat: { value: .6 },
     uCol: { value: new THREE.Color(.8, .84, .9) }, uFlash: UG.uFlash, uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: 1 } };
   const RAIN_GL = `
-    uniform vec4 uR, uP; uniform float uFat, uT;
-    float rU(float z){ return (z - uR.x) / max(uR.y - uR.x, .001); }
-    float rDens(float z){ float u = rU(z); if (u < 0. || u > 1.) return 0.;
+    uniform vec4 uR, uP; uniform vec2 uRv; uniform float uFat, uT;
+    float rUB(float z, vec2 b){ return (z - b.x) / max(b.y - b.x, .001); }
+    float rU(float z){ return rUB(z, uR.xy); }
+    // the density where a drop was when it left the cloud, age seconds ago: the band has moved on since, but a drop once
+    // fallen keeps falling, all the way to the sea (judging it by the band now made the tail of the storm read as rain rising)
+    float rDensB(float z, vec2 b){ float u = rUB(z, b); if (u < 0. || u > 1.) return 0.;
       float e = smoothstep(0., .03, u) * (1. - smoothstep(.78, 1., u));
       float k = (u - uP.z) / uP.w; float sq = uP.x + uP.y * exp(-k * k);
       float fat = uFat * .35 * (1. - smoothstep(.03, .1, u));
       return e * (sq * smoothstep(.04, .11, u) + fat) * uR.z; }
+    float rDens(float z){ return rDensB(z, uR.xy); }
+    float rDensAt(float z, float age){ return rDensB(z, uR.xy - uRv * age); }
     float rSize(float z){ float u = rU(z); return 1. + uFat * 1.1 * (1. - smoothstep(.03, .12, u)) - .35 * smoothstep(.55, .95, u); }
     float hh(float n){ return fract(sin(n) * 43758.5453); }`;
   let rainOn = false;
@@ -315,11 +328,11 @@
         const float HZ = ${HZ}, F = ${F}, A = ${A.toFixed(5)};
         void main(){
           float z = .45 + 36. * pow(aS.x, 1.35);                       // more of them further off, as in a volume
-          float d = rDens(z);
-          if (aT.x * 1.25 > d) { gl_Position = vec4(2., 2., 2., 1.); return; }
           float sz = rSize(z), v = 4.2 * (.85 + .3 * aS.y) * sqrt(sz);
           float H = min(1. + HZ * F * z + .4, 7.5);                   // from the cloud base (or the top of the frame) down to the sea
           float c = uT * v / H + aS.z, n = floor(c), ph = fract(c);
+          float d = rDensAt(z, ph * H / v);
+          if (aT.x * 1.25 > d) { gl_Position = vec4(2., 2., 2., 1.); return; }
           float wind = uR.w * (1. + .35 * sin(uT * .7 + aS.y * 6.));  // gusting
           float xs = hh(aS.w * 91.7 + n * 7.31);
           float y = H * (1. - ph);
@@ -346,37 +359,48 @@
       for (const s of shells) { const P = s.m.geometry.getAttribute("position"), Nn = s.m.geometry.getAttribute("normal"), nm3 = new THREE.Matrix3().getNormalMatrix(s.m.matrixWorld);
         for (let i = 0; i < P.count; i += 3) { nm.fromBufferAttribute(Nn, i).applyMatrix3(nm3).normalize(); if (nm.y < .6) continue;
           p.fromBufferAttribute(P, i).applyMatrix4(s.m.matrixWorld); if (p.y < .04 || p.z > -8.6) continue; if (R2() < .5) tops.push(p.x, p.y, p.z); } } }
-    const NS = 2600, NR = Math.min(1800, tops.length / 3 | 0), NT = NS + NR;
+    const NS = 12000, NR = Math.min(1800, tops.length / 3 | 0), NT = NS + NR;
     const sg = new THREE.InstancedBufferGeometry(); sg.setAttribute("position", quad.getAttribute("position")); sg.setIndex([0, 1, 2, 2, 1, 3]);
     const ss = new Float32Array(NT * 4), sp = new Float32Array(NT * 3); const R3 = rng(91);
     for (let i = 0; i < NT; i++) { for (let k = 0; k < 4; k++) ss[i * 4 + k] = R3(); if (i >= NS) { const j = (R3() * tops.length / 3 | 0) * 3; sp.set([tops[j], tops[j + 1], tops[j + 2]], i * 3); } else sp.set([0, -9, 0], i * 3); }
     sg.setAttribute("aS", new THREE.InstancedBufferAttribute(ss, 4)); sg.setAttribute("aP", new THREE.InstancedBufferAttribute(sp, 3)); sg.instanceCount = NT;
     const smat = new THREE.ShaderMaterial({ uniforms: UR, transparent: true, depthWrite: false,
       vertexShader: RAIN_GL + `
-        attribute vec4 aS; attribute vec3 aP; uniform vec2 uRes; uniform float uPx; varying float vA, vAge; varying vec2 vQ;
+        attribute vec4 aS; attribute vec3 aP; uniform vec2 uRes; uniform float uPx; varying float vA, vAge, vSeed; varying vec2 vQ;
+        const float LIFE = .34;
         const float A = ${A.toFixed(5)}, F = ${F};
         void main(){
-          float per = .45 + .5 * aS.y, c = uT / per + aS.z, n = floor(c), age = fract(c) * per;
+          float per = .5 + .5 * aS.y, c = uT / per + aS.z, n = floor(c), age = fract(c) * per;
           vec3 p = aP; float onRock = step(-1., aP.y);
-          if (onRock < .5) { float z = sqrt(mix(.6, 900., hh(aS.x * 31.3 + n * 3.7))); p = vec3((hh(aS.w * 17.9 + n * 5.1) - .5) * A * F * z * 1.3, .004, -z); }
+          if (onRock < .5) { float z = mix(.7, 32., pow(hh(aS.x * 31.3 + n * 3.7), 1.5)); p = vec3((hh(aS.w * 17.9 + n * 5.1) - .5) * A * F * z * 1.3, .004, -z); }
           float z = -p.z, d = rDens(z);
-          if (age > .2 || hh(aS.x * 7.7 + n * 1.3) * 1.1 > d) { gl_Position = vec4(2., 2., 2., 1.); return; }
-          float s = .02 * rSize(z) * (.7 + .6 * aS.w);
+          if (age > LIFE || hh(aS.x * 7.7 + n * 1.3) * 1.1 > d) { gl_Position = vec4(2., 2., 2., 1.); return; }
+          float s = (onRock > .5 ? .025 : .06) * rSize(z) * (.7 + .6 * aS.w);
           vec4 mv = viewMatrix * vec4(p, 1.);
           vec4 cp = projectionMatrix * mv;
           float px = max(s * uRes.y / F / max(-mv.z, .01) * 1.05, 2. * uPx);   // never thinner than a pixel and a half
           cp.xy += vec2(position.x, position.y * 1.6 - .2) * px / uRes * cp.w;
           gl_Position = cp;
-          vA = min(1., .35 + s * uRes.y / F / max(-mv.z, .01) / (2. * uPx)) * exp(-z / 30.) * (1. - age / .2) * .9; vAge = age / .2; vQ = position.xy;
+          vA = min(1., .35 + s * uRes.y / F / max(-mv.z, .01) / (2. * uPx)) * exp(-z / 30.) * (1. - age / LIFE) * .95; vAge = age / LIFE; vQ = position.xy; vSeed = aS.w;
         }`,
       fragmentShader: `
-        uniform vec3 uCol; uniform float uFlash; varying float vA, vAge; varying vec2 vQ;
+        uniform vec3 uCol; uniform float uFlash, uDay, uT; varying float vA, vAge, vSeed; varying vec2 vQ;
         void main(){
           vec2 q = vec2(vQ.x, vQ.y * 1.6 - .2);
-          float ring = exp(-pow((length(q * vec2(1., 3.2)) - .25 - .6 * vAge) * 7., 2.)) * step(q.y, .25);   // the ring opening on the water
-          float crown = exp(-q.x * q.x * 30.) * smoothstep(1.2 * (1. - vAge), .0, q.y) * smoothstep(-.1, .1, q.y) * (1. - vAge); // the jet thrown up
-          float a = max(ring * .7, crown) * vA;
-          gl_FragColor = vec4(uCol * 1.15 * (1. + uFlash), a); }` });
+          float ring = exp(-pow((length(q * vec2(1., 3.2)) - .2 - .75 * sqrt(vAge)) * 8., 2.)) * step(q.y, .25) * (1. - vAge);   // the ring opening on the water
+          float cr = clamp(vAge / .45, 0., 1.);                                                              // the jet thrown up, then falling back
+          float jh = 1.1 * sin(3.1416 * cr) ;
+          float crown = exp(-q.x * q.x * 40.) * smoothstep(jh + .05, jh - .25, q.y) * smoothstep(-.1, .05, q.y) * (1. - cr);
+          // a few droplets flung out sideways from the crown
+          float drops = 0.;
+          for (int k = 0; k < 3; k++) { float fk = float(k), dx = (fract(vSeed * 13.7 + fk * .37) - .5) * 1.4 * cr, dy = .25 + (.9 - .3 * fk) * sin(3.1416 * cr) - .1;
+            drops += exp(-dot(q - vec2(dx, dy), q - vec2(dx, dy)) * 260.) * (1. - cr); }
+          float a = max(max(ring * .75, crown), drops) * vA;
+          // at night the disturbed water glows: blue-green sparks of plankton where the drop broke the surface
+          float night = 1. - smoothstep(.1, .3, uDay);
+          float spark = night * (ring * 1.4 + crown * .6) * (.6 + .4 * sin(uT * 23. + vSeed * 40.));
+          vec3 col = uCol * 1.15 * (1. + uFlash) + vec3(.25, .85, 1.) * spark * 1.6;
+          gl_FragColor = vec4(col, min(1., a + spark * vA * .8)); }` });
     const splashes = new THREE.Mesh(sg, smat); splashes.frustumCulled = false; splashes.renderOrder = 4; scene.add(splashes);
     rainOn = true;
     window.__rainMeshes = [drops, splashes];
@@ -1408,7 +1432,9 @@
       UG.uGlow.value.set(o.glow[1] || 0, o.glow[2] || 0, o.glow[3] || 0);
       // rain: the band from the storm, the stone wet where it has fallen, the light of the moment on the drops
       const rn = o.rain;
-      if (rn) { UR.uR.value.set(rn.zF, rn.zB, rn.I, rn.wind); UR.uP.value.set(...rn.P); UR.uFat.value = rn.fat; UG.uWet.value = rn.wet;
+      if (rn) { { const R0 = UR.uR.value, dt = Math.max(.001, o.dt || .016);
+          if (R0.z > 0 && rn.zB > -.5) UR.uRv.value.lerp(new THREE.Vector2(clamp((rn.zF - R0.x) / dt, -40, 40), clamp((rn.zB - R0.y) / dt, -40, 40)), .1); else UR.uRv.value.set(0, 0); }
+        UR.uR.value.set(rn.zF, rn.zB, rn.I, rn.wind); UR.uP.value.set(...rn.P); UR.uFat.value = rn.fat; UG.uWet.value = rn.wet;
         { const dl = o.w[2] + .7 * (o.w[1] + o.w[3]); UR.uCol.value.setRGB(...Lt.haze).multiplyScalar(.75).add(new THREE.Color(.16, .17, .19).multiplyScalar(.25 + .75 * dl)); }
         if (sandMat) { sandMat.userData.c0 = sandMat.userData.c0 || sandMat.color.clone(); sandMat.color.copy(sandMat.userData.c0).multiplyScalar(1 - .34 * rn.wet); }
         barkMat.color.setRGB(1.7 * (1 - .35 * rn.wet), 1.5 * (1 - .35 * rn.wet), 1.38 * (1 - .33 * rn.wet));
