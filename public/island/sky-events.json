@@ -1,21 +1,9 @@
 {
   "version": 1,
-  "updated": "2026-12-14T23:05:00Z",
+  "updated": "2026-12-20T22:55:00Z",
   "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
-    {
-      "id": "rubin-inauguration-2026",
-      "kind": "notable",
-      "title": "Rubin Observatory opens",
-      "blurb": "Inaugurated in Chile on 11 Dec. Its 3,200-megapixel camera will photograph the whole southern sky every few nights for ten years: the sky over Perth, as a movie.",
-      "when": "Opened 11 Dec, in Chile",
-      "start": "2026-12-14T23:00:00Z",
-      "end": "2026-12-18T16:00:00Z",
-      "strength": 0.6,
-      "scene": { "at": [0.22, 0.18] },
-      "source": "https://www.pauta.cl/actualidad/2026/12/11/la-primera-pelicula-del-universo-tendra-a-chile-como-escenario-presidente-kast-inaugura-observatorio-rubin.html"
-    },
     {
       "id": "supermoon-2026-12",
       "kind": "supermoon",
@@ -27,6 +15,19 @@
       "peak": "2026-12-24T01:28:00Z",
       "strength": 0.7,
       "source": "https://watchers.news/epicenter/decembers-supermoon-will-be-the-closest-full-moon-since-2018-but-the-difference-from-a-regular-full-moon-is-subtle/"
+    },
+    {
+      "id": "starship-flight16-double-catch",
+      "kind": "launch",
+      "title": "Starship double catch",
+      "blurb": "SpaceX will try to catch both halves of Starship with the launch tower in Texas: the booster minutes after liftoff, the ship about 22 hours later. It would be the first orbital rocket fully recovered.",
+      "when": "Tue 22 Dec, 5 am liftoff",
+      "start": "2026-12-19T23:00:00Z",
+      "end": "2026-12-23T23:00:00Z",
+      "peak": "2026-12-21T21:00:00Z",
+      "strength": 0.6,
+      "scene": { "at": [0.72, 0.2] },
+      "source": "https://spaceflightnow.com/2026/12/20/live-coverage-spacex-attempts-full-rocket-recovery-with-starship-flight-16/"
     }
   ]
 }

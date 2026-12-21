@@ -330,7 +330,7 @@
 <div class="scene" id="scene">
   <div class="sky-base" id="skyBase"></div>
   <div class="stars" id="stars"><div class="hero-frame"><div id="night-sky-host"></div></div></div>
-  <canvas id="moon" class="moon" width="192" height="192"></canvas>
+  <canvas id="moon" class="moon" width="320" height="320"></canvas>
   <div class="stage" id="stage">
     <canvas id="clouds"></canvas>
     <canvas id="world"></canvas>
@@ -384,11 +384,16 @@
     </div>
     <div class="row"><span class="label">Island</span>
       <button id="btnBuild">Build the hut</button>
-      <button id="btnGrow" hidden>Grow from a seed</button>
+    </div>
+    <div class="row" id="treeRow" hidden><span class="label">Tree</span>
+      <button data-tree="live" aria-pressed="true">Live</button>
+      <button data-tree="bare">Bare</button>
+      <button data-tree="leaves">Leaves</button>
+      <button data-tree="flowers">Flowers</button>
+      <button data-tree="both">Leaves + flowers</button>
     </div>
     <div class="row"><span class="label">Sky</span>
       <button id="btnStorm" aria-pressed="false">Thunderstorm</button>
-      <button id="btnMeteors" aria-pressed="false">Meteor shower</button>
     </div>
   </details>
 </div>
@@ -2181,6 +2186,10 @@ const MOON_R = 21;                       // radius in stage pixels
 moonCanvas.style.width = moonCanvas.style.height = MOON_R * 4 + "px";   // scaled with the stage below
 const MARIA = [[-.28, -.32, .28], [.12, -.38, .22], [.32, -.05, .2], [-.05, .05, .24], [-.42, .18, .18], [.18, .35, .16], [-.2, .45, .12]];
 let moonDrawnFor = -1;
+// the real face of the moon: a public-domain NASA/USGS albedo map (equirectangular, near side in the middle)
+let MOONMAP = null;
+{ const im = new Image(); im.onload = () => { const W = 512, H = 256, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, W, H);   // at about the moon's size on screen: no speckle
+    MOONMAP = { w: W, h: H, d: x.getImageData(0, 0, W, H).data }; moonDrawnFor = -1; drawMoon(); }; im.src = "moon.jpg"; }
 function drawMoon() {
   const age = moonAge(), key = Math.round(age * 48) + (south() ? 1000 : 0);
   if (key === moonDrawnFor) return; moonDrawnFor = key;
@@ -2195,11 +2204,17 @@ function drawMoon() {
     }
     const nz = Math.sqrt(1 - r2);
     let alb = 0.92;
-    for (const [mx, my, mr] of MARIA) { const q = ((nx - mx) ** 2 + (ny - my) ** 2) / (mr * mr); alb -= 0.24 * Math.exp(-q * 1.6); }
-    const cr = Math.sin(nx * 23.1 + Math.sin(ny * 17.3) * 2) * Math.sin(ny * 19.7 + Math.cos(nx * 13.1) * 2);
-    alb += cr * 0.035 + (rnd(x * 7.1 + y * 13.3) - .5) * 0.03;
+    if (MOONMAP) {   // look the albedo up on the map: longitude and latitude of this point of the near side
+      const lon = Math.atan2(nx * flip, nz), lat = Math.asin(Math.max(-1, Math.min(1, -ny * flip)));
+      const u = (.5 + lon / 6.2832) * MOONMAP.w, v = (.5 - lat / 3.1416) * MOONMAP.h, iu = Math.min(MOONMAP.w - 1, u | 0), iv = Math.min(MOONMAP.h - 1, v | 0);
+      alb = Math.min(1, Math.pow(MOONMAP.d[(iv * MOONMAP.w + iu) * 4] / 255, 1.45) * 1.55);
+    } else {
+      for (const [mx, my, mr] of MARIA) { const q = ((nx - mx) ** 2 + (ny - my) ** 2) / (mr * mr); alb -= 0.24 * Math.exp(-q * 1.6); }
+      const cr = Math.sin(nx * 23.1 + Math.sin(ny * 17.3) * 2) * Math.sin(ny * 19.7 + Math.cos(nx * 13.1) * 2);
+      alb += cr * 0.035 + (rnd(x * 7.1 + y * 13.3) - .5) * 0.03;
+    }
     const lit = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
-    const sun = Math.min(1.12, Math.pow(lit, 0.45) * 1.3), earth = 0.30;   // sunlit, and faint earthshine on the dark side
+    const sun = MOONMAP ? Math.min(1, Math.pow(lit, 0.6) * 1.15) : Math.min(1.12, Math.pow(lit, 0.45) * 1.3), earth = MOONMAP ? .16 : 0.30;   // sunlit, and faint earthshine on the dark side
     const limb = Math.min(1, (1 - Math.sqrt(r2)) * R);                  // a one-pixel soft edge
     d[i] = Math.min(255, alb * (250 * sun + 150 * earth)); d[i + 1] = Math.min(255, alb * (244 * sun + 165 * earth)); d[i + 2] = Math.min(255, alb * (230 * sun + 200 * earth));
     d[i + 3] = 255 * limb * Math.min(1, 0.55 + sun);
@@ -2214,22 +2229,16 @@ function placeMoon(weightsNow, stormLevel) {
   const transit = (12 + moonAge() / SYNODIC * 24) % 24;
   let H = ((hour - transit + 36) % 24) - 12;                    // hours from its highest point
   if (mode === "pinned" || fast) H = ((phase * 6 + 12 - transit / 2) % 12) - 6;   // previews: keep it in view
-  const up = Math.abs(H) < 6 ? 1 : 0, t = (H + 6) / 12;
-  moonPos = { x: 0.12 + 0.76 * t, y: HZ - 0.03 - 0.40 * Math.sin(Math.PI * t), up };
-  if (document.documentElement.dataset.layout) {
-    // a phone sees only the middle of the frame: run its path across what is on screen; on any screen, never under a project's name
-    const ox0 = OX, oy0 = OY, S = STAGE_W * scale;
-    const wide = document.documentElement.dataset.layout === "wide";
-    let sx = wide ? ox0 + moonPos.x * S : innerWidth * (.1 + .8 * t), sy = oy0 + moonPos.y * STAGE_H * scale;
-    sy = Math.max(sy, 70 + safeTop() + MOON_R * scale);
-    for (let pass = 0; pass < 3; pass++) for (const ps of PSTARS) {
-      if (ps.sx == null) continue;
-      const hw = ps.name.length * 5.4 + MOON_R * scale + 10;              // half the name's width, plus the moon
-      const dx = sx - ps.sx, dy = sy - (ps.sy + 14);
-      if (Math.abs(dx) < hw + 30 && dy > -MOON_R * scale - 40 && dy < MOON_R * scale + 84) sx = ps.sx + (dx < 0 ? -hw : hw);
-    }
-    sx = Math.max(MOON_R * scale + 8, Math.min(innerWidth - MOON_R * scale - 8, sx));
-    moonPos.x = (sx - ox0) / S; moonPos.y = (sy - oy0) / (STAGE_H * scale);
+  // it glides along its arc: a jump in the clock (a preview button) becomes a smooth move, the short way round
+  const tGoal = (((H + 6) / 24) % 1 + 1) % 1, nowMs = performance.now(), dtm = Math.min(.1, (nowMs - (placeMoon.at || nowMs)) / 1000); placeMoon.at = nowMs;
+  if (placeMoon.t == null) placeMoon.t = tGoal; else { let dd = tGoal - placeMoon.t; dd -= Math.round(dd); placeMoon.t = ((placeMoon.t + dd * Math.min(1, dtm * 1.6)) % 1 + 1) % 1; }
+  const t = placeMoon.t * 2, up = t > 0 && t < 1 ? 1 : 0;
+  moonPos = { x: 0.12 + 0.76 * t, y: HZ - 0.03 - 0.40 * Math.sin(Math.PI * Math.min(1, Math.max(0, t))), up };
+  if (document.documentElement.dataset.layout && document.documentElement.dataset.layout !== "wide") {
+    // a phone sees only the middle of the frame: its arc runs across the screen as it is unzoomed, then zooms with the scene
+    const S0 = STAGE_W * BASE.scale;
+    const sx = innerWidth * (.1 + .8 * t), sy = Math.max(BASE.OY + moonPos.y * STAGE_H * BASE.scale, 70 + safeTop() + MOON_R * BASE.scale);
+    moonPos.x = (sx - BASE.OX) / S0; moonPos.y = (sy - BASE.OY) / (STAGE_H * BASE.scale);
   }
   const vis = up * (0.25 + 0.75 * Math.min(1, weightsNow[0] * 1.3 + 0.35 * (weightsNow[1] + weightsNow[3]))) * (1 - stormLevel);
   const ox = OX, oy = OY;
@@ -2563,6 +2572,13 @@ addEventListener("pointerdown", (e) => {
 // A phone sees only part of it: they then share out the open sky that is actually on screen,
 // between the header and the top of the tower (upright) or the horizon beside the island (sideways).
 function starLayout() {
+  // laid out for the unzoomed view, then carried with the zoom like everything else in the sky (so they leave the screen as you zoom in)
+  const sv = [OX, OY, scale]; OX = BASE.OX; OY = BASE.OY; scale = BASE.scale;
+  let out; try { out = starLayout1(); } finally { [OX, OY, scale] = sv; }
+  for (const k in out) { const [x, y] = out[k], u = (x - BASE.OX) / (STAGE_W * BASE.scale), v = (y - BASE.OY) / (STAGE_H * BASE.scale); out[k] = [OX + u * STAGE_W * scale, OY + v * STAGE_H * scale]; }
+  return out;
+}
+function starLayout1() {
   const ox = OX, oy = OY;
   const W = innerWidth, H = innerHeight, out = {};
   const mode = W / H < 1 ? "upright" : H < 520 ? "sideways" : "wide";
@@ -2726,7 +2742,6 @@ function frame(t) {
     wgl.uniform4f(wu.SBOX, SETTLE.box[0], SETTLE.box[1], SETTLE.box[2], SETTLE.box[3]);
     wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
     wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
-  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: 0, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale) } });   // tonight's sky events (sky-events.js)
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
   wgl.uniform4f(wu.VBOX, villager.box[0], villager.box[1], villager.box[2], villager.box[3]);
@@ -2791,11 +2806,14 @@ document.getElementById("btnWhale").addEventListener("click", () => startWhale(c
 document.getElementById("btnDolphins").addEventListener("click", () => startDolphins(clock));
 document.getElementById("btnBuild").addEventListener("click", replayBuild);
 document.getElementById("btnStorm").addEventListener("click", () => toggleStorm());
-document.getElementById("btnMeteors").addEventListener("click", (e) => { if (window.SKYEVENTS) e.currentTarget.setAttribute("aria-pressed", String(SKYEVENTS.demo("meteor-shower"))); });
-if (WORLD3D) {   // the tree's whole life again, from the seed in the rock
-  document.getElementById("btnBuild").hidden = true;
-  const g = document.getElementById("btnGrow"); g.hidden = false;
-  g.addEventListener("click", () => { if (window.TREE && TREE.replay) TREE.replay(); });
+if (WORLD3D) {   // the tree: preview how it looks with no work, only work, only real use, or both (Live = the projects' real numbers)
+  document.getElementById("btnBuild").parentElement.hidden = true;
+  const row = document.getElementById("treeRow"); row.hidden = false;
+  const P = { bare: [0, 0], leaves: [.85, 0], flowers: [0, .9], both: [.8, .85] };
+  row.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    row.querySelectorAll("button").forEach((o) => o.setAttribute("aria-pressed", o === b ? "true" : "false"));
+    if (window.TREE && TREE.preview) TREE.preview(P[b.dataset.tree] ? { leaves: P[b.dataset.tree][0], flowers: P[b.dataset.tree][1] } : null);
+  }));
 }
 if (params.has("dolphins")) setTimeout(() => startDolphins(clock, true), 300);
 if (params.has("whale")) setTimeout(() => startWhale(clock, true), 300);
@@ -2828,35 +2846,37 @@ const AMB = window.AMB = (() => {
     ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = 0;
     const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination);
     const white = buf(3, "white"), brown = buf(7, "brown");
-    // rain is drops, not static: thousands of little impacts, each a tick and often a falling-then-rising "plink" of a bubble
-    // caught in the water, written into loops. Near: sparse and distinct. Far: dense and soft, a roar of many.
-    const rainBuf = (sec, perSec, bright, bed) => {
+    // rain on the sea: not tonal plinks (that is a tap dripping in a bucket) but a dense crackle of countless tiny impacts,
+    // a soft broadband hiss over it, a low wash of the sea being struck everywhere, and only now and then a faint bubble.
+    const rainBuf = (sec, perSec, tick, bubP, bed) => {
       const sr = ctx.sampleRate, n = Math.floor(sr * sec), b = ctx.createBuffer(2, n, sr);
       for (let ch = 0; ch < 2; ch++) {
         const d = b.getChannelData(ch);
-        let lp = 0, lp2 = 0;
-        for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; lp += (w - lp) * .18; lp2 += (lp - lp2) * .35; d[i] = lp2 * bed * (.8 + .2 * Math.sin(i / sr * 1.3 + ch)); }
+        let lp = 0;
+        for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; lp += (w - lp) * .5; d[i] = (w - lp) * bed; }
         const m = Math.floor(sec * perSec);
         for (let k = 0; k < m; k++) {
-          const t0 = Math.floor(Math.random() * n), amp = Math.pow(Math.random(), 2.2) * .6 + .02;
-          const tl = 30 + (Math.random() * 60 | 0);                       // the tick of the impact
-          for (let j = 0; j < tl; j++) d[(t0 + j) % n] += (Math.random() * 2 - 1) * amp * .5 * Math.exp(-j / (tl * .25)) * bright;
-          if (Math.random() < .35) {                                       // the bubble: a damped sine that rises in pitch
-            const f0 = 900 + Math.pow(Math.random(), 1.5) * 3200 * bright, rise = 1 + Math.random() * 1.8, tau = .003 + Math.random() * .008, L = Math.floor(tau * 5 * sr);
-            let ph = 0; const a = amp * (.4 + .5 * Math.random());
-            for (let j = 0; j < L; j++) { const tt = j / sr; ph += 6.2832 * f0 * (1 + rise * tt / (tau * 5)) / sr; d[(t0 + tl + j) % n] += Math.sin(ph) * a * Math.exp(-tt / tau); }
+          const t0 = Math.floor(Math.random() * n), amp = Math.pow(Math.random(), 3) * .5 + .01;
+          const tl = tick * (.5 + Math.random()) | 0;
+          for (let j = 0; j < tl; j++) d[(t0 + j) % n] += (Math.random() * 2 - 1) * amp * Math.exp(-j / (tl * .2));
+          if (Math.random() < bubP) {
+            const f0 = 2500 + Math.random() * 5000, tau = .002 + Math.random() * .004, L = Math.floor(tau * 5 * sr);
+            let ph = 0; const a = amp * .25;
+            for (let j = 0; j < L; j++) { const tt = j / sr; ph += 6.2832 * f0 * (1 + .6 * tt / (tau * 5)) / sr; d[(t0 + tl + j) % n] += Math.sin(ph) * a * Math.exp(-tt / tau); }
           }
         }
-        const X = Math.floor(sr * .08);                                    // a seamless loop: the end fades into the start
+        const X = Math.floor(sr * .08);
         for (let j = 0; j < X; j++) { const k = j / X; d[j] = d[j] * k + d[n - X + j] * (1 - k); }
       }
       return b; };
     const loop = (b, filters, rate) => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.loopEnd = b.duration - .08; s.playbackRate.value = rate || 1; let n = s;
       for (const [type, f, q] of filters) { const bq = ctx.createBiquadFilter(); bq.type = type; bq.frequency.value = f; bq.Q.value = q; n.connect(bq); n = bq; }
       const g = ctx.createGain(); g.gain.value = 0; n.connect(g); g.connect(master); s.start(0, Math.random() * b.duration * .8); return g; };
-    L.near = loop(rainBuf(5.3, 260, 1, .05), [["highpass", 250, .5]]);
-    L.mid = loop(rainBuf(6.1, 900, .8, .12), [["lowpass", 6000, .4], ["highpass", 180, .5]], .97);
-    L.far = loop(rainBuf(7.3, 2400, .55, .3), [["lowpass", 2600, .5], ["highpass", 120, .5]], .93);
+    L.near = loop(rainBuf(5.3, 900, 40, .05, .02), [["highpass", 700, .5], ["lowpass", 11000, .5]]);
+    L.mid = loop(rainBuf(6.1, 4000, 24, .02, .06), [["highpass", 500, .5], ["lowpass", 7000, .5]], .97);
+    L.far = loop(rainBuf(7.3, 9000, 16, 0, .15), [["highpass", 350, .5], ["lowpass", 3800, .5]], .93);
+    L.hiss = layer(buf(4, "pink"), [["highpass", 2500, .5], ["lowpass", 9000, .4]]);
+    L.wash = layer(brown, [["lowpass", 420, .5]]);
     L.wind = layer(buf(5, "pink"), [["bandpass", 420, 1.4]]);
     L.white = white; L.brown = brown;
   }
@@ -2870,7 +2890,9 @@ const AMB = window.AMB = (() => {
       let near = 0, far = 0;
       if (R) { for (let z = .5; z < 6; z += .5) near += rainAt(R, z) * .5 / (1 + z * .4); for (let z = 6; z < 40; z += 2) far += rainAt(R, z) * 2 / (1 + z * .15); }
       // nothing at all until the rain comes: then the rain, near drops loud and distinct, the band beyond a soft roar
-      set(L.near, Math.min(.9, .55 * near)); set(L.mid, Math.min(.7, .18 * near + .05 * far)); set(L.far, Math.min(.6, .09 * far));
+      const swell = .82 + .18 * Math.sin(clock * .31) * Math.sin(clock * .13 + 1);      // rain comes in soft swells, never flat
+      set(L.near, Math.min(.7, .45 * near) * swell); set(L.mid, Math.min(.8, .3 * near + .06 * far) * swell); set(L.far, Math.min(.7, .1 * far));
+      set(L.hiss, Math.min(.35, .12 * near + .02 * far) * swell, .8); set(L.wash, Math.min(.5, .05 * near + .03 * far), 1.2);
       set(L.wind, (R ? Math.abs(R.wind) * 1.2 * Math.min(1, R.I) : 0) * (.6 + .4 * Math.sin(clock * .7) * Math.sin(clock * .23)) * .3, .8);
       // the first fat drops, one by one, on the water and the stone near us
       if (R) { const fatNear = R.fat * Math.max(0, 1 - Math.abs((.5 - R.zF) / Math.max(R.zB - R.zF, 1)) * 12) * R.I;
@@ -2932,6 +2954,6 @@ if (TREE_MODE) {
 })();
 </script>
 <script src="night-sky.js"></script>
-<script src="sky-events.js"></script>
+<script src="fleet-link.js" defer></script>
 </body>
 </html>
