@@ -1158,12 +1158,12 @@
   } else if (SAK) {
     fetch("/api/tree-metrics", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => {
       if (d && d.projects) { setTM(d.projects); return; }
-      // stand-in until the metrics API is linked: Looksy's flowers from the people using it, its leaves from how recently it was used;
-      // Rig2Rescue's leaves from commits in the last 30 days (no users yet, so no flowers)
-      fetch("/api/looksy-stats", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (!d || typeof d.searches !== "number") return;
-        const days = d.lastSearchAt ? (Date.now() - Date.parse(d.lastSearchAt)) / 864e5 : 60;
-        setTM({ looksy: { flowers: lg(d.people, 2000), leaves: clamp(.25 + .65 * (1 - days / 30), .15, .9) } }); }).catch(() => {});
-      fetch("/api/rig2rescue-progress", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (d && typeof d.commitsLast30Days === "number") setTM({ rig2rescue: { leaves: lg(d.commitsLast30Days, 80) } }); }).catch(() => {});
+      // stand-in until the metrics API is linked. Leaves follow the same rule for every project: commits in the last 30 days.
+      // Flowers are real use: Looksy's from the people using it (Rig2Rescue has no users yet, so no flowers).
+      const commits = (k, url) => fetch(url, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (d && typeof d.commitsLast30Days === "number") setTM({ [k]: { leaves: lg(d.commitsLast30Days, 80) } }); }).catch(() => {});
+      commits("looksy", "/api/looksy-progress");
+      commits("rig2rescue", "/api/rig2rescue-progress");
+      fetch("/api/looksy-stats", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (d && typeof d.people === "number") setTM({ looksy: { flowers: lg(d.people, 2000) } }); }).catch(() => {});
     }).catch(() => {});
   }
   const stepSakura = (t) => {
