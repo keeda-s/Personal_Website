@@ -603,7 +603,11 @@ function word(m, st, held) {   // two or three words; the sentence is one tap aw
 let hudSig = '', crewSig = '', projSig = '', youSig = '', bookSig = '';
 // The last day of one project in numbers, straight from the feed's own lines: nothing here is estimated.
 function ledger(p) {
-  const ev = EV.filter(e => e.p === p.i), n = f => ev.filter(f).length, first = {}, lead = [], who = {}, span = Math.max(1, Math.round((UNTIL - SINCE) / 36e5)), hours = Array(span).fill(0);
+  // An arrival counts once: a line that repeats where its ticket already stands (GitHub can report a
+  // close twice) is not a second merge. The kitchen's own counters follow the same rule.
+  const stood = {}; for (const st of START) stood[st.key] = st.at;
+  const ev = EV.filter(e => e.p === p.i && (e.mark || (stood[e.key] !== e.to && (stood[e.key] = e.to, true))));
+  const n = f => ev.filter(f).length, first = {}, lead = [], who = {}, span = Math.max(1, Math.round((UNTIL - SINCE) / 36e5)), hours = Array(span).fill(0);
   for (const e of ev) {
     if (e.to === 'build' && !first[e.key]) first[e.key] = e.t;
     if (e.to === 'ship' && first[e.key]) lead.push(e.t - first[e.key]);
@@ -758,7 +762,9 @@ function modeUI() {
   for (const id of ['spd', 'scrub', 'live']) $(id).hidden = !looking;
   $('play').hidden = !looking && playing; $('look').hidden = looking || !EV.length;
 }
-function lookBack() { const from = UNTIL - RULES.replayH * 36e5, k = EV.findIndex(e => e.t >= from); reset(Math.max(0, k)); live = false; looking = true; playing = true; if (speed < 4) speed = 4; modeUI(); }
+function lookBack() { const from = UNTIL - RULES.replayH * 36e5, k = EV.findIndex(e => e.t >= from);
+  if (k < 0) { toast = {txt: `Nothing moved in the last ${RULES.replayH} hours.`, t: 0, kind: ''}; return; }   // nothing inside the window: nothing older is replayed
+  reset(k); live = false; looking = true; playing = true; if (speed < 4) speed = 4; modeUI(); }
 
 /* ---------- boot ---------- */
 let ready = false, last = performance.now();
