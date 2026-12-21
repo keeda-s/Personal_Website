@@ -94,8 +94,8 @@
   // [x, y, half width, half height, Z, depth/width, seed, squareness]
   const ROCKS = [
     [1787, 872, 118, 232, 10.5, .85, 1, .5],       // the tall upright on the right, its foot sunk deep in the base so it stands
-    [1500, 736, 96, 70, 10.4, .95, 2, .6],         // the round one on top
-    [1333, 662, 62, 76, 10.5, .9, 3, .45],         // the small egg at the top
+    [1500, 742, 104, 62, 10.4, .95, 2, .9, .3],         // the round one on top
+    [1333, 676, 74, 58, 10.5, .95, 3, .85, .25],         // the small egg at the top
     [1593, 860, 112, 100, 10.0, .9, 4, .75],       // the one between them
     [1262, 800, 112, 84, 9.9, 1, 5, .7],           // the big block under the top
     [1150, 772, 122, 72, 9.6, 1, 6, .8],           // the tree's rock, brought forward so its roots can be seen pouring over it
@@ -103,9 +103,9 @@
     [960, 905, 175, 92, 9.3, 1, 7, .68],           // left front, the big sloping one
     [2015, 935, 150, 40, 9.6, 1.2, 12, .62],       // the flat slab on the right
     [1425, 850, 120, 86, 9.85, 1, 10, .7],        // under the round one
-    [1665, 790, 70, 64, 10.7, 1, 27, .6],          // tucked between the round one and the tall one
+    [1665, 796, 76, 56, 10.7, 1, 27, .85, .3],          // tucked between the round one and the tall one
     [1215, 905, 150, 72, 9.45, 1, 9, .72],         // the front of the pile
-    [1420, 712, 52, 44, 10.75, 1, 26, .5],         // behind the egg
+    [1420, 718, 60, 40, 10.75, 1, 26, .85, .35],         // behind the egg
     // the base the boulders sit on: two broad, low masses of granite, split into sheets along the grain
     [1210, 996, 470, 66, 10.0, .32, 50, .5, .85], [1760, 996, 330, 60, 10.1, .32, 51, .55, .8],
     // a few small stones at the waterline
@@ -195,7 +195,7 @@
   for (const [px, py, hrx, hry, Z, dz, seed, sq, ter] of ROCKS) {
     const [rx, ry] = sizeAt(hrx * .9, hry * .94, Z), c = fromPlate(px, py, Z);
     const m = new THREE.Mesh(boulder(rx, ry, rx * dz, seed, sq, hrx >= 75 ? 6 : hrx >= 40 ? 5 : 4, ter || 0), rockMat);
-    m.position.copy(c); m.rotation.y = (rng(seed * 7)() - .5) * .8;
+    m.position.copy(c); m.rotation.y = (rng(seed * 7)() - .5) * .8; m.userData.seed = seed;
     m.castShadow = m.receiveShadow = true;
     rocks.add(m); shells.push({ m, r: new THREE.Vector3(rx, ry, rx * dz) });
   }
@@ -648,7 +648,7 @@
   const ANCHOR = [+(params.get("ax") || (SAKX ? 1330 : 1146)) / PW, +(params.get("ay") || (SAKX ? 790 : 721)) / PH];
   const BASE = (() => {
     const a = fromPlate(ANCHOR[0] * PW + 10, ANCHOR[1] * PH, 9.7), from = a.clone().add(new THREE.Vector3(0, 6, 0));
-    const hit = new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0)).intersectObject(rocks, true)[0];
+    const hit = new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0)).intersectObjects(rocks.children.filter((m) => m.userData.seed !== 3), true)[0];   // the stone behind the trunk is not its seat
     return hit ? hit.point : a;
   })();
   tree.position.copy(BASE);
@@ -897,13 +897,13 @@
   // vertex labelled with its limb (0 = trunk). uBloom and uLeaf say how much blossom and leaf each limb carries.
   let sak = null; const SKU = { uBloom: { value: new THREE.Vector4(1, 1, 1, 1) }, uBloom5: { value: 1 }, uLeaf: { value: new THREE.Vector4(1, 1, 1, 1) }, uLeaf5: { value: 1 },
     uSway: { value: new THREE.Vector4() }, uSway5: { value: 0 }, uGust: { value: 0 }, uFork: { value: .06 }, uLabOf: { value: new THREE.Vector3(1, 2, 5) } };
-  let sakC = null;   // each limb's middle, in the model
+  let sakC = null, sakDt = .016;   // each limb's middle, in the model
   const SKT = {};
   if (SAK) fetch("sakura/sakura.json").then((r) => r.json()).then((j) => {
     const raw = atob(j.b64), buf = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
     const B = buf.buffer, deq = (o, n, lo, hi) => { const q = new Uint16Array(B, o, n * 3), f = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) { const k = i % 3; f[i] = lo[k] + q[i] / 65535 * (hi[k] - lo[k]); } return f; };
-    const bl = +(params.get("bloom") ?? 1), lf = +(params.get("leaves") ?? .7);
-    SKU.uBloom.value.setScalar(bl); SKU.uBloom5.value = bl; SKU.uLeaf.value.setScalar(lf); SKU.uLeaf5.value = lf;
+    // every limb starts bare and fills in toward its project's numbers (stepSakura eases them), so a visit opens on the tree coming into leaf
+    SKU.uBloom.value.setScalar(0); SKU.uBloom5.value = 0; SKU.uLeaf.value.setScalar(0); SKU.uLeaf5.value = 0;
     sak = new THREE.Group(); sak.position.copy(BASE).add(new THREE.Vector3(+(params.get("jx") || 0), +(params.get("jy") || -.7), +(params.get("jz") || .05)));
     sak.rotation.y = +(params.get("jry") ?? 0); sak.scale.setScalar(+(params.get("jscale") || 18)); scene.add(sak);   // turned side-on so the long limbs read across the page, not into the distance
     if (j.C) { sakC = j.C.map((c) => new THREE.Vector3(c[0], c[1] / .6, c[2]));
@@ -1115,7 +1115,39 @@
     sakRootMesh = new THREE.Mesh(g, rootMat()); sakRootMesh.castShadow = sakRootMesh.receiveShadow = true; scene.add(sakRootMesh);
     window.__SR = { paths: paths.length, verts: pos.length / 3, foot: foot.toArray(), cam: CAM0.toArray() };
   }
+  // ---------- what the tree shows: leaves = work going into a project, flowers = people really using it ----------
+  // Each project's limb carries its own leaves and flowers, 0 (bare) to 1 (full). The site asks /api/tree-metrics first:
+  //   { "projects": { "looksy": { "leaves": 0..1, "flowers": 0..1 }, "rig2rescue": {...}, "next": {...} } }
+  // and, until that exists, works them out from the two stats routes it already has. ?work=a,b,c&use=a,b,c (Looksy, Rig2Rescue,
+  // next) overrides both, for previews; TREE.metrics({ looksy: { leaves, flowers }, ... }) sets them live.
+  const TM = { looksy: { leaves: .55, flowers: .25 }, rig2rescue: { leaves: .45, flowers: 0 }, next: { leaves: .12, flowers: 0 } };
+  const lg = (x, full) => clamp(Math.log10(1 + Math.max(0, x || 0)) / Math.log10(1 + full), 0, 1);
+  const setTM = (o) => { for (const k of ["looksy", "rig2rescue", "next"]) if (o && o[k]) for (const f of ["leaves", "flowers"]) if (typeof o[k][f] === "number") TM[k][f] = clamp(o[k][f], 0, 1); };
+  if (params.has("work") || params.has("use")) {
+    const w = (params.get("work") || "").split(",").map(Number), u = (params.get("use") || "").split(",").map(Number);
+    ["looksy", "rig2rescue", "next"].forEach((k, i) => { if (!isNaN(w[i]) && params.get("work")) TM[k].leaves = clamp(w[i], 0, 1); if (!isNaN(u[i]) && params.get("use")) TM[k].flowers = clamp(u[i], 0, 1); });
+  } else if (SAK) {
+    fetch("/api/tree-metrics", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => {
+      if (d && d.projects) { setTM(d.projects); return; }
+      // stand-in until the metrics API is linked: Looksy's flowers from the people using it, its leaves from how recently it was used;
+      // Rig2Rescue's leaves from commits in the last 30 days (no users yet, so no flowers)
+      fetch("/api/looksy-stats", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (!d || typeof d.searches !== "number") return;
+        const days = d.lastSearchAt ? (Date.now() - Date.parse(d.lastSearchAt)) / 864e5 : 60;
+        setTM({ looksy: { flowers: lg(d.people, 2000), leaves: clamp(.25 + .65 * (1 - days / 30), .15, .9) } }); }).catch(() => {});
+      fetch("/api/rig2rescue-progress", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (d && typeof d.commitsLast30Days === "number") setTM({ rig2rescue: { leaves: lg(d.commitsLast30Days, 80) } }); }).catch(() => {});
+    }).catch(() => {});
+  }
   const stepSakura = (t) => {
+    { // ease each limb toward its project's leaves and flowers; the limbs no project owns follow the average, a little thinner
+      const L = SKU.uLabOf.value, lim = [0, 0, 0, 0, 0, 0], blo = [0, 0, 0, 0, 0, 0], ks = ["looksy", "rig2rescue", "next"];
+      const av = (f) => (TM.looksy[f] + TM.rig2rescue[f]) / 2 * .8;
+      for (let l = 1; l <= 5; l++) { lim[l] = av("leaves"); blo[l] = av("flowers"); }
+      [L.x, L.y, L.z].forEach((l, i) => { lim[l] = TM[ks[i]].leaves; blo[l] = TM[ks[i]].flowers; });
+      const e = Math.min(1, (sakDt || .016) * .35), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e;
+      U.set(ease(U.x, lim[1]), ease(U.y, lim[2]), ease(U.z, lim[3]), ease(U.w, lim[4])); SKU.uLeaf5.value = ease(SKU.uLeaf5.value, lim[5]);
+      // flowers come after the leaves: a limb only blooms once it is in leaf
+      Bv.set(ease(Bv.x, blo[1] * smooth(U.x / .3)), ease(Bv.y, blo[2] * smooth(U.y / .3)), ease(Bv.z, blo[3] * smooth(U.z / .3)), ease(Bv.w, blo[4] * smooth(U.w / .3))); SKU.uBloom5.value = ease(SKU.uBloom5.value, blo[5] * smooth(SKU.uLeaf5.value / .3));
+    }
     // the air is mostly still; every so often (10-20 s apart) a gust comes through: it builds over a second and dies away over a few
     const GP = +(params.get("gustp") || 15); let gu = 0;
     for (let k = Math.floor(t / GP) - 1; k <= Math.floor(t / GP); k++) {
@@ -1279,6 +1311,7 @@
     get intro() { return intro.on; },
     seek(t) { intro.on = true; intro.hold = true; intro.t = t; },   // for checking the close-up frame by frame
     replay() { intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
+    metrics(o) { setTM(o); },
     tip(i) { if (sak && sakC) { const l = [0, SKU.uLabOf.value.x, SKU.uLabOf.value.y, SKU.uLabOf.value.z][i]; const c = sakC[l - 1]; return c ? toScreen(sak.localToWorld(c.clone())) : null; }
       const t = tips[i]; if (!t) return null; return toScreen(tree.localToWorld(new THREE.Vector3(...t))); },
     frame(o) {
@@ -1306,7 +1339,8 @@
         if (regrow.t > regrow.len + .8) { regrow.on = false; save(); }
       } else {
         UZ.z += (UZ.t - UZ.z) * Math.min(1, o.dt * 6);
-        if (UZ.z > 1.002) { const Zp = Math.min(UZ.z, 2); dolly = UZ.z / Zp; window.ISLAND_ZOOM = { z: Zp, u: AS[0], v: AS[1], k: 0, vy: .5, blur: 3 * smooth((UZ.z - 1.3) / 2), user: true }; }
+        // one lens for everything: the painting and the 3D scale together, like a camera zooming, so nothing slides
+        if (UZ.z > 1.002) { const Zp = UZ.z; dolly = 1; window.ISLAND_ZOOM = { z: Zp, u: AS[0], v: AS[1], k: 0, vy: .5, blur: 3 * smooth((UZ.z - 1.3) / 2), user: true }; }
         else if (window.ISLAND_ZOOM && window.ISLAND_ZOOM.user) { window.ISLAND_ZOOM = null; UZ.z = 1; }
         cur.gp = cur.gp.map((g, i) => g + (target.gp[i] - g) * Math.min(1, o.dt * 1.5));
         if (Math.abs(cur.G - target.G) > 1e-4) cur.G += (target.G - cur.G) * Math.min(1, o.dt);
@@ -1326,7 +1360,7 @@
         if (wE > 0) camera.quaternion.setFromUnitVectors(aim.clone().sub(CAM0).normalize(), aim.clone().sub(camera.position).normalize());
       } else camera.position.copy(CAM0);
       if (jun) stepJuniper(UG.uT.value);
-      if (sak) stepSakura(UG.uT.value);
+      if (sak) { sakDt = o.dt; stepSakura(UG.uT.value); }
       if (real) { const k = clamp(cur.G, 0, 1); RU.uGrow.value = k * 1.12; RU.uGL.value.set(...[0, 1, 2].map((i) => mix(.8, 1, clamp((cur.gp[i] || 0) / 1.2, 0, 1))));
         real.scale.setScalar(1.5 * mix(.3, 1, smooth(cur.G / 1.1))); for (const c of tree.children) c.visible = false; }
       // inside the stone: side-on to the cut face, then up out of it into the close-up
