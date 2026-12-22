@@ -28,6 +28,7 @@ const ROLE_RE = /^(.+?)\s*\(([a-z][a-z -]*)\)$/ // "Fable 5.2 High (planner)"; "
 const ASK_RE = () => new RegExp("^[^\\p{L}\\p{N}_]*(?:Owner|Keeda) ask:[^\\S\\n]*(.+?)[^\\S\\n]*$", "gmu")
 const MERGE_GAP = 10_000 // label swaps this close together are one move
 const MAX_EVENT_PAGES = 30
+const MAX_PULLS = 60 // merged pull requests read for their size, a project a build
 const MAX_LOOKUPS = 40 // per-issue calls a project a build (when a standing ticket arrived; its owner ask)
 const CLOSES_RE = () =>
   /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:([\w.-]+\/[\w.-]+)?#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/)(\d+)\b/gi
@@ -258,7 +259,7 @@ export function projectFeed(repo: string, state: string, raw: Json, since: strin
     .sort((a, b) => (a.e.t < b.e.t ? -1 : a.e.t > b.e.t ? 1 : a.e.n - b.e.n || Number("mark" in a.e) - Number("mark" in b.e) || a.i - b.i))
     .map((x) => x.e)
   return {
-    project: { repo, name: raw.meta.name || repo.split("/")[1], state, backlog, start, events, issues: detail },
+    project: { repo, name: raw.meta.name || repo.split("/")[1], state, backlog, start, events, issues: detail, code: code(raw, since, until) },
     agents: [...agents.values()],
   }
 }
@@ -330,8 +331,27 @@ export async function collect(repo: string, since: string, authors: Set<string>,
       }),
     )
   }
+  // How much code landed: GitHub gives a pull request's line counts only on its own page. A merged
+  // pull request no longer changes, so these go through `lookup` and are read once.
+  const merged = issues.filter((i: Json) => (i.pull_request?.merged_at || "") >= since)
+  raw.pulls = {}
+  for (const i of merged.slice(0, MAX_PULLS))
+    jobs.push(
+      lookup(`repos/${repo}/pulls/${i.number}`).then((pull) => {
+        raw.pulls[i.number] = pull
+      }),
+    )
+  raw.pulls_unread = merged.length - Math.min(merged.length, MAX_PULLS)
   await Promise.all(jobs)
   return raw
+}
+
+// Pull requests merged inside the window and the lines they changed, as GitHub counts them.
+// `unread`: merged pull requests over the read budget; their lines are not in the sums.
+function code(raw: Json, since: string, until: string) {
+  const landed = Object.values<Json>(raw.pulls || {}).filter((p) => since <= (p.merged_at || "") && (p.merged_at || "") <= until)
+  const total = (key: string) => landed.reduce((sum, p) => sum + (p[key] || 0), 0)
+  return { pulls: landed.length, added: total("additions"), removed: total("deletions"), files: total("changed_files"), unread: raw.pulls_unread || 0 }
 }
 
 // Fleet log tickets from `since` to `until`: each run started, and how it had ended by `until`.
@@ -456,6 +476,7 @@ export function teaser(feed: Json) {
             : { t: e.t, n: num.get(e.n), from: e.from, to: e.to, who: e.who },
         ),
       issues,
+      code: p.code ? { pulls: p.code.pulls, added: p.code.added, removed: p.code.removed, files: p.code.files, unread: p.code.unread } : undefined,
     }
   })
   const agents = feed.agents.map((a: Json) => ({

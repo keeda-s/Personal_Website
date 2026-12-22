@@ -46,7 +46,7 @@ const repoOf = key => key.slice(0, key.lastIndexOf('#')), nOf = key => +key.slic
 function ingest(feed) {
   SINCE = Date.parse(feed.since); UNTIL = Date.parse(feed.until); GEN = Date.parse(feed.generated);
   VEND = feed.vendors || {}; RUNS = feed.runs || []; UNREACH = feed.unreachable || [];
-  P = (feed.projects || []).map((p, i) => ({i, repo: p.repo, name: p.name, state: p.state, color: PAL[(p.repo in HUE ? HUE[p.repo] : (HUE[p.repo] = Object.keys(HUE).length)) % PAL.length], backlog: p.backlog || 0}));
+  P = (feed.projects || []).map((p, i) => ({i, repo: p.repo, name: p.name, state: p.state, color: PAL[(p.repo in HUE ? HUE[p.repo] : (HUE[p.repo] = Object.keys(HUE).length)) % PAL.length], backlog: p.backlog || 0, code: p.code || null}));
   INFO = {}; START = []; EV = []; MEM = {}; PLAN_ACTS = [];
   (feed.projects || []).forEach((p, i) => {
     for (const [n, d] of Object.entries(p.issues || {})) INFO[`${p.repo}#${n}`] = {...d, n: +n, p: i};
@@ -622,7 +622,7 @@ const bookOpen = new Set();
 // Below the kitchen: one line a project; a click opens its numbers. Where it stands now, then the last day.
 function books() {
   const box = $('books'), nowOf = p => [['On the rail', 'ready'], ['Cooking', 'build'], ['At the pass', 'review'], ['Waiting on you', 'owner'], ['Re-think', 'blocked']].map(([lab, st]) => [lab, at(st).filter(t => t.p === p.i).length]);
-  const sig = GEN + '|' + P.map(p => p.repo + p.name + p.state + p.color + nowOf(p).map(c => c[1]) + at('backlog').filter(t => t.p === p.i).length).join() + [...bookOpen] + focusRepo + (looking ? 'at' + Math.floor(clk / 6e4) : Math.floor(Date.now() / 6e4));
+  const sig = GEN + '|' + P.map(p => p.repo + p.name + p.state + p.color + JSON.stringify(p.code) + nowOf(p).map(c => c[1]) + at('backlog').filter(t => t.p === p.i).length).join() + [...bookOpen] + focusRepo + (looking ? 'at' + Math.floor(clk / 6e4) : Math.floor(Date.now() / 6e4));
   if (sig === bookSig) return; bookSig = sig; box.textContent = '';
   const tile = (v, lab, cls) => { const d = el('div', 'bt' + (cls ? ' ' + cls : '')); d.append(el('b', '', v), el('span', '', lab)); return d; };
   for (const p of P) {
@@ -635,6 +635,9 @@ function books() {
     nowT.append(tile(waiting, 'Not started'));
     dayT.append(tile(L.fresh, 'New issues'), tile(L.taken, 'Picked up'), tile(L.plated, 'Sent for review'), tile(L.ok, 'Approvals'), tile(L.back, 'Sent back', L.back ? 'bad' : ''), tile(L.served, 'Completed', L.served ? 'good' : ''));
     if (L.lead !== null) dayT.append(tile(ago(L.lead), 'Pick-up to done, typical'));
+    // code that landed: pull requests merged in the window and the lines GitHub counts for them
+    const C = p.code, big = v => v.toLocaleString('en-US'), floor = C && C.unread ? 'at least ' : '';
+    if (C) dayT.append(tile(big(C.pulls + C.unread), 'Pull requests merged', C.pulls + C.unread ? 'good' : ''), tile(floor + '+' + big(C.added), 'Lines added'), tile(floor + '\u2212' + big(C.removed), 'Lines removed'), tile(floor + big(C.files), 'Files changed'));
     const strip = el('div', 'hrs'), top = Math.max(1, ...L.hours); strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', `Moves in each of the last ${L.span} hours, oldest first: ${L.hours.join(', ')}`);
     L.hours.forEach((c, i) => { const cell = el('i'); cell.style.background = p.color; cell.style.opacity = c ? (.25 + .75 * c / top).toFixed(2) : .07; cell.title = `${c} move${c === 1 ? '' : 's'}, ${L.span - i} h ago`; strip.append(cell); });
     const ends = el('div', 'hrl'); ends.append(el('span', '', `${L.span} h ago`), el('span', '', 'busier is brighter'), el('span', '', 'now'));
