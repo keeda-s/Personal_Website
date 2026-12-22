@@ -592,6 +592,8 @@ uniform vec3 FLASH; // lightning: x, y, brightness
 uniform vec4 CELL;  // the storm cloud: x in the frame, size, boiling time, how much of it there is
 uniform sampler2D SKYS;  // a painted storm sky (a shelf cloud rolling over), from the top of the frame to just below the horizon
 uniform vec4 RV;         // rain: how much hangs between us and the horizon, how much is falling on us, the wind, how heavy a cloud this kind of storm is
+uniform sampler2D SKYX;   // the painted back of the storm: its trailing edge, with clear sky cut out (alpha)
+uniform vec4 EXITP;      // x: how near the back edge has come (as SKYP.y), y: loaded
 uniform vec4 MOONP;      // the moon: x, y in the frame, how bright
 uniform vec4 SKYP;       // x: how much of it is there, y: how near it has come (1 = it fills the sky), z: loaded
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
@@ -809,14 +811,28 @@ void main(){
     float d = v.y - backY + rag * .12 + (v.x - .5) * wdir * .24 + (n - .5) * .04 - lobes;
     float clearing = smoothstep(-.022, .022, d + (fbm2(v * vec2(A, 1.) * 6. + T * .02) - .5) * .035);
     sc = mix(sc, sc * 1.35 + vec3(.05, .06, .07), day2 * over * .6);   // by day the storm is dim, not night
-    float thin = smoothstep(-.30, .0, d) * smoothstep(.78, .86, t);    // the cloud thins and lightens towards its back edge
+    float pe = EXITP.y > .5 ? 0. : 1.;                                  // (all this only until the painted edge has loaded)
+    float thin = smoothstep(-.30, .0, d) * smoothstep(.78, .86, t) * pe;    // the cloud thins and lightens towards its back edge
     sc = mix(sc, sc * 1.18 + HAZE * .16, thin * (.4 + .6 * day2));
-    float tk = smoothstep(.78, .84, t);
+    float tk = smoothstep(.78, .84, t) * pe;
     sc *= 1. - .30 * exp(d / .05) * step(d, 0.) * tk * smoothstep(-.02, -.10, d) - .22 * smoothstep(-.14, -.03, d) * tk;   // a darker belly along the edge
     sc += (SUNC * (.10 * day2 + .35 * SUN.z) + vec3(.30, .36, .50) * MOONP.z * .25) * exp(d / .018) * step(d, 0.) * tk;   // and the low light catches the very lip
     // scraps of cloud torn off the edge, trailing just under it
     float scrap = smoothstep(.60, .64, fbm2(vec2(xs * 5. - T * .05 * wdir, v.y * 13. + T * .008) + SEED)) * smoothstep(.13, .02, d) * step(0., d);
     clearing *= 1. - scrap;
+    if (EXITP.y > .5) {
+      // the painted back edge comes the same way the front did: a strip of open sky along the horizon that widens,
+      // slowly and then fast, as the ragged underside of the departing cloud sweeps up and over
+      float ge = EXITP.x, gxe = max(1., pow(ge, .5));
+      vec2 eu = vec2(.5 + (v.x - .5) / gxe + .010 * sin(T * .005 + 2.), 1. - h / (HZ * ge));
+      vec2 ew = (vec2(fbm2(eu * vec2(9., 3.) + vec2(T * .005, 0.)), fbm2(eu * vec2(9., 3.) + vec2(4.7, 1.9) - T * .004)) - .5) * .012;
+      vec4 ex = texture2D(SKYX, clamp(eu + ew, vec2(.002), vec2(.998)));
+      float inPic = step(0., eu.y);
+      clearing = (1. - ex.a) * inPic * smoothstep(.70, .74, t);
+      vec3 exc = ex.rgb * mix(1., 1.3, day2 * .5);
+      exc += SUNC * SUN.z * .30 * smoothstep(.35, .95, eu.y) * (.4 + .6 * dot(ex.rgb, vec3(.33)));   // the low sun warms the underside near the edge
+      sc = mix(sc, exc, smoothstep(-.02, .22, eu.y) * smoothstep(.70, .76, t));
+    }
     cleared = clearing;
     float form = topE * (1. - clearing) * SKYP.x;
     vec3 tint = mix(vec3(.10, .12, .18), vec3(1.), day2) * mix(vec3(1.), normalize(SUNC + .001) * 1.73, .25 * (1. - day2) * step(.05, day2));
@@ -1269,10 +1285,12 @@ const stormSky = { ready: 0, amount: 0, near: .01 };
 function stormNear(t) { const k = Math.min(1, Math.max(0, t / .06)); return Math.min(9, .16 * k * k * (3 - 2 * k) / Math.max(.02, 1 - t / .46)); }
 // is the storm cloud between us and this point of the sky? (the cloud layer hides whatever is behind it by itself;
 // this is for what is drawn elsewhere: the moon above the painting on a phone, its path on the water)
+function stormExit(t) { return Math.min(14, .12 / Math.max(.008, 1 - (t - .70) / .27)); }   // the back edge: the same law as the front
 function stormCover(y, x) {
   if (!stormSky.ready || stormSky.amount < .5 || params.has("procstorm")) return storm.level;
   const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   const t = stormSky.t || 0, hm = HZ - y, backY = HZ + .28 - ss(.78, 1, t) * (HZ + .70);
+  if (stormSky.exitReady) return ss(hm, hm + .04, .95 * HZ * (stormSky.near || 0)) * (1 - ss(.72, .76, t) * ss(.85, 1.15, (.11 + .43 * Math.min(1, Math.max(0, x == null ? .5 : x))) * HZ * stormExit(t) / Math.max(hm, .01)));
   return ss(hm, hm + .04, .95 * HZ * (stormSky.near || 0)) * (1 - ss(.80, .84, t) * ss(.05, .12, y - backY + ((x == null ? .5 : x) - .5) * Math.sign(storm.rain ? storm.rain.wind : storm.windK || 1) * .24 - .05));
 }
 const wu = program(wgl, WORLD_FRAG, WVERT);
@@ -1297,6 +1315,7 @@ Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".p
   wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PLATE, 0); wgl.uniform1i(wu.MASK, 1); wgl.uniform1i(wu.SEA, 2); wgl.uniform1i(wu.SPARK, 3); wgl.uniform1i(wu.PATCH, 6); wgl.uniform1i(wu.PMASK, 7);
   layout();
   requestAnimationFrame(frame);
+  load(small ? "storm-exit-s.webp" : "storm-exit.webp").then((img) => { texture(cgl, 2, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYX, 2); stormSky.exitReady = 1; }).catch(() => {});
   load(small ? "storm-sky-s.webp" : "storm-sky.webp").then((img) => { texture(cgl, 1, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYS, 1); stormSky.ready = 1; }).catch(() => {});
   // painted light: loaded after the scene is running; until then the day painting is tinted in code
   if (!params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14) {
@@ -2822,6 +2841,7 @@ function frame(t) {
     const skyK = storm.t >= 0 && storm.t <= 1 ? STORM_KINDS[storm.kind].sky : stormSky.skyK || 1; stormSky.skyK = skyK;
     cgl.uniform4f(cu.RV, storm.rain ? storm.veil : 0, storm.overhead || 0, storm.rain ? storm.rain.wind : 0, skyK);
     cgl.uniform4f(cu.MOONP, moonPos.x, moonPos.y, moonPos.up * night, 0);
+    cgl.uniform4f(cu.EXITP, stormExit(stormSky.t || 0), stormSky.exitReady ? 1 : 0, 0, 0);
     cgl.uniform4f(cu.SKYP, stormSky.amount, stormSky.near || .01, painted ? 1 : 0, stormSky.t || 0); }
   cgl.drawArrays(cgl.TRIANGLE_STRIP, 0, 4);
 
