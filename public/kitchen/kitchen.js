@@ -82,6 +82,7 @@ const lastSeen = (m, t) => { for (let i = m.acts.length - 1; i >= 0; i--) if (m.
 /* ---------- cast: who stands where ---------- */
 const IMG = {}; for (const k of Object.keys(META)) { IMG[k] = new Image(); IMG[k].src = k + '.png'; }
 let CH = [], BY = {};
+const want = m => /sonnet/i.test(m.label) ? 'sonnet' : /sol|gpt|codex|astra/i.test(m.label) ? 'sol' : 'opus';   // whose whites a seat wears
 function cast() {
   const old = BY; CH = []; BY = {};
   // someone already here keeps where they are and how idle they were: a new feed moves nobody by itself
@@ -96,7 +97,6 @@ function cast() {
   cooks.sort((a, b) => ord(a) - ord(b));
   const kept = new Set(cooks.map(m => old[cid(m)]).filter(Boolean).map(o => o.spot)), spare = function* () { for (let i = 0; ; i++) { const sp = i < 3 ? i : i + 2; if (!kept.has(sp)) yield sp; } }();
   const cols = {opus: '#ffb84d', sonnet: '#ff9aa8', sol: '#7cc4ff'}, more = ['#9be7c4', '#d7b5ff', '#ffe08a', '#8fe0e8'];
-  const want = m => /sonnet/i.test(m.label) ? 'sonnet' : /sol|gpt|codex|astra/i.test(m.label) ? 'sol' : 'opus';
   for (const m of all) m.cook = null;
   // Every builder seat gets a cook, however many the registry holds. Up to three: a burner each, in their
   // own whites; the left and right cooks hold a pan out over their burner, the middle one works a pot.
@@ -201,9 +201,11 @@ const RANK = {closed: 0, resting: 1, working: 2, quiet: 3, down: 4};
 function memberStatus(m, only) {
   if (m.vendor && VEND[m.vendor] === 'off') return {s: 'closed', why: `${VENDOR[m.vendor] || m.vendor} is switched off in the registry`};
   const seen = lastSeen(m, clk), idle = clk - (seen === null ? SINCE : seen), idleH = idle / 36e5, never = seen === null;
-  const sign = never ? `No sign since ${hhmm(SINCE)} or earlier` : `Quiet for ${ago(idle)}`;
+  const sign = never ? `No sign in the last ${ago(clk - SINCE)}` : `Quiet for ${ago(idle)}`;
   const mine = t => !m.projects.size || m.projects.has(t.p);
-  const ready = at('ready').filter(t => !t.holder), plates = at('review').filter(mine), held = at('build').filter(t => t.holder && t.holder.toLowerCase() === m.label.toLowerCase());
+  // A paused project is sent no work, so what waits there is nobody's to answer for: it never turns a seat amber or red.
+  const sent = t => P[t.p].state !== 'paused';
+  const ready = at('ready').filter(t => !t.holder && sent(t)), plates = at('review').filter(t => mine(t) && sent(t)), held = at('build').filter(t => t.holder && t.holder.toLowerCase() === m.label.toLowerCase());
   const oldest = L => L.reduce((a, t) => Math.max(a, age(t)), 0) / 36e5;
   let best = {s: 'resting', why: never ? 'Not seen in this window' : `Last seen ${ago(idle)} ago`, idle};
   // A cook that also reviews or tops up the plan is judged as a cook: its side jobs are not its to answer for.
@@ -212,7 +214,7 @@ function memberStatus(m, only) {
     let work = 0, what = '', waitH = 0;
     if (role === 'builder' || role === 'any') { if (held.length) { work = held.length; what = `holding #${held[0].n}`; waitH = oldest(held); } else { const r = ready.filter(t => mine(t) && (!m.tiers.size || m.tiers.has(t.d.tier))); if (r.length) { work = r.length; what = `${r.length} ticket${r.length > 1 ? 's wait' : ' waits'} on the rail`; waitH = oldest(r); } } }
     if (role === 'reviewer' || (role === 'any' && !work)) { const cold = plates.filter(t => !(t.by && t.by.has(m.label.toLowerCase()))); if (cold.length) { work = cold.length; what = `${cold.length} plate${cold.length > 1 ? 's wait' : ' waits'} at the pass`; waitH = oldest(cold); } }
-    if (role === 'planner' && ready.length < RULES.readyTarget) { work = 1; what = `only ${ready.length} ready on the rail`; waitH = idleH; }
+    if (role === 'planner' && ready.length < RULES.readyTarget && P.some(p => p.state === 'on')) { work = 1; what = `only ${ready.length} ready on the rail`; waitH = idleH; }
     const q = RULES.quietH[role] || 3, d = RULES.downH[role] || 8;
     let s = 'resting', why = best.why;
     if (work && waitH >= q && idleH >= d) { s = 'down'; why = `${sign}, ${what}`; }
@@ -594,7 +596,7 @@ function drawScene(now) {
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
 const put = (id, v, cls) => { const e = $(id); v = String(v); if (e.textContent !== v) e.textContent = v; if (cls !== undefined && e.className !== cls) e.className = cls; };
 function seats() { const order = {planner: 0, builder: 1, reviewer: 2}, rank = m => Math.min(...[...m.roles].map(k => order[k] ?? 3), 3); return Object.values(MEM).filter(m => m.seat).sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label)); }
-const face = m => m.cook ? m.cook.k : m.roles.has('planner') ? 'planner' : m.roles.has('reviewer') ? 'reviewer' : null;
+const face = m => m.cook ? m.cook.k : m.roles.has('planner') ? 'planner' : m.roles.has('reviewer') ? 'reviewer' : m.seat ? want(m) : null;   // a seat with no stove and no job yet still has a face
 function word(m, st, held) {   // two or three words; the sentence is one tap away on the card
   const c = m.cook, away = c && c.settled, t = st.idle ? ago(st.idle) : '';
   const here = seenHere(m, clk), elsewhere = focusRepo !== null && st.s === 'working' && !(here !== null && clk - here < 6e5);   // busy, but not in the project picked
