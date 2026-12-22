@@ -2490,7 +2490,6 @@ async function loadStats(kind) {
   } else if (kind === "rig2rescue" && typeof d.commitsLast30Days === "number") {
     if (d.lastUpdate) out.push({ live: "Last worked on " + ago(d.lastUpdate) });
     out.push({ label: "Updates in 30 days", n: d.commitsLast30Days });
-    if (d.latestChange) out.push({ label: "Latest change", text: d.latestChange });
   }
   if (!out.length) throw new Error("empty");
   return (statCache[kind] = out);
