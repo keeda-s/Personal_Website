@@ -259,7 +259,7 @@ export function projectFeed(repo: string, state: string, raw: Json, since: strin
     .sort((a, b) => (a.e.t < b.e.t ? -1 : a.e.t > b.e.t ? 1 : a.e.n - b.e.n || Number("mark" in a.e) - Number("mark" in b.e) || a.i - b.i))
     .map((x) => x.e)
   return {
-    project: { repo, name: raw.meta.name || repo.split("/")[1], state, backlog, start, events, issues: detail, code: code(raw, since, until) },
+    project: { repo, name: raw.meta.name || repo.split("/")[1], state, backlog, start, events, issues: detail, code: code(raw, since, until), progress: progress(raw) },
     agents: [...agents.values()],
   }
 }
@@ -349,9 +349,25 @@ export async function collect(repo: string, since: string, until: string, author
         () => {},
       ),
     )
+  // GitHub's own count of closed issues, for how far along the project is. It moves slowly, so it
+  // goes through `lookup` and is remembered like a pull request's page.
+  jobs.push(
+    lookup(`search/issues?per_page=1&q=repo:${meta.full_name || repo}+is:issue+is:closed`).then(
+      (found) => {
+        raw.closed_count = found.total_count
+      },
+      () => {}, // GitHub limits searches: without the count the page shows no progress line, the rest stands
+    ),
+  )
   await Promise.all(jobs)
   raw.pulls_unread = merged.length - Object.keys(raw.pulls).length
   return raw
+}
+
+// How far along the whole project is: its issues closed and still open, as GitHub has them at the read.
+function progress(raw: Json) {
+  if (typeof raw.closed_count !== "number") return null
+  return { done: raw.closed_count as number, open: raw.issues.filter((i: Json) => !("pull_request" in i) && i.state === "open").length }
 }
 
 // Pull requests merged inside the window and the lines they changed, as GitHub counts them.
@@ -486,6 +502,7 @@ export function teaser(feed: Json) {
         ),
       issues,
       code: p.code ? { pulls: p.code.pulls, added: p.code.added, removed: p.code.removed, files: p.code.files, unread: p.code.unread } : undefined,
+      progress: p.progress ? { done: p.progress.done, open: p.progress.open } : undefined,
     }
   })
   const agents = feed.agents.map((a: Json) => ({
