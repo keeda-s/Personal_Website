@@ -376,22 +376,22 @@ void main(){
   c = aC;
 }`;
   const FRAG = `precision mediump float; varying vec4 c; varying float lit, wy;
-uniform vec4 K, WCOL; uniform float GLOW;
+uniform vec4 K, WCOL; uniform float GLOW, FADE;
 void main(){
   if (wy > 0.) discard;
-  if (K.a > 0.) { float a = K.a * c.a; gl_FragColor = vec4(K.rgb * a, a); return; }
+  if (K.a > 0.) { float a = K.a * c.a * FADE; gl_FragColor = vec4(K.rgb * a, a); return; }
   vec3 col = c.rgb * (.34 + .72 * lit);
   col = max(mix(vec3(dot(col, vec3(.3, .5, .2))), col, 1.3), 0.);   // the page lays water over all this; keep the colour from washing out
   float d = 1. - exp(-max(0., -wy) * WCOL.a - .08);      // the water between it and the air takes its colour
   col = mix(col * .95, WCOL.rgb, d * .34) + c.rgb * GLOW;
-  gl_FragColor = vec4(col * c.a, c.a); }`;
+  gl_FragColor = vec4(col * c.a, c.a) * FADE; }`;
 
   // ---------- who is here ----------
   // the dark patches on the painted sea floor, in the frame (u across, v down); r in world units; rich: how much grows there
   const SPOTS = [[0.259, 0.876, 0.44, 1], [0.512, 0.866, 0.38, 0.9], [0.745, 0.838, 0.46, 1], [0.419, 0.875, 0.3, 0.55], [0.2, 0.806, 0.4, 0.7],
     [0.125, 0.815, 0.3, 0.45], [0.385, 0.8, 0.24, 0.35], [0.906, 0.868, 0.36, 0.7], [0.835, 0.8, 0.34, 0.45], [0.18, 0.757, 0.36, 0.35], [0.39, 0.765, 0.22, 0.2], [0.38, 0.955, 0.3, 0.5]];
   const heads = [], locals = [], jellies = [], meshes = {}; let far = [];
-  let turtle = null, manta = null, nextTurtle = 0, nextManta = 0, gl = null, U = null;
+  let turtle = null, manta = null, nextTurtle = 0, nextManta = 0, gl = null, U = null, born = 0, fade = 0;
 
   function resident(h, kind) {
     const K = KINDS[kind], an = Math.random() * 6.28, d = Math.random() * h.r * 0.5;
@@ -407,17 +407,25 @@ void main(){
     prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT())); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     U = {}; ["aP", "aN", "aC", "aW"].forEach((k) => (U[k] = gl.getAttribLocation(prog, k)));
-    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
+    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
 
-    SPOTS.forEach(([u, v, r, rich], i) => {
+    // Growing the reef takes a moment of work, so it is done a piece at a time once the page is up and drawing,
+    // never in the way of the first paint; when all of it is there it fades in.
+    const jobs = SPOTS.map(([u, v, r, rich], i) => () => {
       const z = (1 - FLOOR) / (F * (v - HZ)), h = { x: (u - 0.5) * A * F * z, z, r, rich, cur: i % 2 ? 1 : -1, scareAt: rand(30, 90) };
       h.buf = buildHead(h, 7919 * (i + 3)).upload(gl);
       heads.push(h);
     });
-    far = heads.slice().sort((p, q) => q.z - p.z);
-    Object.keys(KINDS).forEach((k) => (meshes[k] = fishMesh(KINDS[k].mesh).upload(gl)));
-    meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl);
-
+    jobs.push(() => { far = heads.slice().sort((p, q) => q.z - p.z); });
+    Object.keys(KINDS).forEach((k) => jobs.push(() => (meshes[k] = fishMesh(KINDS[k].mesh).upload(gl))));
+    jobs.push(() => { meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl); });
+    jobs.push(() => populate(o));
+    const idle = (f) => setTimeout(f, 50);
+    const next = () => { const j = jobs.shift(); if (!j) return; try { j(); } catch (e) { console.warn("reef", e); return; } idle(next); };
+    const begin = () => setTimeout(next, 900);
+    if (document.readyState === "complete") begin(); else window.addEventListener("load", begin, { once: true });
+  };
+  function populate(o) {
     // who lives where: chromis over the richest heads, anthias and a few yellow tangs on the others, one pair of butterflyfish
     const cast = [["chromis", 7], ["anthias", 5], ["chromis", 6], ["anthias", 3], ["tang", 2], [null, 0], ["anthias", 2], ["tang", 2], ["chromis", 4]];
     cast.forEach(([kind, n], i) => { if (!kind || !heads[i]) return; for (let k = 0; k < (small ? Math.ceil(n * 0.6) : n); k++) locals.push(resident(heads[i], kind)); });
@@ -426,10 +434,8 @@ void main(){
       const h = heads[k * 2];
       locals.push({ kind: "parrot", roam: true, len: KINDS.parrot.len * rand(0.85, 1.1), x: h.x + (k ? 6 : -6), y: FLOOR + 0.35, z: h.z, vx: 0, vy: 0, vz: 0, hx: 1, hz: 0, h, ph: 0, until: 0, vis: 1, pitch: 0 });
     }
-    nextTurtle = o.params.has("turtle") ? 0.5 : rand(25, 60);
-    nextManta = o.params.has("manta") ? 0.5 : rand(140, 300);
     SL.ready = true;
-  };
+  }
 
   const halfWidth = (Z) => 0.5 * A * F * Z;
   function startTurtle(now, inView) {
@@ -444,6 +450,8 @@ void main(){
 
   SL.step = function (dt, now, env) {
     T = now;
+    if (!born) { born = now; nextTurtle = now + (ctx.params.has("turtle") ? 0.5 : rand(25, 60)); nextManta = now + (ctx.params.has("manta") ? 0.5 : rand(140, 300)); }
+    fade = Math.min(1, (now - born) / 2.5);
     const quiet = Math.max(env.night > 0.62 ? 1 : 0, env.storm > 0.35 ? 1 : 0);   // night and storms send the small fish into the coral
     // coral heads notice trouble: a ripple from the cursor, or something big swimming close
     for (const h of heads) {
@@ -546,7 +554,7 @@ void main(){
     gl.useProgram(prog);
     [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.enableVertexAttribArray(a));
     gl.uniform1f(U.T, T); gl.uniform3fv(U.LIGHT, light); gl.uniform4f(U.WCOL, 0.13, 0.33, 0.37, 1.25);
-    gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0);
+    gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0); gl.uniform1f(U.FADE, fade);
   }
   function end() { [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.disableVertexAttribArray(a)); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); }
   function body(a, name, bend, anim, shadow, look) {
