@@ -789,12 +789,12 @@ void main(){
     vec3 b3 = vec3(Bp * .62 + bwr * 1.5 + bfl + SEED, T * .022);
     float roll = fbm3(b3, detail), rollL = fbm3(b3 + vec3(0., .12, 0.), detail * .6);
     float bsd = clamp(.5 + (rollL - roll) * 4.5, 0., 1.);
-    vec3 bDeep = mix(vec3(.040, .047, .070), vec3(.14, .165, .205), day2), bLite = mix(vec3(.15, .17, .225), vec3(.39, .44, .50), day2);
+    vec3 bDeep = mix(vec3(.062, .072, .104), vec3(.14, .165, .205), day2), bLite = mix(vec3(.19, .215, .285), vec3(.39, .44, .50), day2);
     vec3 bTop = mix(bDeep, bLite, clamp(bsd * .55 + (roll - .5) * 2.6 + .15, 0., 1.));
     bTop *= 1. - .22 * smoothstep(3., 8., g) * (1. - smoothstep(.70, .86, t));   // at its heaviest, right overhead, it is darkest
     // rain: under the far part of the base it falls in separate shafts, dark columns with paler air between them,
     // and a thin strip of lighter sky shows along the horizon where there is none
-    float cols = smoothstep(.42, .70, fbm2(vec2(xs * 2.1 - T * .02 * wdir + h * RV.z * 3.5, T * .012 + SEED)));
+    float cols = smoothstep(.34, .80, fbm2(vec2(xs * 2.1 - T * .02 * wdir + h * RV.z * 3.5, T * .012 + SEED)));
     vec3 bFar = mix(vec3(.15, .17, .21), vec3(.55, .60, .65), day2) * (.92 + .16 * shafts);
     vec3 bc = mix(bTop, bFar, smoothstep(HZ - .26, HZ, v.y) * (.62 + .38 * shafts));
     bc = mix(bc, bc * vec3(.60, .63, .68), cols * smoothstep(HZ - .34, HZ - .05, v.y) * (.35 + .65 * min(1., RV.x + RV.y)));
@@ -806,8 +806,8 @@ void main(){
     float backY = HZ + .28 - smoothstep(.78, 1., t) * (HZ + .70);
     float rag = fbm2(vec2(xs * 1.1 + SEED, T * .004 + 7.)) - .5;
     float lobes = abs(2. * n2(vec2(xs * 3.1 + SEED, T * .006)) - 1.) * .07 + abs(2. * n2(vec2(xs * 7.3 + 4., v.y * 5. + T * .01)) - 1.) * .035;   // its underside hangs in rounded lobes
-    float d = v.y - backY + rag * .34 + (v.x - .5) * wdir * .16 + (n - .5) * .05 - lobes;
-    float clearing = smoothstep(-.012, .012, d + (fbm2(v * vec2(A, 1.) * 9. + T * .02) - .5) * .06);
+    float d = v.y - backY + rag * .12 + (v.x - .5) * wdir * .24 + (n - .5) * .04 - lobes;
+    float clearing = smoothstep(-.022, .022, d + (fbm2(v * vec2(A, 1.) * 6. + T * .02) - .5) * .035);
     sc = mix(sc, sc * 1.35 + vec3(.05, .06, .07), day2 * over * .6);   // by day the storm is dim, not night
     float thin = smoothstep(-.30, .0, d) * smoothstep(.78, .86, t);    // the cloud thins and lightens towards its back edge
     sc = mix(sc, sc * 1.18 + HAZE * .16, thin * (.4 + .6 * day2));
@@ -842,12 +842,15 @@ void main(){
       sc += vec3(.62, .68, .95) * FLASH.z * exp(-fr * 3.5) * (.25 + l * l * 4.);
     }
     outc = mix(outc, sc, form); outa = max(outa, form);
+    // light breaks under the lifting edge: the strip of open sky along the horizon is the brightest thing in the scene
+    float brk = clearing * topE * SKYP.x * smoothstep(.30, .0, h) * smoothstep(.80, .86, t) * (1. - smoothstep(.93, 1., t));
+    outc += (HAZE * .55 + SUNC * (.10 + .25 * SUN.z)) * brk * .5 * (.25 + .75 * day2); outa = clamp(outa + brk * .3 * (.25 + .75 * day2), 0., 1.);
   }
   // rain hanging under the cloud between us and the horizon: curtains that drift with the wind, streaked, never a flat wall
   if (RV.x > .001) {
     float e = HZ - v.y;
     float top = .10 + .55 * RV.y + (fbm2(vec2(v.x * A * 4. + T * .01, 3.)) - .5) * .12;   // the ragged cloud base the rain hangs from
-    float reach = 1. - smoothstep(top - .08, top + .04, e);
+    float reach = 1. - smoothstep(top - .22, top + .10, e);   // it fades upward into the base; it has no outline of its own
     float shaft = .25 + 1.1 * smoothstep(.3, .72, fbm2(vec2(v.x * A * 3.4 - T * .025 * sign(RV.z + 1e-4) + e * RV.z * 3., T * .02)));
     float streak = .9 + .1 * n2(vec2((v.x * A + e * RV.z * 1.2) * 420., e * 9. + T * 5.)) + .08 * (n2(vec2((v.x * A + e * RV.z) * 30., e * 4. + T * .8)) - .5);
     vec3 rc = mix(vec3(.20, .23, .28), vec3(.60, .64, .69), day2) * streak;
@@ -1270,7 +1273,7 @@ function stormCover(y, x) {
   if (!stormSky.ready || stormSky.amount < .5 || params.has("procstorm")) return storm.level;
   const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   const t = stormSky.t || 0, hm = HZ - y, backY = HZ + .28 - ss(.78, 1, t) * (HZ + .70);
-  return ss(hm, hm + .04, .95 * HZ * (stormSky.near || 0)) * (1 - ss(.80, .84, t) * ss(.12, .22, y - backY + ((x == null ? .5 : x) - .5) * Math.sign(storm.rain ? storm.rain.wind : storm.windK || 1) * .16 - .05));
+  return ss(hm, hm + .04, .95 * HZ * (stormSky.near || 0)) * (1 - ss(.80, .84, t) * ss(.05, .12, y - backY + ((x == null ? .5 : x) - .5) * Math.sign(storm.rain ? storm.rain.wind : storm.windK || 1) * .24 - .05));
 }
 const wu = program(wgl, WORLD_FRAG, WVERT);
 
@@ -2225,7 +2228,7 @@ function stepStorm(dt) {
     }
   }
   // rain falling in front of everything
-  const rain = Math.max(0, (storm.level - 0.25) / 0.75) * (storm.rain && storm.t > .6 ? Math.min(1, rainAt(storm.rain, .8) / Math.max(storm.rain.I * .25, .01)) : 1);   // none once the band has passed, though the cloud is still overhead
+  const rain = Math.max(0, (storm.level - 0.25) / 0.75) * (storm.t >= 0 && storm.t < .6 ? Math.min(1, Math.max(0, (storm.t - .37) / .08)) : 1) * (storm.rain && storm.t > .6 ? Math.min(1, rainAt(storm.rain, .8) / Math.max(storm.rain.I * .25, .01)) : 1);   // none once the band has passed, though the cloud is still overhead
   const RW = Math.min(worldCanvas.width, 1600), RH = Math.round(RW / A);
   if (rainCanvas.width !== RW) { rainCanvas.width = RW; rainCanvas.height = RH; }
   rainCtx.clearRect(0, 0, RW, RH);
