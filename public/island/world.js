@@ -929,10 +929,11 @@
     // every limb starts bare and fills in toward its project's numbers (stepSakura eases them), so a visit opens on the tree coming into leaf
     SKU.uBloom.value.setScalar(0); SKU.uBloom5.value = 0; SKU.uLeaf.value.setScalar(0); SKU.uLeaf5.value = 0;
     sak = new THREE.Group(); sak.position.copy(BASE).add(new THREE.Vector3(+(params.get("jx") || 0), +(params.get("jy") || -.7), +(params.get("jz") || .05)));
-    sak.rotation.y = +(params.get("jry") ?? -.5); sak.scale.setScalar(+(params.get("jscale") || 18)); scene.add(sak);   // turned side-on so the long limbs read across the page, not into the distance
+    sak.rotation.y = +(params.get("jry") ?? 1); sak.scale.setScalar(+(params.get("jscale") || 18)); scene.add(sak);   // the angle where Looksy's and Rig2Rescue's limbs hide each other least
     if (j.C) { sakC = j.C.map((c) => new THREE.Vector3(c[0], c[1] / .6, c[2]));
-      // the biggest two limbs are Looksy's and Rig2Rescue's: Looksy's star is on the left, so it takes the left one; the smallest is the next project's
-      const sx = (c) => c.x * Math.cos(sak.rotation.y) + c.z * Math.sin(sak.rotation.y), a = sx(sakC[0]) <= sx(sakC[1]) ? 1 : 2; SKU.uLabOf.value.set(a, 3 - a, j.C.length); }
+      // which limb is whose, chosen with the angle above so the two owned ones stand clear of the rest: Looksy's on the left under its star,
+      // Rig2Rescue's the one reaching right, the next project's the crown between them (?limbs=3,2,1&jry=1)
+      const lb = (params.get("limbs") || "3,2,1").split(",").map(Number); SKU.uLabOf.value.set(lb[0], lb[1], lb[2]); }
     for (const h of j.parts) {
       const g = new THREE.BufferGeometry(), n = h.n, kind = h.name;
       g.setAttribute("position", new THREE.BufferAttribute(deq(h.pos, n, h.lo, h.hi), 3));
@@ -1167,9 +1168,9 @@
     }).catch(() => {});
   }
   const stepSakura = (t) => {
-    { // ease each limb toward its project's leaves and flowers; the limbs no project owns follow the average, a little thinner
+    { // ease each limb toward its project's leaves and flowers; the limbs no project owns carry only a little, so the owned ones stand out
       const L = SKU.uLabOf.value, lim = [0, 0, 0, 0, 0, 0], blo = [0, 0, 0, 0, 0, 0], ks = ["looksy", "rig2rescue", "next"];
-      const av = (f) => (TM.looksy[f] + TM.rig2rescue[f]) / 2 * .8;
+      const av = (f) => (TM.looksy[f] + TM.rig2rescue[f]) / 2 * (TMlive ? .8 : +(params.get("spare") || .3));
       for (let l = 1; l <= 5; l++) { lim[l] = av("leaves"); blo[l] = av("flowers"); }
       [L.x, L.y, L.z].forEach((l, i) => { lim[l] = TM[ks[i]].leaves; blo[l] = TM[ks[i]].flowers; });
       const e = Math.min(1, (sakDt || .016) * (TMlive ? 1.5 : .35)), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e;

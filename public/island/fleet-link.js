@@ -7,6 +7,10 @@
     color: rgba(255,255,255,.9); text-shadow: 0 1px 8px rgba(0,0,0,.3); background: rgba(12,20,34,.26); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.28), 0 6px 24px rgba(0,0,0,.18); transition: background .3s, box-shadow .3s, opacity .6s; }
   .fleet-pill:hover { background: rgba(12,20,34,.38); box-shadow: inset 0 0 0 1px rgba(255,255,255,.34), inset 0 1px 0 rgba(255,255,255,.36), 0 6px 24px rgba(0,0,0,.2); }
+  /* the local time shares this corner: it sits just left of the pill, never under it */
+  .local-time { right: calc(38px + var(--fleet-w, 112px) + env(safe-area-inset-right, 0px)); }
+  @media (pointer: coarse), (max-width: 700px) { .local-time { right: calc(24px + var(--fleet-w, 126px) + env(safe-area-inset-right, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px)); } }
+  @media (max-width: 372px) { .local-time { right: calc(20px + env(safe-area-inset-right, 0px)); bottom: calc(62px + env(safe-area-inset-bottom, 0px)); } }
   body.tree-intro .fleet-pill, body.sheet-up .fleet-pill { opacity: .15; pointer-events: none; }
   .fleet-veil { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 3vh 3vw; background: rgba(4,8,16,.5);
     -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
@@ -31,4 +35,6 @@
   veil.addEventListener("click", (e) => { if (e.target === veil) close(); });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && veil.classList.contains("open")) close(); });
   document.body.append(pill, veil);
+  const fit = () => document.documentElement.style.setProperty("--fleet-w", pill.offsetWidth + "px");
+  fit(); new ResizeObserver(fit).observe(pill);
 })();
