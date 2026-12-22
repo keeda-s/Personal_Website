@@ -11,7 +11,7 @@ const day = JSON.parse(readFileSync(new URL("./recorded-day.json", import.meta.u
 const github = (routes, calls = []) => async (url) => {
   calls.push(url)
   const path = url.split("?")[0]
-  const key = path.endsWith("/issues") && url.includes("state=") ? `${path}?state=${/state=(\w+)/.exec(url)[1]}` : path
+  const key = path === "search/issues" ? `search/issues?${url.includes("is:merged") ? "merged" : "closed"}` : path.endsWith("/issues") && url.includes("state=") ? `${path}?state=${/state=(\w+)/.exec(url)[1]}` : path
   if (!(key in routes)) throw new Error(`HTTP 404: ${key}`)
   const out = routes[key]
   const page = /[?&]page=(\d+)/.exec(url)
@@ -48,7 +48,7 @@ test("the feed only reads", async () => {
   const calls = []
   await build(day.routes, calls)
   assert.ok(calls.length > 5)
-  for (const c of calls) assert.match(c, /^repos\/acme\/(shop|factory)(\/|$|\?)/)
+  for (const c of calls) assert.match(c, /^(repos\/acme\/(shop|factory)(\/|$|\?)|search\/issues\?per_page=1&q=repo:acme\/shop\+is:issue\+is:closed$)/)
 })
 
 test("the teaser moves like the private feed and names nothing", async () => {

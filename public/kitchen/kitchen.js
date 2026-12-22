@@ -46,7 +46,7 @@ const repoOf = key => key.slice(0, key.lastIndexOf('#')), nOf = key => +key.slic
 function ingest(feed) {
   SINCE = Date.parse(feed.since); UNTIL = Date.parse(feed.until); GEN = Date.parse(feed.generated);
   VEND = feed.vendors || {}; RUNS = feed.runs || []; UNREACH = feed.unreachable || [];
-  P = (feed.projects || []).map((p, i) => ({i, repo: p.repo, name: p.name, state: p.state, color: PAL[(p.repo in HUE ? HUE[p.repo] : (HUE[p.repo] = Object.keys(HUE).length)) % PAL.length], backlog: p.backlog || 0, code: p.code || null}));
+  P = (feed.projects || []).map((p, i) => ({i, repo: p.repo, name: p.name, state: p.state, color: PAL[(p.repo in HUE ? HUE[p.repo] : (HUE[p.repo] = Object.keys(HUE).length)) % PAL.length], backlog: p.backlog || 0, code: p.code || null, progress: p.progress || null}));
   INFO = {}; START = []; EV = []; MEM = {}; PLAN_ACTS = [];
   (feed.projects || []).forEach((p, i) => {
     for (const [n, d] of Object.entries(p.issues || {})) INFO[`${p.repo}#${n}`] = {...d, n: +n, p: i};
@@ -607,43 +607,64 @@ function ledger(p) {
   // close twice) is not a second merge. The kitchen's own counters follow the same rule.
   const stood = {}; for (const st of START) stood[st.key] = st.at;
   const ev = EV.filter(e => e.p === p.i && (e.mark || (stood[e.key] !== e.to && (stood[e.key] = e.to, true))));
-  const n = f => ev.filter(f).length, first = {}, lead = [], who = {}, span = Math.max(1, Math.round((UNTIL - SINCE) / 36e5)), hours = Array(span).fill(0);
+  const n = f => ev.filter(f).length, first = {}, lead = [], who = {}, span = Math.max(1, Math.round((UNTIL - SINCE) / 36e5)), hours = Array(span).fill(0), done = Array(span).fill(0);
   for (const e of ev) {
     if (e.to === 'build' && !first[e.key]) first[e.key] = e.t;
     if (e.to === 'ship' && first[e.key]) lead.push(e.t - first[e.key]);
     const w = e.mark ? e.by : e.to === 'build' ? e.who : null; if (w) who[short(w)] = (who[short(w)] || 0) + 1;
-    if (e.t >= SINCE && e.t <= UNTIL) hours[clamp(span - 1 - Math.floor((UNTIL - e.t) / 36e5), 0, span - 1)]++;   // both ends of the window are inside it: the first and the last cell
+    if (e.t >= SINCE && e.t <= UNTIL) { const h = clamp(span - 1 - Math.floor((UNTIL - e.t) / 36e5), 0, span - 1); hours[h]++; if (e.to === 'ship') done[h]++; }   // both ends of the window are inside it: the first and the last cell
   }
   lead.sort((a, b) => a - b);
   return {span, moves: ev.length, last: ev.length ? ev[ev.length - 1].t : null, fresh: n(e => e.from === null), taken: n(e => e.to === 'build'), plated: n(e => e.to === 'review'), ok: n(e => e.mark && e.mark !== 'bounce'), back: n(e => e.mark === 'bounce'), served: n(e => e.to === 'ship'),
-    lead: lead.length ? lead[lead.length >> 1] : null, who: Object.entries(who).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), hours};
+    lead: lead.length ? lead[lead.length >> 1] : null, who: Object.entries(who).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), hours, done};
 }
 const bookOpen = new Set();
-// Below the kitchen: one line a project; a click opens its numbers. Where it stands now, then the last day.
+// Below the kitchen: one line a project; a click opens it. Pictures first, few numbers: how far along
+// the whole project is, where its work stands now, then the last day as a chart and three figures.
 function books() {
-  const box = $('books'), nowOf = p => [['On the rail', 'ready'], ['Cooking', 'build'], ['At the pass', 'review'], ['Waiting on you', 'owner'], ['Re-think', 'blocked']].map(([lab, st]) => [lab, at(st).filter(t => t.p === p.i).length]);
-  const sig = GEN + '|' + P.map(p => p.repo + p.name + p.state + p.color + JSON.stringify(p.code) + nowOf(p).map(c => c[1]) + at('backlog').filter(t => t.p === p.i).length).join() + [...bookOpen] + focusRepo + (looking ? 'at' + Math.floor(clk / 6e4) : Math.floor(Date.now() / 6e4));
+  const box = $('books'), STAGES = [['Not started', 'backlog'], ['On the rail', 'ready'], ['Cooking', 'build'], ['At the pass', 'review']], FLAGS = [['waiting on you', 'owner', 'you'], ['in re-think', 'blocked', 'bad']];
+  const count = (p, st) => at(st).filter(t => t.p === p.i).length + (st === 'backlog' ? p.backlog : 0);
+  const sig = GEN + '|' + P.map(p => p.repo + p.name + p.state + p.color + JSON.stringify([p.code, p.progress]) + [...STAGES, ...FLAGS].map(c => count(p, c[1]))).join() + [...bookOpen] + focusRepo + (looking ? 'at' + Math.floor(clk / 6e4) : Math.floor(Date.now() / 6e4));
   if (sig === bookSig) return; bookSig = sig; box.textContent = '';
-  const tile = (v, lab, cls) => { const d = el('div', 'bt' + (cls ? ' ' + cls : '')); d.append(el('b', '', v), el('span', '', lab)); return d; };
+  const big = v => v.toLocaleString('en-US'), fig = (v, lab, cls) => { const d = el('div', 'bt' + (cls ? ' ' + cls : '')); d.append(el('b', '', v), el('span', '', lab)); return d; };
   for (const p of P) {
-    const L = ledger(p), d = el('details', 'book'), sum = el('summary'), dot = el('i'); dot.style.background = p.color; d.open = bookOpen.has(p.repo);
+    const L = ledger(p), d = el('details', 'book'), sum = el('summary'), dot = el('i', 'dot'), top = Math.max(1, ...L.hours); dot.style.background = p.color; d.open = bookOpen.has(p.repo);
     d.ontoggle = () => { if (d.open) bookOpen.add(p.repo); else bookOpen.delete(p.repo); };
     sum.append(dot, el('b', '', p.name)); if (p.state !== 'on') sum.append(el('small', '', p.state));
     sum.append(el('span', 'bs', L.moves ? `${L.moves} move${L.moves > 1 ? 's' : ''} in the last ${L.span} h, the latest ${ago(Math.max(0, (polled && !looking && Date.now() - GEN < RULES.freshMin * 6e4 ? Date.now() : UNTIL) - L.last))} ago` : `Quiet for the last ${L.span} h`));
-    const nowT = el('div', 'bts'), dayT = el('div', 'bts'), waiting = at('backlog').filter(t => t.p === p.i).length + p.backlog;
-    for (const [lab, v] of nowOf(p)) nowT.append(tile(v, lab, lab === 'Waiting on you' && v ? 'you' : ''));
-    nowT.append(tile(waiting, 'Not started'));
-    dayT.append(tile(L.fresh, 'New issues'), tile(L.taken, 'Picked up'), tile(L.plated, 'Sent for review'), tile(L.ok, 'Approvals'), tile(L.back, 'Sent back', L.back ? 'bad' : ''), tile(L.served, 'Completed', L.served ? 'good' : ''));
-    if (L.lead !== null) dayT.append(tile(ago(L.lead), 'Pick-up to done, typical'));
+    // the closed line carries the day as a small picture, so a busy project shows without a click
+    const spark = el('span', 'spark'); spark.setAttribute('aria-hidden', 'true'); for (const c of L.hours) { const b = el('i'); b.style.height = (c ? 20 + 80 * c / top : 8).toFixed(0) + '%'; b.style.background = c ? p.color : ''; spark.append(b); } sum.append(spark);
+    d.append(sum);
+    // how far along the whole project is: its issues done, of all it has
+    const G = p.progress, all = G ? G.done + G.open : 0;
+    if (all) { const pct = Math.round(100 * G.done / all), row = el('div', 'pg'), bar = el('div', 'pgb'), fill = el('i'); fill.style.width = pct + '%'; fill.style.background = p.color; bar.append(fill); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `${pct}% of this project's issues are done`);
+      const say = el('p'); say.append(el('b', '', pct + '%'), el('span', '', `of its issues are done, ${big(G.done)} of ${big(all)}`)); row.append(say, bar); d.append(row); }
+    // where the work stands: the four stations in order, each as wide as its share
+    const flow = el('div', 'flow'), counts = STAGES.map(c => count(p, c[1])), most = Math.max(1, ...counts);
+    STAGES.forEach(([lab], i) => { const seg = el('div', 'fs' + (counts[i] ? '' : ' none')), bar = el('i'); seg.style.flexGrow = (1 + 2.5 * counts[i] / most).toFixed(2); if (counts[i]) { bar.style.background = p.color; bar.style.opacity = (.4 + .2 * i).toFixed(1); } seg.append(bar, el('b', '', big(counts[i])), el('span', '', lab)); flow.append(seg); });
+    d.append(el('h3', '', looking ? `Where the work stood at ${hhmm(clk)}` : 'Where the work stands'), flow);
+    const flags = el('div', 'flags'); for (const [lab, st, cls] of FLAGS) { const v = count(p, st); if (v) { const f = el('span', 'flag ' + cls); f.append(el('b', '', v), el('span', '', lab)); flags.append(f); } }
+    if (flags.children.length) d.append(flags);
+    // the last day: a bar an hour, as tall as its moves, green where work was completed
+    const chart = el('div', 'chart'); chart.setAttribute('role', 'img'); chart.setAttribute('aria-label', `Moves in each of the last ${L.span} hours, oldest first: ${L.hours.join(', ')}`);
+    L.hours.forEach((c, i) => { const col = el('i'), bar = el('b'); bar.style.height = (c ? 12 + 88 * c / top : 0).toFixed(0) + '%'; bar.style.background = p.color; col.title = `${c} move${c === 1 ? '' : 's'}${L.done[i] ? `, ${L.done[i]} completed` : ''}, ${L.span - i} h ago`;
+      if (L.done[i]) { const g = el('em'); g.style.height = (100 * L.done[i] / c).toFixed(0) + '%'; bar.append(g); } col.append(bar); chart.append(col); });
+    const ends = el('div', 'hrl'); for (let q = 4; q >= 0; q--) ends.append(el('span', '', q ? `${Math.round(L.span * q / 4)} h ago` : looking ? hhmm(UNTIL) : 'now'));
+    const head = el('h3', 'hk', `The last ${L.span} hours`), key = el('span', 'key'); key.append(el('i'), el('span', '', 'moves'));
+    if (L.served) { const g = el('i', 'g'); key.append(g, el('span', '', 'completed')); } head.append(key);
+    const figs = el('div', 'bts'); figs.append(fig(L.served, 'Completed', L.served ? 'good' : '')); key.children[0].style.background = p.color;
     // code that landed: pull requests merged in the window and the lines GitHub counts for them
-    const C = p.code, big = v => v.toLocaleString('en-US'), floor = C && C.unread ? 'at least ' : '';
-    if (C) dayT.append(tile(big(C.pulls + C.unread), 'Pull requests merged', C.pulls + C.unread ? 'good' : ''), tile(floor + '+' + big(C.added), 'Lines added'), tile(floor + '\u2212' + big(C.removed), 'Lines removed'), tile(floor + big(C.files), 'Files changed'));
-    const strip = el('div', 'hrs'), top = Math.max(1, ...L.hours); strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', `Moves in each of the last ${L.span} hours, oldest first: ${L.hours.join(', ')}`);
-    L.hours.forEach((c, i) => { const cell = el('i'); cell.style.background = p.color; cell.style.opacity = c ? (.25 + .75 * c / top).toFixed(2) : .07; cell.title = `${c} move${c === 1 ? '' : 's'}, ${L.span - i} h ago`; strip.append(cell); });
-    const ends = el('div', 'hrl'); ends.append(el('span', '', `${L.span} h ago`), el('span', '', 'busier is brighter'), el('span', '', 'now'));
-    const only = el('button', 'chip'); only.type = 'button'; only.textContent = focusRepo === p.repo ? 'Show every project in the kitchen' : 'Show only this project in the kitchen'; only.onclick = () => refocus(focusRepo === p.repo ? null : p.repo, p.name);
-    d.append(sum, el('h3', '', looking ? `At ${hhmm(clk)}` : 'Right now'), nowT, el('h3', '', `The last ${L.span} hours`), dayT, strip, ends);
+    const C = p.code, merged = C ? C.pulls + C.unread : 0;
+    if (C) { const t = el('div', 'bt code'), pm = el('div', 'pm'), split = el('div', 'split'), add = el('i'), sum2 = C.added + C.removed;
+      figs.append(fig(big(merged), 'Pull requests merged', merged ? 'good' : ''));
+      pm.append(el('b', 'add', '+' + big(C.added)), el('b', 'rem', '\u2212' + big(C.removed))); add.style.width = (sum2 ? 100 * C.added / sum2 : 0).toFixed(0) + '%'; split.append(add); if (!sum2) split.className = 'split none';
+      t.append(pm, split, el('span', '', `${C.unread ? 'At least. ' : ''}Lines added and removed, in ${big(C.files)} file${C.files === 1 ? '' : 's'}`)); figs.append(t); }
+    // a day in which nothing moved and nothing merged is one quiet line, not an empty chart and three zeros
+    if (L.moves || merged) d.append(head, chart, ends, figs); else d.append(el('h3', '', `The last ${L.span} hours`), el('p', 'bw', 'Nothing moved and nothing merged.'));
+    const notes = []; if (L.lead !== null) notes.push(`Pick-up to done typically takes ${ago(L.lead)}.`); if (L.back) notes.push(`Review sent ${L.back} back.`);
+    if (notes.length) d.append(el('p', 'bw', notes.join(' ')));
     if (L.who.length) d.append(el('p', 'bw', 'Who: ' + L.who.map(([w, c]) => `${w} ${c}`).join(', ')));
+    const only = el('button', 'chip'); only.type = 'button'; only.textContent = focusRepo === p.repo ? 'Show every project in the kitchen' : 'Show only this project in the kitchen'; only.onclick = () => refocus(focusRepo === p.repo ? null : p.repo, p.name);
     d.append(only); box.append(d);
   }
 }
