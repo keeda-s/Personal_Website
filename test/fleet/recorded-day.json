@@ -906,6 +906,76 @@
     ],
     "body": "## Issue\nCloses #1382",
     "pull_request": {}
+   },
+   {
+    "number": 1601,
+    "title": "Stand-in pull request",
+    "state": "closed",
+    "labels": [],
+    "user": {
+     "login": "bot"
+    },
+    "created_at": "2026-12-17T01:00:00Z",
+    "html_url": "",
+    "pull_request": {
+     "merged_at": "2026-12-17T10:00:00Z"
+    }
+   },
+   {
+    "number": 1602,
+    "title": "Stand-in pull request",
+    "state": "closed",
+    "labels": [],
+    "user": {
+     "login": "bot"
+    },
+    "created_at": "2026-12-17T01:00:00Z",
+    "html_url": "",
+    "pull_request": {
+     "merged_at": "2026-12-17T03:00:00Z"
+    }
+   },
+   {
+    "number": 1603,
+    "title": "Stand-in pull request",
+    "state": "closed",
+    "labels": [],
+    "user": {
+     "login": "bot"
+    },
+    "created_at": "2026-12-17T01:00:00Z",
+    "html_url": "",
+    "pull_request": {
+     "merged_at": "2026-12-17T17:00:00Z"
+    }
+   },
+   {
+    "number": 1604,
+    "title": "Stand-in pull request",
+    "state": "closed",
+    "labels": [],
+    "user": {
+     "login": "bot"
+    },
+    "created_at": "2026-12-17T01:00:00Z",
+    "html_url": "",
+    "pull_request": {
+     "merged_at": null
+    }
+   },
+   {
+    "number": 1605,
+    "title": "Stand-in pull request",
+    "state": "closed",
+    "labels": [],
+    "user": {
+     "login": "bot"
+    },
+    "created_at": "2026-12-17T01:00:00Z",
+    "html_url": "",
+    "pull_request": {
+     "merged_at": "2026-12-17T11:00:00Z"
+    }
    }
   ],
   "repos/acme/shop/issues/comments": [
@@ -1061,7 +1131,21 @@
     },
     "body": "fleet-ticket id=20261217T093000Z-1 repo=acme/shop role=builder seat=claude-opus-medium slot=1 target=1451"
    }
-  ]
+  ],
+  "repos/acme/shop/pulls/1601": {
+   "number": 1601,
+   "merged_at": "2026-12-17T10:00:00Z",
+   "additions": 120,
+   "deletions": 30,
+   "changed_files": 4
+  },
+  "repos/acme/shop/pulls/1603": {
+   "number": 1603,
+   "merged_at": "2026-12-17T17:00:00Z",
+   "additions": 900,
+   "deletions": 900,
+   "changed_files": 90
+  }
  },
  "expected": {
   "version": 1,
@@ -1315,6 +1399,13 @@
       "pr": null,
       "ask": null
      }
+    },
+    "code": {
+     "pulls": 1,
+     "added": 120,
+     "removed": 30,
+     "files": 4,
+     "unread": 1
     }
    }
   ],

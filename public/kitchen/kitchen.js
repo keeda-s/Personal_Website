@@ -46,7 +46,7 @@ const repoOf = key => key.slice(0, key.lastIndexOf('#')), nOf = key => +key.slic
 function ingest(feed) {
   SINCE = Date.parse(feed.since); UNTIL = Date.parse(feed.until); GEN = Date.parse(feed.generated);
   VEND = feed.vendors || {}; RUNS = feed.runs || []; UNREACH = feed.unreachable || [];
-  P = (feed.projects || []).map((p, i) => ({i, repo: p.repo, name: p.name, state: p.state, color: PAL[(p.repo in HUE ? HUE[p.repo] : (HUE[p.repo] = Object.keys(HUE).length)) % PAL.length], backlog: p.backlog || 0}));
+  P = (feed.projects || []).map((p, i) => ({i, repo: p.repo, name: p.name, state: p.state, color: PAL[(p.repo in HUE ? HUE[p.repo] : (HUE[p.repo] = Object.keys(HUE).length)) % PAL.length], backlog: p.backlog || 0, code: p.code || null}));
   INFO = {}; START = []; EV = []; MEM = {}; PLAN_ACTS = [];
   (feed.projects || []).forEach((p, i) => {
     for (const [n, d] of Object.entries(p.issues || {})) INFO[`${p.repo}#${n}`] = {...d, n: +n, p: i};
@@ -319,7 +319,7 @@ function sfx(k) { if (!AC || AC.state !== 'running') return; try { if (k === 'di
     else if (k === 'tray') { tone(660, 0, .08, 'triangle', .05); noise(.05, 2400, .07); } } catch (err) { /* sound is optional */ } }
 
 /* ---------- step ---------- */
-let playing = true, speed = 1, live = false, polled = false, gapT = 0, follow = false, peek = 0, peekX = 0, kz = 0, focusRepo = null, focusName = '', statT = 0, ALERTS = [], real = 0;
+let playing = true, speed = 1, looking = false, live = false, polled = false, gapT = 0, follow = false, peek = 0, peekX = 0, kz = 0, focusRepo = null, focusName = '', statT = 0, ALERTS = [], real = 0;
 const cam = {x: K(700), z: 1}, camT = {x: K(700), z: 1};
 function walkStep(a, tx, d) {   // the back door joins the alley to the kitchen
   const out = a.x < AX, goal = out === (tx < AX) ? tx : out ? DOOR_OUT : DOOR_IN, dx = goal - a.x;
@@ -335,7 +335,7 @@ function step(dt, now) {
     let budget = dt, guard = 0;
     while (budget > 0 && guard++ < 40) {
       if (!queue.length) {
-        if (!todo.length) { if (!live) { live = true; modeUI(); } clk = polled && Date.now() - GEN < RULES.freshMin * 6e4 ? Date.now() : Math.max(clk, UNTIL); break; }
+        if (!todo.length) { if (!live || looking) { live = true; looking = false; modeUI(); } clk = polled && Date.now() - GEN < RULES.freshMin * 6e4 ? Date.now() : Math.max(clk, UNTIL); break; }
         const e = todo[0], gap = e.t - clk;
         if (gap > 0) { if (!gapT) gapT = clamp(gap / 27e5, .7, 3.4); clk = Math.min(e.t, clk + gap * Math.min(1, budget * speed / Math.max(.05, gapT))); gapT = Math.max(.0001, gapT - budget * speed); if (clk < e.t - 1) break; clk = e.t; }
         gapT = 0; cur = e; todo.shift(); told.add(eid(e)); queue = inView(e.p) ? plan(e) : hush(e); evi++; $('scrub').value = evi;
@@ -600,7 +600,53 @@ function word(m, st, held) {   // two or three words; the sentence is one tap aw
   const here = seenHere(m, clk), elsewhere = focusRepo !== null && st.s === 'working' && !(here !== null && clk - here < 6e5);   // busy, but not in the project picked
   return st.s === 'closed' ? 'Switched off' : st.s === 'down' ? `No signal ${t}` : st.s === 'quiet' ? `Quiet ${t}` : held ? 'Cooking' : elsewhere ? 'On another project' : st.s === 'working' ? 'Working' : away ? (c.asleep ? 'Asleep out back' : 'On a break') : 'Idle';
 }
-let hudSig = '', crewSig = '', projSig = '', youSig = '';
+let hudSig = '', crewSig = '', projSig = '', youSig = '', bookSig = '';
+// The last day of one project in numbers, straight from the feed's own lines: nothing here is estimated.
+function ledger(p) {
+  // An arrival counts once: a line that repeats where its ticket already stands (GitHub can report a
+  // close twice) is not a second merge. The kitchen's own counters follow the same rule.
+  const stood = {}; for (const st of START) stood[st.key] = st.at;
+  const ev = EV.filter(e => e.p === p.i && (e.mark || (stood[e.key] !== e.to && (stood[e.key] = e.to, true))));
+  const n = f => ev.filter(f).length, first = {}, lead = [], who = {}, span = Math.max(1, Math.round((UNTIL - SINCE) / 36e5)), hours = Array(span).fill(0);
+  for (const e of ev) {
+    if (e.to === 'build' && !first[e.key]) first[e.key] = e.t;
+    if (e.to === 'ship' && first[e.key]) lead.push(e.t - first[e.key]);
+    const w = e.mark ? e.by : e.to === 'build' ? e.who : null; if (w) who[short(w)] = (who[short(w)] || 0) + 1;
+    if (e.t >= SINCE && e.t <= UNTIL) hours[clamp(span - 1 - Math.floor((UNTIL - e.t) / 36e5), 0, span - 1)]++;   // both ends of the window are inside it: the first and the last cell
+  }
+  lead.sort((a, b) => a - b);
+  return {span, moves: ev.length, last: ev.length ? ev[ev.length - 1].t : null, fresh: n(e => e.from === null), taken: n(e => e.to === 'build'), plated: n(e => e.to === 'review'), ok: n(e => e.mark && e.mark !== 'bounce'), back: n(e => e.mark === 'bounce'), served: n(e => e.to === 'ship'),
+    lead: lead.length ? lead[lead.length >> 1] : null, who: Object.entries(who).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), hours};
+}
+const bookOpen = new Set();
+// Below the kitchen: one line a project; a click opens its numbers. Where it stands now, then the last day.
+function books() {
+  const box = $('books'), nowOf = p => [['On the rail', 'ready'], ['Cooking', 'build'], ['At the pass', 'review'], ['Waiting on you', 'owner'], ['Re-think', 'blocked']].map(([lab, st]) => [lab, at(st).filter(t => t.p === p.i).length]);
+  const sig = GEN + '|' + P.map(p => p.repo + p.name + p.state + p.color + JSON.stringify(p.code) + nowOf(p).map(c => c[1]) + at('backlog').filter(t => t.p === p.i).length).join() + [...bookOpen] + focusRepo + (looking ? 'at' + Math.floor(clk / 6e4) : Math.floor(Date.now() / 6e4));
+  if (sig === bookSig) return; bookSig = sig; box.textContent = '';
+  const tile = (v, lab, cls) => { const d = el('div', 'bt' + (cls ? ' ' + cls : '')); d.append(el('b', '', v), el('span', '', lab)); return d; };
+  for (const p of P) {
+    const L = ledger(p), d = el('details', 'book'), sum = el('summary'), dot = el('i'); dot.style.background = p.color; d.open = bookOpen.has(p.repo);
+    d.ontoggle = () => { if (d.open) bookOpen.add(p.repo); else bookOpen.delete(p.repo); };
+    sum.append(dot, el('b', '', p.name)); if (p.state !== 'on') sum.append(el('small', '', p.state));
+    sum.append(el('span', 'bs', L.moves ? `${L.moves} move${L.moves > 1 ? 's' : ''} in the last ${L.span} h, the latest ${ago(Math.max(0, (polled && !looking && Date.now() - GEN < RULES.freshMin * 6e4 ? Date.now() : UNTIL) - L.last))} ago` : `Quiet for the last ${L.span} h`));
+    const nowT = el('div', 'bts'), dayT = el('div', 'bts'), waiting = at('backlog').filter(t => t.p === p.i).length + p.backlog;
+    for (const [lab, v] of nowOf(p)) nowT.append(tile(v, lab, lab === 'Waiting on you' && v ? 'you' : ''));
+    nowT.append(tile(waiting, 'Not started'));
+    dayT.append(tile(L.fresh, 'New issues'), tile(L.taken, 'Picked up'), tile(L.plated, 'Sent for review'), tile(L.ok, 'Approvals'), tile(L.back, 'Sent back', L.back ? 'bad' : ''), tile(L.served, 'Completed', L.served ? 'good' : ''));
+    if (L.lead !== null) dayT.append(tile(ago(L.lead), 'Pick-up to done, typical'));
+    // code that landed: pull requests merged in the window and the lines GitHub counts for them
+    const C = p.code, big = v => v.toLocaleString('en-US'), floor = C && C.unread ? 'at least ' : '';
+    if (C) dayT.append(tile(big(C.pulls + C.unread), 'Pull requests merged', C.pulls + C.unread ? 'good' : ''), tile(floor + '+' + big(C.added), 'Lines added'), tile(floor + '\u2212' + big(C.removed), 'Lines removed'), tile(floor + big(C.files), 'Files changed'));
+    const strip = el('div', 'hrs'), top = Math.max(1, ...L.hours); strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', `Moves in each of the last ${L.span} hours, oldest first: ${L.hours.join(', ')}`);
+    L.hours.forEach((c, i) => { const cell = el('i'); cell.style.background = p.color; cell.style.opacity = c ? (.25 + .75 * c / top).toFixed(2) : .07; cell.title = `${c} move${c === 1 ? '' : 's'}, ${L.span - i} h ago`; strip.append(cell); });
+    const ends = el('div', 'hrl'); ends.append(el('span', '', `${L.span} h ago`), el('span', '', 'busier is brighter'), el('span', '', 'now'));
+    const only = el('button', 'chip'); only.type = 'button'; only.textContent = focusRepo === p.repo ? 'Show every project in the kitchen' : 'Show only this project in the kitchen'; only.onclick = () => refocus(focusRepo === p.repo ? null : p.repo, p.name);
+    d.append(sum, el('h3', '', looking ? `At ${hhmm(clk)}` : 'Right now'), nowT, el('h3', '', `The last ${L.span} hours`), dayT, strip, ends);
+    if (L.who.length) d.append(el('p', 'bw', 'Who: ' + L.who.map(([w, c]) => `${w} ${c}`).join(', ')));
+    d.append(only); box.append(d);
+  }
+}
 function hud(now) {
   const n = k => shown(k).length, fresh = live && polled && Date.now() - GEN < RULES.freshMin * 6e4;
   put('hClock', hhmm(clk)); put('hDay', new Date(clk).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'}));
@@ -621,6 +667,7 @@ function hud(now) {
       if (!nums.length) b.append(el('small', '', 'nothing on'));
       b.setAttribute('aria-pressed', focusRepo === p.repo); b.title = `${p.name}: ${nums.map(c => `${c[2]} ${c[3]}`).join(', ') || 'nothing on'}. Click to show it alone.`; b.onclick = () => refocus(focusRepo === p.repo ? null : p.repo, p.name); box.append(b); }
     if (focusRepo !== null && focusP() < 0) { const b = el('button', 'chip on'); b.type = 'button'; b.append(el('span', '', focusName || focusRepo), el('small', '', 'not in this feed')); b.setAttribute('aria-pressed', true); b.title = `${focusName || focusRepo} is missing from the latest feed. Its kitchen is empty until it is back. Click to show every project.`; b.onclick = () => refocus(null); box.append(b); } }
+  books();
   const rows = seats().map(m => { const st = memberStatus(m), held = shown('build').find(t => t.holder && t.holder.toLowerCase() === m.label.toLowerCase()); return {m, st, held, w: word(m, st, held)}; });
   const sig = rows.map(r => r.m.label + r.st.s + r.w + (r.held ? r.held.key : '') + r.m.acts.filter(a => a.t <= clk).length).join('|') + Math.floor(clk / 9e5);
   if (sig === crewSig) return; crewSig = sig; const box = $('crew'); box.textContent = '';
@@ -711,7 +758,20 @@ function lede() {
   const s = polled && Date.now() - GEN < RULES.freshMin * 6e4 ? `Live from GitHub, updated ${ago(Date.now() - GEN)} ago.` : `A snapshot of ${new Date(UNTIL).toLocaleString([], {weekday: 'long', hour: 'numeric', minute: '2-digit'})}, replayed from GitHub.`;
   const t = `${s} Every walk, ticket and plate is a real claim, review or merge across ${P.map(p => p.name).join(', ') || 'your projects'}.`; if ($('lede').textContent !== t) $('lede').textContent = t;
 }
-function modeUI() { $('play').textContent = playing ? 'Pause' : 'Play'; $('live').disabled = live && !todo.length; }
+// The kitchen is live: it only needs "Look back". Looking back (or a feed that is not fresh) brings out
+// the replay controls, and catching up puts them away again. Pause shows whenever the page is paused.
+function modeUI() {
+  $('play').textContent = playing ? 'Pause' : 'Play'; $('spd').textContent = `Speed ${speed}×`;
+  for (const id of ['spd', 'scrub', 'live']) $(id).hidden = !looking;
+  $('play').hidden = !looking && playing; $('look').hidden = looking || !EV.length;
+}
+// Where a replay starts: the first line inside the last hours (?hours= or replayH). Nothing inside
+// them means the end of the list: it has all happened already, and nothing older is replayed.
+const replayHours = () => +new URLSearchParams(location.search).get('hours') || RULES.replayH;
+function replayFrom() { const from = UNTIL - replayHours() * 36e5, k = EV.findIndex(e => e.t >= from); return k < 0 ? EV.length : k; }
+function lookBack() { const k = replayFrom();
+  if (k >= EV.length) { toast = {txt: `Nothing moved in the last ${replayHours()} hours.`, t: 0, kind: ''}; return; }
+  reset(k); live = false; looking = true; playing = true; speed = 4; modeUI(); }
 
 /* ---------- boot ---------- */
 let ready = false, last = performance.now();
@@ -722,11 +782,12 @@ function frame(now) {
 }
 let bootMsg = 'Firing up the kitchen…';
 $('play').onclick = () => { playing = !playing; modeUI(); };
-$('spd').onclick = () => { speed = speed >= 8 ? 1 : speed * 2; $('spd').textContent = `Speed ${speed}×`; };
+$('spd').onclick = () => { speed = speed >= 8 ? 1 : speed * 2; modeUI(); };
+$('look').onclick = lookBack;
 $('view').onclick = () => { follow = !follow; peek = 0; $('view').setAttribute('aria-pressed', follow); $('view').textContent = follow ? 'Close up' : 'Whole kitchen'; };
-$('live').onclick = () => { reset(EV.length); live = true; clk = Math.max(clk, UNTIL); modeUI(); };
+$('live').onclick = () => { reset(EV.length); live = true; looking = false; playing = true; clk = Math.max(clk, UNTIL); modeUI(); };
 $('snd').onclick = () => { const on = $('snd').getAttribute('aria-pressed') !== 'true'; audio(on); $('snd').setAttribute('aria-pressed', on && !!AC); $('snd').textContent = on && AC ? 'Sound on' : 'Sound off'; };
-$('scrub').oninput = e => { live = false; reset(+e.target.value); modeUI(); };
+$('scrub').oninput = e => { live = false; looking = true; reset(+e.target.value); modeUI(); };
 const params = new URLSearchParams(location.search), asked = params.get('feed');
 // ?feed= may point at another file on this site only: a link must not be able to put someone else's data in the kitchen
 // A site that hosts the page can say where its feed is and how often to ask: window.KITCHEN = {feed, poll} before this script
@@ -737,7 +798,7 @@ function take(feed, first) {
   LOCKED = !!feed.teaser;
   const done = applied; ingest(feed); cast();
   if (first) { const fresh = polled && Date.now() - GEN < RULES.freshMin * 6e4 && params.get('mode') !== 'replay';
-    if (fresh) { reset(EV.length); live = true; } else { const from = UNTIL - (+params.get('hours') || RULES.replayH) * 36e5, k = EV.findIndex(e => e.t >= from); reset(k < 0 ? EV.length : k); live = false; }   // nothing inside the replay hours: it has all happened already
+    if (fresh) { reset(EV.length); live = true; looking = false; } else { looking = true; reset(replayFrom()); live = false; }   // nothing inside the replay hours: it has all happened already
   } else {
     // What a ticket IS comes from its lines in time order: every line that has played, and any late
     // line older than one of that ticket's played lines (a project back from a missed poll, a move
@@ -764,7 +825,9 @@ layout();
 if (narrow) { follow = true; kz = 1; $('view').setAttribute('aria-pressed', true); $('view').textContent = 'Close up'; }   // a phone starts close up; the whole kitchen is one tap away
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing = false; }
 const imgs = [bg, ...Object.values(IMG)];
-Promise.all([load(true), ...imgs.map(i => new Promise(r => { if (i.complete && i.naturalWidth) r(); else { i.onload = r; i.onerror = r; } })), document.fonts && document.fonts.load ? document.fonts.load('20px Inter').catch(() => {}) : 0]).then(() => { ready = true; modeUI(); });
+// A page that opens in a hidden tab asks for nothing until someone looks at it
+const seen = () => new Promise(r => { if (!document.hidden) return r(); const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); });
+Promise.all([seen().then(() => load(true)), ...imgs.map(i => new Promise(r => { if (i.complete && i.naturalWidth) r(); else { i.onload = r; i.onerror = r; } })), document.fonts && document.fonts.load ? document.fonts.load('20px Inter').catch(() => {}) : 0]).then(() => { ready = true; modeUI(); });
 requestAnimationFrame(frame);
-window.__k = {get evi() { return evi; }, get n() { return EV.length; }, get live() { return live; }, set speed(v) { speed = v; }, set follow(v) { follow = v; }, reset, get clk() { return clk; }, set clk(v) { clk = v; }, get chars() { return CH.map(a => ({id: a.id, x: Math.round(a.x), s: a.st.s, idle: Math.round(a.idleMin), why: a.st.why})); }, get alerts() { return ALERTS; }, get tickets() { return ORDER.map(k => ({key: k, state: T[k].state, holder: T[k].holder})); }, get stats() { return stats; }, get hits() { return hits; }};
+window.__k = {get evi() { return evi; }, get n() { return EV.length; }, get live() { return live; }, set speed(v) { speed = v; modeUI(); }, set follow(v) { follow = v; }, reset, get clk() { return clk; }, set clk(v) { clk = v; }, get chars() { return CH.map(a => ({id: a.id, x: Math.round(a.x), s: a.st.s, idle: Math.round(a.idleMin), why: a.st.why})); }, get alerts() { return ALERTS; }, get tickets() { return ORDER.map(k => ({key: k, state: T[k].state, holder: T[k].holder})); }, get stats() { return stats; }, get hits() { return hits; }};
 })();

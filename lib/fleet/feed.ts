@@ -28,6 +28,7 @@ const ROLE_RE = /^(.+?)\s*\(([a-z][a-z -]*)\)$/ // "Fable 5.2 High (planner)"; "
 const ASK_RE = () => new RegExp("^[^\\p{L}\\p{N}_]*(?:Owner|Keeda) ask:[^\\S\\n]*(.+?)[^\\S\\n]*$", "gmu")
 const MERGE_GAP = 10_000 // label swaps this close together are one move
 const MAX_EVENT_PAGES = 30
+const MAX_PULLS = 60 // merged pull requests read for their size, a project a build
 const MAX_LOOKUPS = 40 // per-issue calls a project a build (when a standing ticket arrived; its owner ask)
 const CLOSES_RE = () =>
   /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:([\w.-]+\/[\w.-]+)?#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/)(\d+)\b/gi
@@ -258,7 +259,7 @@ export function projectFeed(repo: string, state: string, raw: Json, since: strin
     .sort((a, b) => (a.e.t < b.e.t ? -1 : a.e.t > b.e.t ? 1 : a.e.n - b.e.n || Number("mark" in a.e) - Number("mark" in b.e) || a.i - b.i))
     .map((x) => x.e)
   return {
-    project: { repo, name: raw.meta.name || repo.split("/")[1], state, backlog, start, events, issues: detail },
+    project: { repo, name: raw.meta.name || repo.split("/")[1], state, backlog, start, events, issues: detail, code: code(raw, since, until) },
     agents: [...agents.values()],
   }
 }
@@ -277,7 +278,7 @@ async function pages(get: Get, path: string): Promise<Json[]> {
 
 // Everything projectFeed() needs for one repo, over GET calls. `lookup` is the same GET, kept
 // apart so a caller can cache the per-issue reads (an issue's own comments and events).
-export async function collect(repo: string, since: string, authors: Set<string>, get: Get, lookup: Get = get) {
+export async function collect(repo: string, since: string, until: string, authors: Set<string>, get: Get, lookup: Get = get) {
   const events: Json[] = []
   const gather = async () => {
     for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
@@ -330,8 +331,36 @@ export async function collect(repo: string, since: string, authors: Set<string>,
       }),
     )
   }
+  // How much code landed: GitHub gives a pull request's line counts only on its own page. A merged
+  // pull request no longer changes, so these go through `lookup` and are read once. Only merges
+  // inside the window are read. A page that will not open leaves the merge counted and its size
+  // unknown: the project needs nothing from it.
+  const merged = issues.filter((i: Json) => {
+    const at = i.pull_request?.merged_at || ""
+    return since <= at && at <= until
+  })
+  raw.pulls = {}
+  for (const i of merged.slice(0, MAX_PULLS))
+    jobs.push(
+      lookup(`repos/${repo}/pulls/${i.number}`).then(
+        (pull) => {
+          raw.pulls[i.number] = pull
+        },
+        () => {},
+      ),
+    )
   await Promise.all(jobs)
+  raw.pulls_unread = merged.length - Object.keys(raw.pulls).length
   return raw
+}
+
+// Pull requests merged inside the window and the lines they changed, as GitHub counts them.
+// `unread`: merged in the window but not read (over the budget, or the page would not open);
+// they count as merged, their lines are not in the sums.
+function code(raw: Json, since: string, until: string) {
+  const landed = Object.values<Json>(raw.pulls || {}).filter((p) => since <= (p.merged_at || "") && (p.merged_at || "") <= until)
+  const total = (key: string) => landed.reduce((sum, p) => sum + (p[key] || 0), 0)
+  return { pulls: landed.length, added: total("additions"), removed: total("deletions"), files: total("changed_files"), unread: raw.pulls_unread || 0 }
 }
 
 // Fleet log tickets from `since` to `until`: each run started, and how it had ended by `until`.
@@ -372,7 +401,7 @@ export const authorsFor = (reg: Json, repo: string, home: string) => new Set([..
 // One repo's part, ready to be put together by assemble(). Throws if the repo cannot be read.
 export async function buildProject(target: Target, reg: Json, home: string, since: string, until: string, get: Get, lookup: Get = get) {
   const authors = authorsFor(reg, target.repo, home)
-  const raw = await collect(target.repo, since, authors, get, lookup)
+  const raw = await collect(target.repo, since, until, authors, get, lookup)
   return { ...projectFeed(target.repo, target.state, raw, since, until, authors), unknown: raw.unknown as number }
 }
 
@@ -456,6 +485,7 @@ export function teaser(feed: Json) {
             : { t: e.t, n: num.get(e.n), from: e.from, to: e.to, who: e.who },
         ),
       issues,
+      code: p.code ? { pulls: p.code.pulls, added: p.code.added, removed: p.code.removed, files: p.code.files, unread: p.code.unread } : undefined,
     }
   })
   const agents = feed.agents.map((a: Json) => ({
