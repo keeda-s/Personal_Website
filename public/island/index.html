@@ -323,6 +323,7 @@
     .controls { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; padding: 5px 9px; border-radius: 10px; opacity: .72; }
     .controls[open] { opacity: 1; }
     .moon-card { width: min(248px, calc(100vw - 32px)); }
+    .moon-card.has-event { width: min(308px, calc(100vw - 64px)); }   /* wider, so it ends above the buttons at the bottom */
   }
   .stage canvas.bolt { pointer-events: none; }
   .stage canvas.bolt.far { -webkit-mask: url(masks4-open.png) 0 0 / 100% 100% no-repeat; mask: url(masks4-open.png) 0 0 / 100% 100% no-repeat; }
@@ -2392,6 +2393,7 @@ function fillCard() {
     : sea.state === "blocked" ? "This preview can't reach the weather service. On the site, swell, tide and wind show here."
     : sea.state === "none" ? "No sea nearby to report on." : "";
   const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  card.classList.toggle("has-event", !!ev);
   card.innerHTML = `${ev ? `<div class="event"><h3>${esc(ev.title)}</h3>${ev.blurb ? `<p>${esc(ev.blurb)}</p>` : ""}${ev.when ? `<div class="when">${esc(ev.when)}</div>` : ""}</div>` : ""}<h3>${esc(phaseName(age))}</h3>
     <div class="sub">${lit}% lit · ${esc(fmtTime(new Date()))}${place.name ? ` · ${place.exact ? "" : "near "}${esc(place.name)}` : ""}</div>
     ${rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
@@ -2415,7 +2417,7 @@ function openCard(from, x, y) {
   {
     const w = card.offsetWidth || cw;
     card.style.left = (innerWidth < 700 ? (innerWidth - w) / 2 : Math.max(pad, Math.min(innerWidth - w - pad, x - w / 2))) + "px";
-    card.style.top = Math.max(pad, Math.min(innerHeight - (superMoon.ev ? card.offsetHeight + pad : 220), y + moonR * scale * 1.6)) + "px";
+    card.style.top = Math.max(pad, Math.min(innerHeight - (superMoon.ev ? card.offsetHeight + pad : 220), y + moonR * scale * (superMoon.ev && innerWidth < 700 ? 1.25 : 1.6))) + "px";
   }
   card.classList.add("open"); ring.classList.add("on");
 }
