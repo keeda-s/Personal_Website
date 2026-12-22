@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 
 // Commit activity for one project, read from its GitHub repository.
 // repo is "owner/name". GITHUB_TOKEN (fine-grained, read-only Contents) is needed for private repos.
-type Commit = { commit: { message: string; author: { date: string } } }
+// Only counts and dates leave this route: commit messages stay private.
+type Commit = { commit: { author: { date: string } } }
 
 export async function repoProgress(repo: string | undefined, label: string) {
   if (!repo) {
@@ -26,7 +27,6 @@ export async function repoProgress(repo: string | undefined, label: string) {
     return NextResponse.json({
       commitsLast30Days: commits.length,
       lastUpdate: latest?.commit.author.date ?? null,
-      latestChange: latest?.commit.message.split("\n")[0] ?? null,
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : `Unable to fetch ${label} progress.`

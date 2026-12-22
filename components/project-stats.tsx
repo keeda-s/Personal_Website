@@ -55,7 +55,7 @@ async function loadStats(source: NonNullable<Project["stats"]>): Promise<Stat[] 
   if (typeof data.commitsLast30Days !== "number") return null
   const stats: Stat[] = [{ label: "Updates in the last 30 days", value: data.commitsLast30Days }]
   if (data.lastUpdate) {
-    stats.push({ label: "Last update", value: timeAgo(data.lastUpdate), note: data.latestChange ?? undefined })
+    stats.push({ label: "Last update", value: timeAgo(data.lastUpdate) })
   }
   return stats
 }
