@@ -300,6 +300,9 @@
   .moon-card dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
   .moon-card dt { opacity: .62; }
   .moon-card dd { margin: 0; }
+  .moon-card .event { margin-bottom: 11px; padding-bottom: 11px; border-bottom: 1px solid rgba(255,255,255,.16); }   /* why tonight's moon is special, above its everyday card */
+  .moon-card .event p { margin: 0; opacity: .88; }
+  .moon-card .event .when { margin-top: 6px; font-size: 12px; opacity: .6; }
   .moon-card .note { opacity: .6; font-size: 12px; margin-top: 8px; }
   .moon-card button { font: inherit; font-size: 12px; color: #fff; opacity: .75; background: none; border: 0; padding: 8px 0 0; text-decoration: underline; cursor: pointer; }
   .stage canvas.rain { pointer-events: none; }
@@ -330,6 +333,8 @@
 <div class="scene" id="scene">
   <div class="sky-base" id="skyBase"></div>
   <div class="stars" id="stars"><div class="hero-frame"><div id="night-sky-host"></div></div></div>
+  <canvas id="moonRays" class="moon" width="512" height="512" style="opacity:0"></canvas>
+  <canvas id="moonGlow" class="moon" width="512" height="512" style="opacity:0"></canvas>
   <canvas id="moon" class="moon" width="320" height="320"></canvas>
   <div class="stage" id="stage">
     <canvas id="clouds"></canvas>
@@ -454,7 +459,7 @@ const layout = () => {
 };
 // the view: normally the layout above; during the tree's first-visit intro it starts close on the sprout and eases back
 const BASE = { scale: 1, OX: 0, OY: 0 };
-let viewBlur = "";
+let viewBlur = "", cloudFade = "none";
 function applyView() {
   const w = innerWidth, h = innerHeight, Z = window.ISLAND_ZOOM;
   scale = BASE.scale; OX = BASE.OX; OY = BASE.OY;
@@ -465,13 +470,13 @@ function applyView() {
   }
   stage.style.transform = `translate(${OX}px, ${OY}px) scale(${scale})`;
   { const b = Z && Z.blur > .2 ? `blur(${Z.blur.toFixed(1)}px)` : "";            // the close-up's shallow focus
-    if (b !== viewBlur) { viewBlur = b; for (const id of ["stage", "stars", "moon"]) { const el = document.getElementById(id); if (el) el.style.filter = b; } } }
+    if (b !== viewBlur) { viewBlur = b; for (const id of ["stage", "stars", "moon", "moonGlow", "moonRays"]) { const el = document.getElementById(id); if (el) el.style.filter = b; } } }
   const st = document.getElementById("stars").style, ext = Math.max(0, OY);
   st.setProperty("--sx", OX + "px"); st.setProperty("--sy", OY + "px");
   st.setProperty("--sw", STAGE_W * scale + "px"); st.setProperty("--sh", STAGE_H * scale + "px");
   st.setProperty("--ext-h", (ext > 0 ? ext + 2 : 0) + "px");
   // clouds, rain and the storm deck fade out at the painting's top edge instead of stopping there
-  const fade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
+  const fade = cloudFade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
   for (const id of ["clouds", "rain"]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = fade; c.style.maskImage = fade; } }
 }
 // the person on the rock: a hit area over them, and where their words appear
@@ -2196,12 +2201,16 @@ const MOON_R = 21;                       // radius in stage pixels
 moonCanvas.style.width = moonCanvas.style.height = MOON_R * 4 + "px";   // scaled with the stage below
 const MARIA = [[-.28, -.32, .28], [.12, -.38, .22], [.32, -.05, .2], [-.05, .05, .24], [-.42, .18, .18], [.18, .35, .16], [-.2, .45, .12]];
 let moonDrawnFor = -1;
+// A supermoon (sky-events.js) is this moon, grown and glowing: the event only says when, everything about where comes from placeMoon.
+const superMoon = { ev: null, k: 0, still: matchMedia("(prefers-reduced-motion: reduce)").matches, glow: document.getElementById("moonGlow"), rays: document.getElementById("moonRays"), painted: false };
+let moonR = MOON_R;                      // its radius now, in stage pixels: MOON_R unless a supermoon is up
+const shownAge = () => (superMoon.ev && superMoon.ev.preview ? SYNODIC / 2 : moonAge());   // a preview shows a full moon on any date
 // the real face of the moon: a public-domain NASA/USGS albedo map (equirectangular, near side in the middle)
 let MOONMAP = null;
 { const im = new Image(); im.onload = () => { const W = 512, H = 256, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, W, H);   // at about the moon's size on screen: no speckle
     MOONMAP = { w: W, h: H, d: x.getImageData(0, 0, W, H).data }; moonDrawnFor = -1; drawMoon(); }; im.src = "moon.jpg"; }
 function drawMoon() {
-  const age = moonAge(), key = Math.round(age * 48) + (south() ? 1000 : 0);
+  const age = shownAge(), lum = Math.round(superMoon.k * 6) / 6, key = Math.round(age * 48) + (south() ? 1000 : 0) + lum * 60000;   // lum: a supermoon shines, its seas soft in the glare
   if (key === moonDrawnFor) return; moonDrawnFor = key;
   const S = moonCanvas.width, R = S / 4, c = S / 2, img = moonCtx.createImageData(S, S), d = img.data;
   const a = age / SYNODIC * 6.2832, flip = south() ? -1 : 1;
@@ -2223,49 +2232,116 @@ function drawMoon() {
       const cr = Math.sin(nx * 23.1 + Math.sin(ny * 17.3) * 2) * Math.sin(ny * 19.7 + Math.cos(nx * 13.1) * 2);
       alb += cr * 0.035 + (rnd(x * 7.1 + y * 13.3) - .5) * 0.03;
     }
+    alb += (.50 + .52 * alb - alb) * lum;
     const lit = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
-    const sun = MOONMAP ? Math.min(1, Math.pow(lit, 0.6) * 1.15) : Math.min(1.12, Math.pow(lit, 0.45) * 1.3), earth = MOONMAP ? .16 : 0.30;   // sunlit, and faint earthshine on the dark side
+    const sun = MOONMAP ? Math.min(1, Math.pow(lit, 0.6 - .42 * lum) * 1.15) : Math.min(1.12, Math.pow(lit, 0.45) * 1.3), earth = MOONMAP ? .16 : 0.30;   // sunlit, and faint earthshine on the dark side
     const limb = Math.min(1, (1 - Math.sqrt(r2)) * R);                  // a one-pixel soft edge
     d[i] = Math.min(255, alb * (250 * sun + 150 * earth)); d[i + 1] = Math.min(255, alb * (244 * sun + 165 * earth)); d[i + 2] = Math.min(255, alb * (230 * sun + 200 * earth));
     d[i + 3] = 255 * limb * Math.min(1, 0.55 + sun);
   }
   moonCtx.putImageData(img, 0, 0);
 }
+// the supermoon's light, painted once: a warm aureole with a faint coloured corona, and soft shafts that turn very slowly
+const GLOW_R = 7;                        // how far the light reaches, in moon radii
+function paintMoonlight() {
+  superMoon.painted = true;
+  const S = superMoon.glow.width, c = S / 2, bump = (x, at, w) => Math.exp(-(((x - at) / w) ** 2));
+  const paint = (cv, light) => {
+    const g = cv.getContext("2d"), img = g.createImageData(S, S), d = img.data;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = (x + .5 - c) / c, dy = (y + .5 - c) / c, u = Math.hypot(dx, dy); if (u >= 1) continue;
+      const rgb = light(u * GLOW_R, Math.atan2(dy, dx)), out = (1 - u) ** 2, i = (y * S + x) * 4, n = Math.random();   // the noise keeps the fade from banding
+      for (let j = 0; j < 3; j++) d[i + j] = rgb[j] * out * 255 + n;
+      d[i + 3] = 255;                    // black adds nothing: the canvas is screened over the sky
+    }
+    g.putImageData(img, 0, 0);
+  };
+  paint(superMoon.glow, (q) => {
+    if (q < .95) return [.22, .17, .08];   // the disc itself, a touch brighter and warmer
+    q = Math.max(1, q);                  // the light starts just inside the limb, so no dark line shows between them
+    const a = .80 * Math.exp(-(q - 1) * 2.4) + .44 * Math.exp(-(q - 1) * .55), warm = Math.exp(-(q - 1) * .55);
+    const red = .07 * bump(q, 2.5, .32), blue = .06 * bump(q, 3.15, .4);
+    return [a * (.62 + .38 * warm) + red, a * (.72 + .18 * warm) + red * .55 + blue * .5, a * (1 - .34 * warm) + blue];
+  });
+  paint(superMoon.rays, (q, th) => {
+    const s = .5 + .5 * Math.sin(th * 5 + 1.3 * Math.sin(th * 2 + .6)) * Math.sin(th * 7 + 2.1 + Math.sin(th * 3));
+    const a = .20 * s * s * Math.exp(-Math.abs(q - 1.6) * .55) * Math.min(1, Math.max(0, q - 1) * 1.5);
+    return [a, a * .93, a * .80];
+  });
+}
+// is a supermoon on, and how much of it shows: it comes with the night and eases away when the event ends
+function stepSupermoon(nightW, dt) {
+  const ev = (window.SKYEVENTS && SKYEVENTS.event && SKYEVENTS.event("supermoon")) || null, M = superMoon;
+  if (ev !== M.ev) { M.ev = ev; if (ev && !M.painted) paintMoonlight(); if (card.classList.contains("open")) fillCard(); }
+  const n = Math.min(1, nightW * 1.6), goal = ev ? n * n * (3 - 2 * n) : 0;
+  M.k = M.still || Math.abs(goal - M.k) < .002 ? goal : M.k + (goal - M.k) * Math.min(1, dt * 1.8);
+  drawMoon();                            // redraws only when its light has changed a step
+  moonR = MOON_R + (Math.max(MOON_R * 2.1, 27 / BASE.scale) - MOON_R) * M.k;     // about twice its size, and never small on a phone
+}
+// the big moon dips under a project's name instead of crossing it
+function clearOfNames() {
+  const r = moonR * BASE.scale, sx = BASE.OX + moonPos.x * STAGE_W * BASE.scale; let sy = BASE.OY + moonPos.y * STAGE_H * BASE.scale;
+  const L = starLayout1();
+  for (const name in L) {
+    const [x, y] = L[name], gap = r * 2.1, dx = Math.max(0, Math.abs(sx - x) - 54);
+    if (dx < gap) sy = Math.max(sy, y + 40 + Math.sqrt(gap * gap - dx * dx));
+  }
+  moonPos.y += ((sy - BASE.OY) / (STAGE_H * BASE.scale) - moonPos.y) * superMoon.k;
+}
+function showMoonlight(vis) {
+  const M = superMoon, a = M.k * vis, T = M.still ? 0 : clock, breath = Math.sin(T * .55);
+  M.glow.style.opacity = (a * (.90 + .10 * breath)).toFixed(3);
+  M.rays.style.opacity = (a * (.75 + .25 * Math.sin(T * .37 + 1))).toFixed(3);
+  const cl = document.getElementById("clouds").style;
+  if (a < .001) { if (M.thin) { M.thin = false; cl.webkitMaskImage = cl.maskImage = cloudFade; cl.webkitMaskComposite = cl.maskComposite = ""; } return; }
+  const px = OX + moonPos.x * STAGE_W * scale, py = OY + moonPos.y * STAGE_H * scale, z = moonR * scale * GLOW_R * 2 / M.glow.width;
+  const at = (turn) => `translate(${px}px, ${py}px) rotate(${turn}rad) scale(${z}) translate(-50%, -50%)`;
+  M.glow.style.transform = at(0); M.rays.style.transform = at(T * .012);
+  // it shines through a cloud that drifts across it: the cloud thins there, in the clouds' own (stage) pixels
+  M.thin = true;
+  const hole = `radial-gradient(circle at ${(moonPos.x * STAGE_W).toFixed(1)}px ${(moonPos.y * STAGE_H).toFixed(1)}px, rgba(0,0,0,${(1 - .72 * a).toFixed(3)}) ${moonR.toFixed(1)}px, #000 ${(moonR * 3.6).toFixed(1)}px)`;
+  cl.webkitMaskImage = cl.maskImage = cloudFade === "none" ? hole : `${hole}, ${cloudFade}`;
+  cl.webkitMaskComposite = "source-in"; cl.maskComposite = "intersect";
+}
 // where it sits: it climbs from the left and sets on the right, on a timetable that follows its age
 // (it rises about 50 minutes later each day; a full moon rises at sunset)
 let moonPos = { x: 0.5, y: 0.2, up: 0 };
 function placeMoon(weightsNow, stormLevel) {
   const d = new Date(), hour = d.getHours() + d.getMinutes() / 60;
-  const transit = (12 + moonAge() / SYNODIC * 24) % 24;
+  const transit = (12 + shownAge() / SYNODIC * 24) % 24;
   let H = ((hour - transit + 36) % 24) - 12;                    // hours from its highest point
   if (mode === "pinned" || fast) H = ((phase * 6 + 12 - transit / 2) % 12) - 6;   // previews: keep it in view
+  if (mode === "pinned" && !fast && superMoon.ev && weightsNow[0] > .5) H = -3.9;   // a supermoon's preview: a couple of hours after it rose, over open water
   // it glides along its arc: a jump in the clock (a preview button) becomes a smooth move, the short way round
   const tGoal = (((H + 6) / 24) % 1 + 1) % 1, nowMs = performance.now(), dtm = Math.min(.1, (nowMs - (placeMoon.at || nowMs)) / 1000); placeMoon.at = nowMs;
+  stepSupermoon(weightsNow[0], dtm);
   if (placeMoon.t == null) placeMoon.t = tGoal; else { let dd = tGoal - placeMoon.t; dd -= Math.round(dd); placeMoon.t = ((placeMoon.t + dd * Math.min(1, dtm * 1.6)) % 1 + 1) % 1; }
   const t = placeMoon.t * 2, up = t > 0 && t < 1 ? 1 : 0;
   moonPos = { x: 0.12 + 0.76 * t, y: HZ - 0.03 - 0.40 * Math.sin(Math.PI * Math.min(1, Math.max(0, t))), up };
   if (document.documentElement.dataset.layout && document.documentElement.dataset.layout !== "wide") {
     // a phone sees only the middle of the frame: its arc runs across the screen as it is unzoomed, then zooms with the scene
     const S0 = STAGE_W * BASE.scale;
-    const sx = innerWidth * (.1 + .8 * t), sy = Math.max(BASE.OY + moonPos.y * STAGE_H * BASE.scale, 70 + safeTop() + MOON_R * BASE.scale);
+    const sx = innerWidth * (.1 + .8 * t), sy = Math.max(BASE.OY + moonPos.y * STAGE_H * BASE.scale, 70 + safeTop() + moonR * BASE.scale);
     moonPos.x = (sx - BASE.OX) / S0; moonPos.y = (sy - BASE.OY) / (STAGE_H * BASE.scale);
   }
+  if (superMoon.k > 0) clearOfNames();
   const vis = up * (0.25 + 0.75 * Math.min(1, weightsNow[0] * 1.3 + 0.35 * (weightsNow[1] + weightsNow[3]))) * (1 - stormLevel);
   const ox = OX, oy = OY;
-  moonCanvas.style.transform = `translate(${ox + (moonPos.x * STAGE_W - MOON_R * 2) * scale}px, ${oy + (moonPos.y * STAGE_H - MOON_R * 2) * scale}px) scale(${scale})`;
+  moonCanvas.style.transform = `translate(${ox + (moonPos.x * STAGE_W - moonR * 2) * scale}px, ${oy + (moonPos.y * STAGE_H - moonR * 2) * scale}px) scale(${scale * moonR / MOON_R})`;
   moonCanvas.style.opacity = vis.toFixed(3);
   moonPos.vis = vis;
-  { const st = starsEl.style, hr = MOON_R * scale * 1.04 * Math.min(1, vis * 3);
+  showMoonlight(vis);
+  { const st = starsEl.style, hr = moonR * scale * 1.04 * Math.min(1, vis * 3);
     st.setProperty("--moon-x", (ox + moonPos.x * STAGE_W * scale).toFixed(1) + "px");
     st.setProperty("--moon-y", (oy + moonPos.y * STAGE_H * scale).toFixed(1) + "px");
     st.setProperty("--moon-r", hr.toFixed(1) + "px");
     // the dark side hides the sky behind it, but not entirely: earthshine, and a crescent's dark side never reads as a hole
-    st.setProperty("--moon-keep", (0.42 * (1 - (1 - Math.cos(moonAge() / SYNODIC * 6.2832)) / 2)).toFixed(3)); }
-  { const rr = MOON_R * scale * 1.75, sx = ox + moonPos.x * STAGE_W * scale, sy = oy + moonPos.y * STAGE_H * scale;
+    st.setProperty("--moon-keep", (0.42 * (1 - (1 - Math.cos(shownAge() / SYNODIC * 6.2832)) / 2)).toFixed(3)); }
+  { const rr = moonR * scale * 1.75, sx = ox + moonPos.x * STAGE_W * scale, sy = oy + moonPos.y * STAGE_H * scale;
     ring.style.width = ring.style.height = rr * 2 + "px"; ring.style.left = sx - rr + "px"; ring.style.top = sy - rr + "px";
     if (vis < 0.15 && ring.classList.contains("on")) closeCard(0); }
-  const lit = (1 - Math.cos(moonAge() / SYNODIC * 6.2832)) / 2;
-  return up * weightsNow[0] * Math.sqrt(lit) * (1 - stormLevel) * (0.5 + 0.5 * (1 - Math.sin(Math.PI * t)));   // its path is brightest when it is low
+  const lit = (1 - Math.cos(shownAge() / SYNODIC * 6.2832)) / 2;
+  return (1 + 0.3 * superMoon.k) * up * weightsNow[0] * Math.sqrt(lit) * (1 - stormLevel) * (0.5 + 0.5 * (1 - Math.sin(Math.PI * t)));   // its path is brightest when it is low
 }
 
 // the card: phase, local time, and the sea near you
@@ -2307,7 +2383,7 @@ async function loadSea() {
   if (card.classList.contains("open")) fillCard();
 }
 function fillCard() {
-  const age = moonAge(), lit = Math.round((1 - Math.cos(age / SYNODIC * 6.2832)) / 2 * 100);
+  const age = shownAge(), ev = superMoon.ev, lit = Math.round((1 - Math.cos(age / SYNODIC * 6.2832)) / 2 * 100);
   const rows = [];
   if (sea.swell) rows.push(["Swell", `${sea.swell.h.toFixed(1)} m, ${Math.round(sea.swell.p)} s from the ${compass(sea.swell.dir)}`]);
   if (sea.tide) rows.push(["Tide", `${sea.tide.rising ? "Rising, high" : "Falling, low"} around ${fmtTime(new Date(sea.tide.next))}`]);
@@ -2316,7 +2392,7 @@ function fillCard() {
     : sea.state === "blocked" ? "This preview can't reach the weather service. On the site, swell, tide and wind show here."
     : sea.state === "none" ? "No sea nearby to report on." : "";
   const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-  card.innerHTML = `<h3>${esc(phaseName(age))}</h3>
+  card.innerHTML = `${ev ? `<div class="event"><h3>${esc(ev.title)}</h3>${ev.blurb ? `<p>${esc(ev.blurb)}</p>` : ""}${ev.when ? `<div class="when">${esc(ev.when)}</div>` : ""}</div>` : ""}<h3>${esc(phaseName(age))}</h3>
     <div class="sub">${lit}% lit · ${esc(fmtTime(new Date()))}${place.name ? ` · ${place.exact ? "" : "near "}${esc(place.name)}` : ""}</div>
     ${rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
     ${note ? `<div class="note">${esc(note)}</div>` : ""}
@@ -2339,14 +2415,14 @@ function openCard(from, x, y) {
   {
     const w = card.offsetWidth || cw;
     card.style.left = (innerWidth < 700 ? (innerWidth - w) / 2 : Math.max(pad, Math.min(innerWidth - w - pad, x - w / 2))) + "px";
-    card.style.top = Math.max(pad, Math.min(innerHeight - 220, y + MOON_R * scale * 1.6)) + "px";
+    card.style.top = Math.max(pad, Math.min(innerHeight - (superMoon.ev ? card.offsetHeight + pad : 220), y + moonR * scale * 1.6)) + "px";
   }
   card.classList.add("open"); ring.classList.add("on");
 }
 const ring = document.getElementById("moonRing");
 let closing = false;
 const closeCard = (delay) => { clearTimeout(cardTimer); closing = true; cardTimer = setTimeout(() => { closing = false; card.classList.remove("open"); ring.classList.remove("on"); }, delay); };
-const moonScreen = () => { const r = stage.getBoundingClientRect(); return [r.left + moonPos.x * r.width, r.top + moonPos.y * r.height, MOON_R * scale * 2]; };
+const moonScreen = () => { const r = stage.getBoundingClientRect(); return [r.left + moonPos.x * r.width, r.top + moonPos.y * r.height, moonR * scale * (2 - .6 * superMoon.k)]; };
 const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22); };
 addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") return;

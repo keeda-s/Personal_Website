@@ -8,7 +8,8 @@ import { createRequire } from "node:module"
 const { chromium } = createRequire(import.meta.url)("playwright")
 const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
-const pages = ["/", "/island/index.html?time=night", "/kitchen", "/tides", "/villa", "/villa/onboarding"]
+const SUPERMOON = "/?time=night&skyevent=supermoon"
+const pages = ["/", "/island/index.html?time=night", SUPERMOON, "/kitchen", "/tides", "/villa", "/villa/onboarding"]
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
@@ -36,10 +37,11 @@ try {
       await page.goto(base + path, { waitUntil: "load", timeout: 45_000 })
       await page.waitForTimeout(2500)
       const shot = (await page.screenshot({ timeout: 45_000 })).toString("base64")
-      if (path === "/" || path.startsWith("/island")) {
+      if (path.startsWith("/?") || path === "/" || path.startsWith("/island")) {
         if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problems.push(`${where}: the sky events layer is not loaded`)
         else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problems.push(`${where}: the sky events layer never drew`))
       }
+      if (path === SUPERMOON) await page.waitForFunction(() => Number(document.getElementById("moonGlow")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the supermoon never lit up`))
       await page.close()
       const probe = await browser.newPage()
       const colours = await probe.evaluate(async (data) => {

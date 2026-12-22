@@ -9,7 +9,9 @@
  *   SKYEVENTS.load(url)               // optional; loads sky-events.json next to this file by default
  *   SKYEVENTS.demo("meteor-shower")   // preview: show a kind now, whatever the file says
  *
- * Kinds drawn so far: "meteor-shower". Any other kind shows as a faint glint you can hover, so the
+ *   SKYEVENTS.event("supermoon")      // the event of that kind that is on right now, or null, for looks the host draws itself
+ *
+ * Kinds drawn so far: "meteor-shower", and "supermoon", which the host draws on its own moon. Any other kind shows as a faint glint you can hover, so the
  * scout can add new kinds before they get their own look.
  * URL switches: ?skyevent=meteor-shower forces a demo, ?noskyevents turns it off.
  */
@@ -80,6 +82,10 @@
       .map((ev, i) => keep.get(ev.id) || make(ev, i));
   }
   setInterval(pickLive, 60000);
+  function event(kind) {      // checked against the clock on every call, so a look never outlives its event
+    const now = Date.now(), l = S.live.find((x) => x.ev.kind === kind);
+    return l && now >= Date.parse(l.ev.start) && now <= Date.parse(l.ev.end) ? l.ev : null;
+  }
 
   // ---------- kinds ----------
   const KINDS = {
@@ -123,6 +129,8 @@
         return false;
       },
     },
+    // the scene's own moon is the event: the host asks event("supermoon") each frame, and wears the look and the words itself
+    supermoon: { init(l) { l.anchor = [0, 0]; }, step() {}, draw() {}, near: () => false },
   };
   const GLINT = {       // any kind without a look of its own yet
     init(l) { const a = (l.ev.scene && l.ev.scene.at) || [0.2 + 0.25 * l.slot, 0.16 + 0.05 * l.slot]; l.anchor = [clamp(+a[0], .04, .96), clamp(+a[1], .02, .9)]; },
@@ -244,7 +252,7 @@
   function demo(kind) {
     kind = kind || "meteor-shower";
     const now = Date.now();
-    const ev = { id: "demo-" + kind, kind, title: kind === "meteor-shower" ? "Meteor shower tonight" : "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
+    const ev = { id: "demo-" + kind, kind, preview: true, title: kind === "meteor-shower" ? "Meteor shower tonight" : kind === "supermoon" ? "Supermoon tonight" : "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
       peak: new Date(now).toISOString(), strength: 1, blurb: "A preview of how this looks in the scene.", when: "Preview" };
     if (S.events.some((e) => e.id === ev.id)) { S.events = S.events.filter((e) => e.id !== ev.id); }
     else S.events.unshift(ev);
@@ -252,7 +260,7 @@
     return S.events.some((e) => e.id === ev.id);
   }
 
-  window.SKYEVENTS = { mount, load, frame, demo, burst(n) { const l = S.live.find((x) => x.meteors); for (let i = 0; l && i < (n || 5); i++) spawnMeteor(l, S.sky, 1); }, get live() { return S.live.map((l) => l.ev); }, get state() { return S; } };
+  window.SKYEVENTS = { mount, load, frame, demo, event, burst(n) { const l = S.live.find((x) => x.meteors); for (let i = 0; l && i < (n || 5); i++) spawnMeteor(l, S.sky, 1); }, get live() { return S.live.map((l) => l.ev); }, get state() { return S; } };
   if (!S.off) {
     const start = () => { mount(); load().then(() => { if (params.get("skyevent")) demo(params.get("skyevent")); }); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
