@@ -9,7 +9,8 @@ const { chromium } = createRequire(import.meta.url)("playwright")
 const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
 const SUPERMOON = "/?time=night&skyevent=supermoon"
-const pages = ["/", "/island/index.html?time=night", "/kitchen", "/tides", "/villa", "/villa/onboarding"]
+const scenes = ["/", "/island/index.html?time=night", SUPERMOON]
+const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
@@ -20,8 +21,8 @@ try {
     try { await fetch(`${base}/tides`); break } catch (e) { if (i > 60) throw e; await new Promise((r) => setTimeout(r, 500)) }
   }
   browser = await chromium.launch()
-  const visits = Object.entries(sizes).flatMap(([size, viewport]) => pages.map((path) => ({ size, viewport, path })))
-  const visitor = async () => {
+  const each = (paths) => Object.entries(sizes).flatMap(([size, viewport]) => paths.map((path) => ({ size, viewport, path })))
+  const visitor = async (visits) => {
     for (let next; (next = visits.shift()); ) {
       const { size, viewport, path } = next
       const where = `${path} (${size})`
@@ -62,10 +63,8 @@ try {
       console.log(`${where}: ${colours} colours`)
     }
   }
-  await Promise.all([visitor(), visitor(), visitor()])
-  // on its own, afterwards: it draws a lot, and beside the others it can leave a page still blank when its picture is taken
-  visits.push(...Object.entries(sizes).map(([size, viewport]) => ({ size, viewport, path: SUPERMOON })))
-  await visitor()
+  // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
+  await Promise.all([visitor(each(scenes)), visitor(each(pages))])
 } catch (e) {
   problems.push(String(e.message || e))
 } finally {
