@@ -9,9 +9,12 @@
  *   SKYEVENTS.load(url)               // optional; loads sky-events.json next to this file by default
  *   SKYEVENTS.demo("meteor-shower")   // preview: show a kind now, whatever the file says
  *
- * Kinds drawn so far: "meteor-shower". Any other kind shows as a faint glint you can hover, so the
+ * sky.isle is optional: [x0, x1] of the island at the horizon in CSS px, so a launch pad can stand beside it.
+ *
+ * moon is optional too: [x, y, r], so the moon and an event beside it never both answer one tap (see at).
+ * Kinds drawn so far: "meteor-shower", "launch". Any other kind shows as a faint glint you can hover, so the
  * scout can add new kinds before they get their own look.
- * URL switches: ?skyevent=meteor-shower forces a demo, ?noskyevents turns it off.
+ * URL switches: ?skyevent=meteor-shower (or launch) forces a demo, ?noskyevents turns it off.
  */
 (() => {
   "use strict";
@@ -22,12 +25,13 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-  const S = { events: [], live: [], canvas: null, ctx: null, card: null, ring: null, sky: { x: 0, y: 0, w: innerWidth, h: innerHeight * .6 },
+  const S = { events: [], live: [], canvas: null, ctx: null, back: null, backCtx: null, card: null, ring: null, sky: { x: 0, y: 0, w: innerWidth, h: innerHeight * .6 },
     vis: 0, hover: null, pinned: null, pointer: null, off: params.has("noskyevents") };
 
   // ---------- styles: the same glass as the island's moon card ----------
   const css = `
   .skyev-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; mix-blend-mode: screen; }
+  .stage canvas.skyev-back { position: absolute; right: auto; bottom: auto; transform-origin: 0 0; pointer-events: none; }
   .skyev-ring { position: absolute; z-index: 4; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; pointer-events: none;
     opacity: 0; transform: scale(.82); transition: opacity .3s ease, transform .3s ease;
     background: radial-gradient(circle, rgba(220,234,255,.16), transparent 64%); box-shadow: 0 0 0 1px rgba(224,238,255,.22) inset; }
@@ -52,6 +56,11 @@
     S.canvas = document.createElement("canvas"); S.canvas.className = "skyev-canvas"; S.canvas.setAttribute("aria-hidden", "true");
     parent.insertBefore(S.canvas, before);
     S.ctx = S.canvas.getContext("2d");
+    const world = document.getElementById("world");      // things far away go behind the island: under the canvas that paints it and the sea
+    if (world) {
+      S.back = document.createElement("canvas"); S.back.className = "skyev-back"; S.back.setAttribute("aria-hidden", "true"); S.back.style.display = "none";
+      world.parentNode.insertBefore(S.back, world); S.backCtx = S.back.getContext("2d");
+    }
     S.ring = document.createElement("div"); S.ring.className = "skyev-ring"; parent.appendChild(S.ring);
     S.card = document.createElement("div"); S.card.className = "skyev-card"; S.card.setAttribute("role", "status"); parent.appendChild(S.card);
     const blocked = (e) => e.target.closest && e.target.closest(".pstar, .moon-card, .sheet, .controls, .trainer, button, a");
@@ -73,11 +82,13 @@
     }).catch(() => {});
   }
   const valid = (e) => e && typeof e.id === "string" && typeof e.kind === "string" && typeof e.title === "string" && Date.parse(e.start) && Date.parse(e.end);
+  const isOn = (e, now) => now >= Date.parse(e.start) && now <= Date.parse(e.end);
   function pickLive() {
     const now = Date.now(), keep = new Map(S.live.map((l) => [l.ev.id, l]));
     const kinds = new Set();      // one of each kind at a time (the scout lists the best first), three at most
-    S.live = S.events.filter((e) => now >= Date.parse(e.start) && now <= Date.parse(e.end) && !kinds.has(e.kind) && kinds.add(e.kind)).slice(0, 3)
+    S.live = S.events.filter((e) => isOn(e, now) && !kinds.has(e.kind) && kinds.add(e.kind)).slice(0, 3)
       .map((ev, i) => keep.get(ev.id) || make(ev, i));
+    if (S.pinned && !S.live.includes(S.pinned)) S.pinned = null;      // its card goes with it
   }
   setInterval(pickLive, 60000);
 
@@ -121,6 +132,37 @@
           if (segDist(x, y, tx, ty, hx, hy) < 26) return true;
         }
         return false;
+      },
+    },
+    // a rocket stands floodlit on a far pad at the horizon, and now and then one lifts off and arcs away
+    launch: {
+      behind: true,
+      init(l) {
+        const a = (l.ev.scene && l.ev.scene.at) || [0.74, 0.2];      // where the climb ends
+        l.anchor = [clamp(+a[0], .04, .96), clamp(+a[1], .02, .7)];
+        l.since = null; l.t = 0;
+      },
+      step(l, dt, vis) {
+        // timed by the clock, not by frames, so a slow phone sees the same launch; each clear night starts with one
+        const now = performance.now() / 1000;
+        if (vis < .05) l.since = null; else if (l.since == null) l.since = now;
+        l.t = l.since == null ? 0 : (now - l.since) % LAUNCH.every - LAUNCH.wait;      // seconds since liftoff
+      },
+      draw(l, ctx, vis, sky) { drawLaunch(ctx, l, vis, sky); },
+      near(l, x, y, sky) {      // the pad at any time; the rocket and its trail while they are there
+        const f = flight(l, sky), [px, py] = this.spot(l, sky, true);
+        if (Math.hypot(x - px, y - py) < 46) return true;
+        const end = reduced ? 1 : l.t > 0 && l.t < LAUNCH.fly + 5 ? Math.min(1, l.t / LAUNCH.fly) : 0;
+        for (let i = 0, a = f.at(0); i < 12 && end; i++) {
+          const b = f.at(end * (i + 1) / 12);
+          if (segDist(x, y, a[0], a[1], b[0], b[1]) < 26) return true;
+          a = b;
+        }
+        return false;
+      },
+      spot(l, sky, pad) {      // where the ring goes: on the rocket in flight, otherwise on the pad (just clear of the horizon)
+        const f = flight(l, sky), [x, y] = f.at(!pad && !reduced && l.t > 0 && l.t < LAUNCH.fly ? l.t / LAUNCH.fly : 0);
+        return [x, Math.min(y, sky.y + sky.h - 43)];
       },
     },
   };
@@ -181,15 +223,175 @@
     ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
   }
 
+  // ---------- a rocket launch ----------
+  const LAUNCH = { wait: 4, fly: 15, every: 75 };      // seconds: on the pad, climbing, from one liftoff to the next
+  // the way up: straight off the pad, then leaning over towards the end of the climb. k is time, 0..1
+  function flight(l, sky) {
+    const [tx, ty] = toPx(l.a, sky), hz = sky.y + sky.h, size = clamp(sky.h / 425, .75, 1.5) * 40;
+    const lean = clamp(sky.w * .08, 50, 110), isle = sky.isle || [0, 0], L = sky.x, R = sky.x + sky.w;
+    // the pad stands in open sky beside the island, on whichever side is nearer; with no room on either, the rocket comes up from behind it
+    const gaps = isle[1] > isle[0] ? [[L + 44, isle[0] - 36], [isle[1] + 36, R - 44]].filter((g) => g[1] >= g[0]) : [[L + 44, R - 44]];
+    let px = tx < (L + R) / 2 ? tx + lean : tx - lean, best = Infinity;
+    for (const g of gaps) for (const want of [tx - lean, tx + lean]) {
+      const x = clamp(want, g[0], g[1]), d = Math.abs(x - want) + (Math.abs(x - tx) < lean / 2 ? lean / 2 : 0);
+      if (d < best) { best = d; px = x; }
+    }
+    const y0 = hz - size * .5, up = (k) => Math.pow(clamp(k, 0, 1), 1.55);
+    return { px, hz, size, at: (k) => { const q = up(k); return [px + (tx - px) * Math.pow(q, 1.8), y0 + (ty - y0) * q]; } };
+  }
+  const puffs = {};
+  function puff(col) {      // a soft round of smoke, drawn once per colour
+    if (puffs[col]) return puffs[col];
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, `rgba(${col},.85)`); r.addColorStop(.45, `rgba(${col},.38)`); r.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    return (puffs[col] = c);
+  }
+  function blob(ctx, col, x, y, r, a) {
+    if (a < .004 || r <= 0) return;
+    ctx.globalAlpha = Math.min(1, a); ctx.drawImage(puff(col), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1;
+  }
+  const SMOKE = "150,160,186", LIT = "255,176,104", FIRE = "255,136,48", HOT = "255,244,220", THIN = "150,190,255";
+  const wob = (i, n) => Math.sin(i * 12.9898 + n * 78.233);      // steady per-puff variety: smoke must not reshuffle each frame
+  function drawRocket(ctx, x, y, ang, h, a, lit) {      // centred on x, y; ang 0 points up
+    const w = h * .15;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.globalAlpha = a;
+    const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    g.addColorStop(0, "#8d97ab"); g.addColorStop(.35, "#f6f8ff"); g.addColorStop(1, "#6d778e");
+    ctx.fillStyle = g; ctx.beginPath();
+    ctx.moveTo(0, -h / 2); ctx.quadraticCurveTo(w / 2, -h * .38, w / 2, -h * .27); ctx.lineTo(w / 2, h / 2); ctx.lineTo(-w / 2, h / 2); ctx.lineTo(-w / 2, -h * .27);
+    ctx.quadraticCurveTo(-w / 2, -h * .38, 0, -h / 2); ctx.fill();
+    ctx.beginPath();                                                                       // fins
+    ctx.moveTo(-w / 2, h * .28); ctx.lineTo(-w * 1.15, h / 2); ctx.lineTo(w * 1.15, h / 2); ctx.lineTo(w / 2, h * .28); ctx.fill();
+    ctx.fillStyle = "rgba(24,32,52,.8)"; ctx.fillRect(-w / 2, -h * .12, w, Math.max(.8, h * .04));      // the join between the stages
+    if (lit) { const f = ctx.createLinearGradient(0, h / 2, 0, -h * .2); f.addColorStop(0, `rgba(255,150,60,${.75 * lit})`); f.addColorStop(1, "rgba(255,150,60,0)"); ctx.fillStyle = f; ctx.fillRect(-w / 2, -h * .2, w, h * .7); }
+    ctx.restore();
+  }
+  function drawFlame(ctx, x, y, ang, len, w, a) {      // from the engines at x, y, pointing back along the way it came
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.globalCompositeOperation = "lighter";
+    for (const [k, col] of [[1, "255,120,36"], [.62, "255,206,120"], [.34, "255,255,244"]]) {
+      const L = len * k, W = w * (.5 + .5 * k), g = ctx.createLinearGradient(0, 0, 0, L);
+      g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(.35, `rgba(${col},${a * .7})`); g.addColorStop(1, `rgba(${col},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-W * .5, 0); ctx.quadraticCurveTo(-W, L * .35, 0, L); ctx.quadraticCurveTo(W, L * .35, W * .5, 0); ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawPad(ctx, f, vis, rocket, now) {
+    const { px, hz, size } = f, tx = px - size * .36, th = size * 1.12;
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    blob(ctx, "190,212,255", px, hz - size * .4, size * 1.5, .34 * vis);                    // floodlight in the haze
+    for (const d of [-1, 1]) for (const w of [.1, .2, .3]) {       // two soft beams: a few widths over each other
+      const g = ctx.createLinearGradient(px + d * size * .9, hz, px, hz - size * 1.5);
+      g.addColorStop(0, `rgba(206,222,255,${.1 * vis})`); g.addColorStop(.9, "rgba(206,222,255,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(px + d * size * .9, hz); ctx.lineTo(px + size * w, hz - size * 1.7); ctx.lineTo(px - size * w, hz - size * 1.7); ctx.fill();
+    }
+    ctx.restore();
+    ctx.strokeStyle = `rgba(168,182,210,${.75 * vis})`; ctx.lineWidth = Math.max(.7, size / 40); ctx.beginPath();       // the tower
+    const tw = size * .1, n = 7;
+    ctx.moveTo(tx - tw / 2, hz); ctx.lineTo(tx - tw / 2, hz - th); ctx.lineTo(tx + tw / 2, hz - th); ctx.lineTo(tx + tw / 2, hz);
+    for (let i = 0; i < n; i++) { const s = i % 2 ? 1 : -1; ctx.moveTo(tx + s * tw / 2, hz - th * i / n); ctx.lineTo(tx - s * tw / 2, hz - th * (i + 1) / n); }
+    if (rocket) { ctx.moveTo(tx, hz - th * .72); ctx.lineTo(px, hz - th * .72); }
+    ctx.stroke();
+    blob(ctx, "255,70,56", tx, hz - th - 2, 6, vis * (reduced ? .8 : .35 + .6 * Math.pow(.5 + .5 * Math.sin(now * 2.4), 3)));
+    if (!rocket) return;
+    drawRocket(ctx, px, hz - size * .5, 0, size, vis, 0);
+    for (let i = 0; i < 5; i++) {       // cold vapour drifting off the tanks
+      const q = reduced ? (i + .5) / 5 : (now * .16 + i / 5) % 1;
+      blob(ctx, "214,226,248", px + size * (.1 + q * .55), hz - size * (.42 - q * .3 + .05 * wob(i, 1)), size * (.08 + q * .2), .4 * vis * Math.sin(q * Math.PI));
+    }
+  }
+  function drawTrail(ctx, f, k, t, vis) {      // t: seconds since liftoff; smoke spreads and thins as it ages
+    const fl = LAUNCH.fly, n = 160;
+    for (let i = 0; i < n; i++) {
+      const u = (i + .5) / n; if (u > k) break;
+      const age = Math.max(0, t - u * fl), high = clamp((u - .55) / .45, 0, 1), [x, y] = f.at(u);
+      const s = f.size / 40, r = (4.6 + 1.9 * Math.pow(age, .8)) * s * (1 - .4 * high), a = .42 * Math.exp(-age / 6.5) * (1 - .55 * high) * Math.min(1, age * 3) * vis;
+      blob(ctx, SMOKE, x + (wob(i, 1) * .16 + .2) * age * s, y + wob(i, 2) * r * .3, r, a);
+      blob(ctx, LIT, x, y, r * .8, .6 * Math.exp(-age / 1.1) * vis * (1 - .5 * high));       // still lit by the engines
+    }
+    for (let i = 0; i < 16; i++) {             // the cloud the engines throw out over the ground
+      const q = 1 - Math.exp(-t / 2.6), d = (i / 15 - .5) * 2, r = f.size * (.2 + .42 * q * (1 - .5 * Math.abs(d)));
+      const x = f.px + d * f.size * 2.1 * q, y = f.hz - r * .5, fade = Math.exp(-Math.max(0, t - 2) / 5);
+      blob(ctx, SMOKE, x, y, r, .55 * q * fade * vis); blob(ctx, FIRE, x, y, r, .6 * Math.exp(-t / 1.8) * (1 - Math.abs(d) * .6) * vis);
+    }
+  }
+  function drawLaunch(ctx, l, vis, sky) {
+    const f = flight(l, sky), t = l.t, fl = LAUNCH.fly, now = performance.now() / 1000;
+    if (reduced) {             // a still: one long exposure of the climb, over the rocket waiting on its pad
+      let a = f.at(0);
+      for (let i = 1; i <= 48; i++) {
+        const u = i / 48, b = f.at(u), q = vis * (1 - .75 * u);
+        for (const [w, c] of [[9, `rgba(255,140,60,${.12 * q})`], [2.2 - u, `rgba(255,226,180,${.85 * q})`]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
+        a = b;
+      }
+      drawPad(ctx, f, vis, true, 0);
+      return;
+    }
+    const s = f.size / 40, flying = t > 0 && t < fl, k = clamp(t / fl, 0, 1);
+    const back = clamp((t - fl - 25) / 4, 0, 1);      // the next rocket is on the pad well after the smoke has gone
+    drawPad(ctx, f, vis, t <= 0, now);
+    if (back) drawRocket(ctx, f.px, f.hz - f.size * .5, 0, f.size, vis * back, 0);
+    const lightUp = clamp((t + 1.2) / 1.2, 0, 1);     // engines light just before it moves
+    if (t <= 0 && lightUp) {
+      blob(ctx, FIRE, f.px, f.hz, f.size * 2.2 * lightUp, .7 * lightUp * vis); blob(ctx, HOT, f.px, f.hz, f.size * .6 * lightUp, lightUp * vis);
+    }
+    if (t > 0 && t < fl + 24) drawTrail(ctx, f, k, t, vis);
+    if (!flying) return;
+    const [x, y] = f.at(k), [bx, by] = f.at(k - .012), [nx, ny] = f.at(k + .012), ang = Math.atan2(nx - bx, by - ny);
+    const h = f.size * (1 - .62 * k), end = 1 - clamp((k - .88) / .12, 0, 1), flick = .92 + .08 * Math.sin(now * 31) * Math.sin(now * 19);
+    const ex = x - Math.sin(ang) * h * .5, ey = y + Math.cos(ang) * h * .5, thin = clamp((k - .62) / .2, 0, 1);
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    blob(ctx, FIRE, f.px, f.hz, sky.h * .5, .5 * Math.exp(-t / 3) * vis);                                      // the horizon lights up
+    blob(ctx, FIRE, ex, ey, 62 * s * (1 - .45 * k), .5 * vis * end * flick);
+    // up where the air is thin the exhaust opens into a pale fan
+    for (let i = 1; i <= 6 && thin; i++) blob(ctx, THIN, ex - Math.sin(ang) * i * 7 * s, ey + Math.cos(ang) * i * 7 * s, (5 + i * 4.2 * thin) * s, .2 * thin * end * (1 - i / 8) * vis);
+    ctx.restore();
+    const sep = (k - .66) * fl;                       // the first stage drops away
+    if (sep > 0 && sep < 3.2) {
+      const [sx, sy] = f.at(.66), g = clamp(1 - sep / 3.2, 0, 1), rise = sep * 5 * s;
+      blob(ctx, HOT, sx, sy, (5 + sep * 9) * s, .55 * Math.exp(-sep * 2.4) * vis);
+      drawRocket(ctx, sx + Math.sin(ang) * rise, sy - rise * .8 + sep * sep * 4 * s, ang + sep * .5, h * .55, g * vis, .3);
+    }
+    drawFlame(ctx, ex, ey, ang, h * (1.5 - .4 * thin) * flick, h * .2, vis * end);
+    drawRocket(ctx, x, y, ang, h * (sep > 0 ? .62 : 1), vis * end, 1);
+    blob(ctx, HOT, ex, ey, 7 * s, vis * Math.max(end, .8 * clamp((1 - k) / .04, 0, 1)));                       // last seen as a star
+  }
+
   // ---------- helpers ----------
   const toPx = (uv, sky) => [sky.x + uv[0] * sky.w, sky.y + uv[1] * sky.h];
   function segDist(px, py, ax, ay, bx, by) {
     const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1, k = clamp(((px - ax) * dx + (py - ay) * dy) / L, 0, 1);
     return Math.hypot(px - ax - dx * k, py - ay - dy * k);
   }
+  const cardSpot = (l) => (l.k.spot ? l.k.spot(l, S.sky, true) : toPx(l.a, S.sky));      // the still point its card belongs to
   function hitTest(x, y) {
     if (S.vis < .15 || y > S.sky.y + S.sky.h) return null;
-    return S.live.find((l) => l.k.near(l, x, y, S.sky)) || null;
+    const l = S.live.find((l) => l.k.near(l, x, y, S.sky));
+    if (!l) return null;
+    if (S.moon) {      // over the moon too: the nearer of the two answers
+      const [mx, my, mr] = S.moon, [ax, ay] = cardSpot(l), dm = Math.hypot(x - mx, y - my);
+      if (dm < Math.max(mr, 22) && dm < Math.hypot(x - ax, y - ay)) return null;
+    }
+    return l;
+  }
+  // Beside its event, on screen, and never over a project star or its name: the nearest free spot to the one it would like.
+  function placeCard(ax, ay, cw, ch) {
+    const x1 = Math.max(16, innerWidth - cw - 16), y1 = Math.max(16, innerHeight - ch - 16);
+    const wantX = clamp(ax - cw - 24 < 16 ? ax + 30 : ax - cw - 24, 16, x1), wantY = clamp(ay + 24, 16, y1);
+    const keep = [...document.querySelectorAll(".pstar .hit, .pstar .pname, .pstar .pline, .wordmark")].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+    const covered = (x, y) => keep.reduce((sum, r) => sum + Math.max(0, Math.min(x + cw, r.right) + 6 - Math.max(x, r.left - 6)) * Math.max(0, Math.min(y + ch, r.bottom) + 6 - Math.max(y, r.top - 6)), 0);
+    let best = [wantX, wantY], cost = covered(wantX, wantY) * 1e4;
+    if (!cost) return best;
+    const step = 10;
+    for (let y = 16; y <= y1; y += step) for (let x = 16; x <= x1; x += step) {
+      const onIt = ax > x - 20 && ax < x + cw + 20 && ay > y - 20 && ay < y + ch + 20;       // try not to hide the event itself either
+      const c = Math.hypot(x - wantX, y - wantY) + (onIt ? 5000 : 0);
+      if (c >= cost) continue;
+      const all = c + covered(x, y) * 1e4;
+      if (all < cost) { cost = all; best = [x, y]; }
+    }
+    return best;
   }
   function showCard(l) {
     if (!l) { S.card.classList.remove("open"); S.ring.classList.remove("on"); return; }
@@ -199,21 +401,34 @@
       if (l.ev.blurb) { const p = document.createElement("p"); p.textContent = l.ev.blurb; S.card.appendChild(p); }
       if (l.ev.when) { const w = document.createElement("div"); w.className = "when"; w.textContent = l.ev.when; S.card.appendChild(w); }
     }
-    const [ax, ay] = toPx(l.a, S.sky);
-    S.ring.style.left = ax + "px"; S.ring.style.top = ay + "px"; S.ring.classList.add("on");
-    const cw = S.card.offsetWidth || 252, ch = S.card.offsetHeight || 110;
-    let cx = ax - cw - 24, cy = ay + 24;                 // beside the radiant, kept on screen
-    if (cx < 16) cx = ax + 30;
-    cx = clamp(cx, 16, innerWidth - cw - 16); cy = clamp(cy, 16, innerHeight - ch - 16);
+    const [ax, ay] = cardSpot(l), [rx, ry] = l.k.spot ? l.k.spot(l, S.sky, false) : [ax, ay];
+    S.ring.style.left = rx + "px"; S.ring.style.top = ry + "px"; S.ring.classList.add("on");
+    const [cx, cy] = placeCard(ax, ay, S.card.offsetWidth || 252, S.card.offsetHeight || 110);
     S.card.style.left = cx + "px"; S.card.style.top = cy + "px"; S.card.classList.add("open");
   }
 
   // ---------- each frame ----------
+  // The canvas behind the island lives inside the scene's stage, which is moved and scaled; undo that so it covers the
+  // window in CSS px like the one in front. Hidden, and never touched, while nothing needs it.
+  function fitBack(d) {
+    const c = S.back; if (!c) return null;
+    const on = S.vis > .003 && S.live.some((l) => l.k.behind);
+    if (!on) { if (c.style.display !== "none") c.style.display = "none"; return null; }
+    c.style.display = "block";
+    const W = Math.round(innerWidth * d), H = Math.round(innerHeight * d);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = innerWidth + "px"; c.style.height = innerHeight + "px"; }
+    const p = c.parentNode, r = p.getBoundingClientRect(), k = r.width / (p.offsetWidth || 1) || 1;
+    const t = `scale(${1 / k}) translate(${-r.left}px, ${-r.top}px)`;
+    if (c.style.transform !== t) c.style.transform = t;
+    const g = S.backCtx; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(d, 0, 0, d, 0, 0);
+    return g;
+  }
   function frame(st) {
     if (S.off || !S.canvas) return;
     st = st || {};
     const dt = Math.min(.1, st.dt || 1 / 60);
     if (st.sky) S.sky = st.sky;
+    S.moon = st.moon || null;
     // events show at night and hide behind a storm, as the real thing would
     const want = clamp((st.night == null ? 1 : st.night) * 1.25 - .25, 0, 1) * (1 - clamp(st.storm || 0, 0, 1));
     S.vis += (want - S.vis) * Math.min(1, dt * 1.5);
@@ -221,18 +436,21 @@
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const ctx = S.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+    const now = Date.now();
+    if (S.live.some((l) => !isOn(l.ev, now))) pickLive();       // gone the moment it is over
+    const far = fitBack(d);
     if (!S.live.length) { showCard(null); return; }
     const r = c.getBoundingClientRect();
     ctx.setTransform(d, 0, 0, d, -r.left * d, -r.top * d);
-    ctx.save(); ctx.beginPath(); ctx.rect(S.sky.x, S.sky.y, S.sky.w, S.sky.h); ctx.clip();   // never below the horizon
+    for (const g of far ? [ctx, far] : [ctx]) { g.save(); g.beginPath(); g.rect(S.sky.x, S.sky.y, S.sky.w, S.sky.h); g.clip(); }   // never below the horizon
     ctx.globalCompositeOperation = "lighter";
     for (const l of S.live) {
       // keep the anchor clear of the corner labels ("My work", the wordmark) on any screen
       const sw = Math.max(1, S.sky.w), sh = Math.max(1, S.sky.h);
       l.a = [clamp(l.anchor[0], 80 / sw, 1 - 80 / sw), clamp(l.anchor[1], Math.min(.5, 100 / sh), 1)];
-      l.k.step(l, dt, S.vis, S.sky); l.k.draw(l, ctx, S.vis, S.sky);
+      l.k.step(l, dt, S.vis, S.sky); l.k.draw(l, l.k.behind && far ? far : ctx, S.vis, S.sky);
     }
-    ctx.restore();
+    ctx.restore(); if (far) far.restore();
     const p = S.pointer;
     S.hover = p && !p.touch ? hitTest(p.x, p.y) : null;
     if (S.pinned && S.vis < .15) S.pinned = null;
@@ -244,7 +462,7 @@
   function demo(kind) {
     kind = kind || "meteor-shower";
     const now = Date.now();
-    const ev = { id: "demo-" + kind, kind, title: kind === "meteor-shower" ? "Meteor shower tonight" : "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
+    const ev = { id: "demo-" + kind, kind, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
       peak: new Date(now).toISOString(), strength: 1, blurb: "A preview of how this looks in the scene.", when: "Preview" };
     if (S.events.some((e) => e.id === ev.id)) { S.events = S.events.filter((e) => e.id !== ev.id); }
     else S.events.unshift(ev);
@@ -252,7 +470,7 @@
     return S.events.some((e) => e.id === ev.id);
   }
 
-  window.SKYEVENTS = { mount, load, frame, demo, burst(n) { const l = S.live.find((x) => x.meteors); for (let i = 0; l && i < (n || 5); i++) spawnMeteor(l, S.sky, 1); }, get live() { return S.live.map((l) => l.ev); }, get state() { return S; } };
+  window.SKYEVENTS = { mount, load, frame, demo, at: hitTest, burst(n) { const l = S.live.find((x) => x.meteors); for (let i = 0; l && i < (n || 5); i++) spawnMeteor(l, S.sky, 1); }, get live() { return S.live.map((l) => l.ev); }, get state() { return S; } };
   if (!S.off) {
     const start = () => { mount(); load().then(() => { if (params.get("skyevent")) demo(params.get("skyevent")); }); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
