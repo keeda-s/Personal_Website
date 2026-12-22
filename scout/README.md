@@ -44,8 +44,9 @@ Sky things show at night and hide behind a storm. Unknown kinds still show, as a
 | kind | look | scene options |
 | --- | --- | --- |
 | `meteor-shower` | coded meteors running out of the radiant, a few a minute, strongest near `peak` | `radiant: [x, y]` |
+| `launch` | a rocket on a floodlit pad at the horizon, beside the island; about once a minute one lifts off, drops a stage and arcs away. Hover or tap the pad (any time) or the rocket. A still long exposure with reduced motion | `at: [x, y]`, where the climb ends (default `[0.74, 0.2]`); the pad finds its own place |
 | `supermoon` | the scene's own moon: about twice the size, full, with a warm glow and a brighter path on the water; its card opens with the event | none (it is wherever the moon is) |
-| anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`, `launch`...) | a faint glint, hover for the blurb (own looks to come) | `at: [x, y]` |
+| anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`...) | a faint glint, hover for the blurb (own looks to come) | `at: [x, y]` |
 
 Check a file before committing it: `node scout/validate.mjs`. A pull request from a `scout/` branch that changes only this file merges
 itself once the `check` workflow is green (`.github/workflows/sky-picks.yml`), so the validator also refuses markup, links that aren't https,
@@ -55,12 +56,12 @@ unknown fields, a missing `source`, and events that are over or stay up more tha
 Self-contained. The host page calls one function per frame:
 
 ```js
-SKYEVENTS.frame({ dt, night /*0..1*/, storm /*0..1*/, sky: { x, y, w, h } /* open sky, CSS px */ });
+SKYEVENTS.frame({ dt, night /*0..1*/, storm /*0..1*/, sky: { x, y, w, h, isle: [x0, x1] } /* open sky and, optionally, the island's sides, CSS px */ });
 ```
 
 A look that belongs to something the host already draws (the moon) asks `SKYEVENTS.event("supermoon")` each frame: the event that is on now, or null.
 
-Preview: `?skyevent=<kind>` (`meteor-shower`, `supermoon`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
+Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `supermoon`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
 
 ## The scout
 - `BRIEF.md` holds the taste, in keeda's words. Edit it to tune what gets picked.
