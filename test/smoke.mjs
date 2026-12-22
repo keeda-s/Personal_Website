@@ -9,7 +9,7 @@ const { chromium } = createRequire(import.meta.url)("playwright")
 const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
 const SUPERMOON = "/?time=night&skyevent=supermoon"
-const pages = ["/", "/island/index.html?time=night", SUPERMOON, "/kitchen", "/tides", "/villa", "/villa/onboarding"]
+const pages = ["/", "/island/index.html?time=night", "/kitchen", "/tides", "/villa", "/villa/onboarding"]
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
@@ -63,6 +63,9 @@ try {
     }
   }
   await Promise.all([visitor(), visitor(), visitor()])
+  // on its own, afterwards: it draws a lot, and beside the others it can leave a page still blank when its picture is taken
+  visits.push(...Object.entries(sizes).map(([size, viewport]) => ({ size, viewport, path: SUPERMOON })))
+  await visitor()
 } catch (e) {
   problems.push(String(e.message || e))
 } finally {
