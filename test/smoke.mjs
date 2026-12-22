@@ -8,7 +8,7 @@ import { createRequire } from "node:module"
 const { chromium } = createRequire(import.meta.url)("playwright")
 const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
-const pages = ["/", "/island/index.html?time=night", "/kitchen", "/tides", "/villa", "/villa/onboarding"]
+const pages = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", "/kitchen", "/tides", "/villa", "/villa/onboarding"]
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
@@ -35,6 +35,19 @@ try {
       })
       await page.goto(base + path, { waitUntil: "load", timeout: 45_000 })
       await page.waitForTimeout(2500)
+      const kind = new URL(path, base).searchParams.get("skyevent")
+      if (kind) {
+        // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The
+        // runner is too slow to watch one through, so step the page's clock over 80 seconds and draw every quarter second.
+        await page.waitForFunction((k) => window.SKYEVENTS?.live.some((e) => e.kind === k), kind, { timeout: 45_000 })
+          .then(() => page.evaluate(() => {
+            const from = performance.now()
+            try {
+              for (let t = 0; t < 80; t += 0.25) { performance.now = () => from + t * 1000; window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 }) }
+            } finally { delete performance.now }
+          }))
+          .catch((e) => problems.push(`${where}: the ${kind} look failed: ${e.message.split("\n")[0]}`))
+      }
       const shot = (await page.screenshot({ timeout: 45_000 })).toString("base64")
       if (path === "/" || path.startsWith("/island")) {
         if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problems.push(`${where}: the sky events layer is not loaded`)

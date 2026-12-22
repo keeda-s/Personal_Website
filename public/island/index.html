@@ -2347,7 +2347,7 @@ const ring = document.getElementById("moonRing");
 let closing = false;
 const closeCard = (delay) => { clearTimeout(cardTimer); closing = true; cardTimer = setTimeout(() => { closing = false; card.classList.remove("open"); ring.classList.remove("on"); }, delay); };
 const moonScreen = () => { const r = stage.getBoundingClientRect(); return [r.left + moonPos.x * r.width, r.top + moonPos.y * r.height, MOON_R * scale * 2]; };
-const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22); };
+const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22) && !(window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)); };   // a sky event beside the moon: the nearer one answers, never both
 addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") return;
   const on = overMoon(e);
@@ -2753,7 +2753,7 @@ function frame(t) {
     wgl.uniform4f(wu.SBOX, SETTLE.box[0], SETTLE.box[1], SETTLE.box[2], SETTLE.box[3]);
     wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
     wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
-  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: 0, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale) } });   // tonight's sky events (sky-events.js)
+  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: 0, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale), isle: [OX + .275 * STAGE_W * scale, OX + .694 * STAGE_W * scale] }, moon: moonPos.vis >= .15 ? moonScreen() : null });   // tonight's sky events (sky-events.js)
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
   wgl.uniform4f(wu.VBOX, villager.box[0], villager.box[1], villager.box[2], villager.box[3]);
