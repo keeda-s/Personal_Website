@@ -278,7 +278,7 @@ async function pages(get: Get, path: string): Promise<Json[]> {
 
 // Everything projectFeed() needs for one repo, over GET calls. `lookup` is the same GET, kept
 // apart so a caller can cache the per-issue reads (an issue's own comments and events).
-export async function collect(repo: string, since: string, authors: Set<string>, get: Get, lookup: Get = get) {
+export async function collect(repo: string, since: string, until: string, authors: Set<string>, get: Get, lookup: Get = get) {
   const events: Json[] = []
   const gather = async () => {
     for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
@@ -332,22 +332,31 @@ export async function collect(repo: string, since: string, authors: Set<string>,
     )
   }
   // How much code landed: GitHub gives a pull request's line counts only on its own page. A merged
-  // pull request no longer changes, so these go through `lookup` and are read once.
-  const merged = issues.filter((i: Json) => (i.pull_request?.merged_at || "") >= since)
+  // pull request no longer changes, so these go through `lookup` and are read once. Only merges
+  // inside the window are read. A page that will not open leaves the merge counted and its size
+  // unknown: the project needs nothing from it.
+  const merged = issues.filter((i: Json) => {
+    const at = i.pull_request?.merged_at || ""
+    return since <= at && at <= until
+  })
   raw.pulls = {}
   for (const i of merged.slice(0, MAX_PULLS))
     jobs.push(
-      lookup(`repos/${repo}/pulls/${i.number}`).then((pull) => {
-        raw.pulls[i.number] = pull
-      }),
+      lookup(`repos/${repo}/pulls/${i.number}`).then(
+        (pull) => {
+          raw.pulls[i.number] = pull
+        },
+        () => {},
+      ),
     )
-  raw.pulls_unread = merged.length - Math.min(merged.length, MAX_PULLS)
   await Promise.all(jobs)
+  raw.pulls_unread = merged.length - Object.keys(raw.pulls).length
   return raw
 }
 
 // Pull requests merged inside the window and the lines they changed, as GitHub counts them.
-// `unread`: merged pull requests over the read budget; their lines are not in the sums.
+// `unread`: merged in the window but not read (over the budget, or the page would not open);
+// they count as merged, their lines are not in the sums.
 function code(raw: Json, since: string, until: string) {
   const landed = Object.values<Json>(raw.pulls || {}).filter((p) => since <= (p.merged_at || "") && (p.merged_at || "") <= until)
   const total = (key: string) => landed.reduce((sum, p) => sum + (p[key] || 0), 0)
@@ -392,7 +401,7 @@ export const authorsFor = (reg: Json, repo: string, home: string) => new Set([..
 // One repo's part, ready to be put together by assemble(). Throws if the repo cannot be read.
 export async function buildProject(target: Target, reg: Json, home: string, since: string, until: string, get: Get, lookup: Get = get) {
   const authors = authorsFor(reg, target.repo, home)
-  const raw = await collect(target.repo, since, authors, get, lookup)
+  const raw = await collect(target.repo, since, until, authors, get, lookup)
   return { ...projectFeed(target.repo, target.state, raw, since, until, authors), unknown: raw.unknown as number }
 }
 

@@ -962,6 +962,20 @@
     "pull_request": {
      "merged_at": null
     }
+   },
+   {
+    "number": 1605,
+    "title": "Stand-in pull request",
+    "state": "closed",
+    "labels": [],
+    "user": {
+     "login": "bot"
+    },
+    "created_at": "2026-12-17T01:00:00Z",
+    "html_url": "",
+    "pull_request": {
+     "merged_at": "2026-12-17T11:00:00Z"
+    }
    }
   ],
   "repos/acme/shop/issues/comments": [
@@ -1391,7 +1405,7 @@
      "added": 120,
      "removed": 30,
      "files": 4,
-     "unread": 0
+     "unread": 1
     }
    }
   ],
