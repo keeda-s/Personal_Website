@@ -6,8 +6,8 @@ island scene, and write it to `public/island/sky-events.json`.
 1. Read `scout/BRIEF.md` (the taste) and `scout/README.md` (the file format). The brief wins over your own judgement.
 2. Read the current `public/island/sky-events.json`. Keep events that are still running and still deserve it; drop ones that ended.
 3. Search the web for the next 7 days, from Perth (UTC+8): meteor shower peaks, eclipses, planet line-ups and close
-   pairings, bright comets, ISS or Tiangong passes worth noting, supermoons and other sky events; and notable man-made,
-   science and technology moments (first launches, first images, records, landmark results). Check dates and times in
+   pairings, bright comets, ISS or Tiangong passes worth noting, supermoons, solstices and equinoxes and other sky events; seasonal nature around Perth; notable man-made,
+   science and technology moments (first launches, first images, records, landmark results); and big steps for society. Check dates and times in
    at least two sources. Never invent a fact; leave it out if you can't confirm it.
 4. Pick at most three, best first, using the brief. An empty `events` list is fine.
 5. Write the file: set `updated` to now (UTC), `by` to "scout", times in UTC ISO format, `when` in Perth time.
