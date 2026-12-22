@@ -46,7 +46,9 @@ Sky things show at night and hide behind a storm. Unknown kinds still show, as a
 | `meteor-shower` | coded meteors running out of the radiant, a few a minute, strongest near `peak` | `radiant: [x, y]` |
 | anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`, `launch`, `supermoon`...) | a faint glint, hover for the blurb (own looks to come) | `at: [x, y]` |
 
-Check a file before committing it: `node scout/validate.mjs`.
+Check a file before committing it: `node scout/validate.mjs`. A pull request from a `scout/` branch that changes only this file merges
+itself once the `check` workflow is green (`.github/workflows/sky-picks.yml`), so the validator also refuses markup, links that aren't https,
+unknown fields, a missing `source`, and events that are over or stay up more than 14 days.
 
 ## The module: `public/island/sky-events.js`
 Self-contained. The host page calls one function per frame:

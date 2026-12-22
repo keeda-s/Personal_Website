@@ -8,17 +8,21 @@ keeda, in Perth, Western Australia (UTC+8). Visitors see the same sky, so a pick
 ## What counts
 keeda's words: not generic things, but special items that seem worth knowing, both natural and man-made, technology, science.
 
+keeda, 22 Dec 2026: sky, space and nature, and also big advances in technology, civilisation and society. "Anything big." Not non-stop: one, two or three at most.
+
 Pick something only if most of these hold:
 - **Rare or first.** A once-a-year peak, a once-a-decade alignment, a first launch, a first image, a record.
-- **You can go and see or feel it.** Best of all if it's visible from Perth tonight or this week. Say when and where to look.
+- **You can go and see or feel it, or it's a big step for people.** Best of all if it's visible from Perth tonight or this week; then say when and where to look. A big advance needs no viewing spot, but it must have happened, not be promised.
 - **It changes how you see things.** A discovery or machine that matters beyond its own field.
 - **Concrete.** A date, a place, a number. No trends, no "experts say".
+
+Days that mark the year always count, on their day: solstices, equinoxes and the start of a season like the whale migration.
 
 ## What doesn't count
 - Routine: the 30th Starlink launch this month, a funding round, a product update, a quarterly report.
 - Things you can't see from Perth presented as if you can (say "seen from Europe" or leave it out).
 - Hype, predictions, anything that's only a press release.
-- More than three things at once. Fewer is better. An empty sky is fine.
+- More than three things at once. That is a hard limit. Fewer is better, and an empty sky is fine.
 
 ## How to write it
 - **Title:** 2 to 5 words, plain. "Geminids peak tonight".

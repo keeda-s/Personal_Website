@@ -1,0 +1,34 @@
+name: sky-picks
+
+# The daily sky picks merge themselves (keeda, 2026-12-22: "I would like it to be automatically added
+# to the website"). After a green `check`, .github/scripts/sky-picks.mjs merges a scout pull request
+# that changes only public/island/sky-events.json. Every other pull request is left to the factory's
+# merge gate. This runs main's copy of the script and the validator, so a pull request can't change
+# what judges it.
+on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sky-picks
+
+jobs:
+  merge:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && startsWith(github.event.workflow_run.head_branch, 'scout/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node .github/scripts/sky-picks.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}

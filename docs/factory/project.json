@@ -1,0 +1,98 @@
+{
+  "project": "keeda.xyz",
+  "repository": "keeda-s/personal_website",
+  "owner": "keeda-s",
+  "kind": "static-site",
+  "ci_checks": [
+    "check"
+  ],
+  "test_commands": [
+    "npm run build",
+    "npm run test:fleet",
+    "node scout/validate.mjs"
+  ],
+  "budget": {
+    "starts_per_role_per_day": 3,
+    "parallel_per_role": 1
+  },
+  "owned_paths": [
+    "app/api/",
+    "lib/fleet/"
+  ],
+  "roles": {
+    "planner": {
+      "seat": "claude-fable-high",
+      "vendor": "claude",
+      "surface": "Claude scheduled task",
+      "model": "Fable 5.2",
+      "effort": "high",
+      "family": "claude",
+      "class": "judgment",
+      "label": "Agent: Fable 5.2 High (planner)",
+      "was": [
+        "Agent: Fable 5.2 High"
+      ],
+      "fallback": [
+        "codex-astra-high"
+      ],
+      "vendor_on": true
+    },
+    "builder": {
+      "seat": "claude-opus-medium",
+      "vendor": "claude",
+      "surface": "Claude scheduled task",
+      "model": "Opus 5.5",
+      "effort": "medium",
+      "family": "claude",
+      "class": "volume",
+      "label": "Agent: Opus 5.5 Medium",
+      "was": [],
+      "fallback": [
+        "codex-sol-high",
+        "openrouter-select"
+      ],
+      "vendor_on": true
+    },
+    "reviewer": {
+      "seat": "codex-astra-high",
+      "vendor": "codex",
+      "surface": "Codex task",
+      "model": "Astra 6.2",
+      "effort": "high",
+      "family": "gpt",
+      "class": "judgment",
+      "label": "Agent: Astra 6.2 High",
+      "was": [],
+      "fallback": [
+        "claude-fable-high"
+      ],
+      "vendor_on": true
+    },
+    "pair_reviewer": {
+      "seat": "claude-fable-high",
+      "vendor": "claude",
+      "surface": "Claude scheduled task",
+      "model": "Fable 5.2",
+      "effort": "high",
+      "family": "claude",
+      "class": "judgment",
+      "label": "Agent: Fable 5.2 High (pair reviewer)",
+      "was": [
+        "Agent: Fable 5.2 High"
+      ],
+      "fallback": [
+        "codex-astra-high"
+      ],
+      "vendor_on": true
+    }
+  },
+  "owner_asks": [],
+  "standing_delegation": null,
+  "dispatch_files": false,
+  "digest_files": false,
+  "factory_version": "2-pilot",
+  "dispatch_mode": "manual",
+  "dispatch": "off",
+  "merge": "gate",
+  "cap_judge": "retired"
+}
