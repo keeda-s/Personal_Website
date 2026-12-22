@@ -829,9 +829,13 @@ void main(){
       vec4 ex = texture2D(SKYX, clamp(eu + ew, vec2(.002), vec2(.998)));
       float inPic = step(0., eu.y);
       clearing = (1. - ex.a) * inPic * smoothstep(.70, .74, t);
-      vec3 exc = ex.rgb * mix(1., 1.3, day2 * .5);
-      exc += SUNC * SUN.z * .30 * smoothstep(.35, .95, eu.y) * (.4 + .6 * dot(ex.rgb, vec3(.33)));   // the low sun warms the underside near the edge
-      sc = mix(sc, exc, smoothstep(-.02, .22, eu.y) * smoothstep(.70, .76, t));
+      vec3 exc = ex.rgb * mix(.62, 1.3, day2 * .5 + .5 * step(.5, day2) * day2);           // at night it is darker than the sky it uncovers
+      // the open sky lights the cloud from below: its lower edges and the undersides of its pouches catch the sun or the moon
+      float under = clamp((ex.a - texture2D(SKYX, clamp(eu + ew + vec2(0., .035), vec2(.002), vec2(.998))).a) * 1.6, 0., 1.);
+      float nearEdge = smoothstep(.30, .95, eu.y);
+      vec3 lowLight = mix(SUNC, vec3(1., .62, .36), .55 * SUN.z) * (SUN.z * .55 + .03 * day2) + vec3(.42, .50, .70) * MOONP.z * (.10 + .5 * exp(-length((v - MOONP.xy) * vec2(A, 1.)) * 4.));
+      exc += lowLight * (under * .42 + nearEdge * .16 * SUN.z) * (.35 + .65 * dot(ex.rgb, vec3(.33)) * 2.);
+      sc = mix(sc, exc, smoothstep(-.10, .50, eu.y) * smoothstep(.70, .76, t));
     }
     cleared = clearing;
     float form = topE * (1. - clearing) * SKYP.x;
@@ -2203,7 +2207,7 @@ function stepStorm(dt) {
   const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   storm.build = t < 0 ? Math.max(0, storm.build - dt / 20) : ss(0, .32, t) * (1 - ss(.86, 1, t));
   const skyK = STORM_KINDS[storm.kind].sky;
-  storm.level = t < 0 ? Math.max(0, storm.level - dt / 20) : ss(.15, .38, t) * (1 - ss(.80, .99, t)) * skyK;   // overhead: rain, dim light
+  storm.level = t < 0 ? Math.max(0, storm.level - dt / 20) : ss(.15, .38, t) * (1 - ss(.86, 1, t)) * skyK;   // overhead: rain, dim light
   storm.rain = t >= 0 ? rainBand(t) : null;
   { const R = storm.rain, atIsland = rainAt(R, 10);
     storm.wet = Math.min(1, Math.max(0, storm.wet + (atIsland > .05 ? dt * atIsland * .2 : -dt / 120)));
