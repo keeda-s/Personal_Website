@@ -1207,7 +1207,7 @@ Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".p
       texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.STRUCT, 14); wgl.uniform1i(wu.SMASK, 15); SETTLE.ready = 1;
     }).catch(() => {});
     if (!params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.VILT, 13); villager.ready = 1; }).catch(() => {});
-    Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`${PLATE}-${k}${sfx}.webp`)).concat(load("plate3-ratio.png"))).then((imgs) => {
+    Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`${PLATE}-${k}${sfx}.webp`)).concat(load(WORLD3D ? "plate5-ratio.png" : "plate3-ratio.png"))).then((imgs) => {
       imgs.forEach((img, i) => texture(wgl, 8 + i, img));
       wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PN, 8); wgl.uniform1i(wu.PA, 9); wgl.uniform1i(wu.PD, 10); wgl.uniform1i(wu.PS, 11); wgl.uniform1i(wu.RATIO, 12);
       relitReady = 1;
