@@ -37,10 +37,16 @@ try {
       await page.waitForTimeout(2500)
       const kind = new URL(path, base).searchParams.get("skyevent")
       if (kind) {
-        // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage on screen can throw: watch one through.
-        await page.waitForFunction((k) => window.SKYEVENTS?.live.some((e) => e.kind === k), kind, { timeout: 15_000 })
-          .catch(() => problems.push(`${where}: the ${kind} event never went live`))
-        await page.waitForTimeout(22_000)
+        // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The
+        // runner is too slow to watch one through, so step the page's clock over 80 seconds and draw every quarter second.
+        await page.waitForFunction((k) => window.SKYEVENTS?.live.some((e) => e.kind === k), kind, { timeout: 45_000 })
+          .then(() => page.evaluate(() => {
+            const from = performance.now()
+            try {
+              for (let t = 0; t < 80; t += 0.25) { performance.now = () => from + t * 1000; window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 }) }
+            } finally { delete performance.now }
+          }))
+          .catch((e) => problems.push(`${where}: the ${kind} look failed: ${e.message.split("\n")[0]}`))
       }
       const shot = (await page.screenshot({ timeout: 45_000 })).toString("base64")
       if (path === "/" || path.startsWith("/island")) {
