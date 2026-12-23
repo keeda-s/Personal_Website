@@ -24,12 +24,13 @@
       "seat": "claude-fable-high",
       "vendor": "claude",
       "surface": "Claude scheduled task",
-      "model": "Fable 5.2",
+      "model": "Opus 5.6",
       "effort": "high",
       "family": "claude",
       "class": "judgment",
-      "label": "Agent: Fable 5.2 High (planner)",
+      "label": "Agent: Opus 5.6 High (planner)",
       "was": [
+        "Agent: Opus 5.6 High",
         "Agent: Fable 5.2 High"
       ],
       "fallback": [
@@ -41,12 +42,14 @@
       "seat": "claude-opus-medium",
       "vendor": "claude",
       "surface": "Claude scheduled task",
-      "model": "Opus 5.5",
+      "model": "Opus 5.6",
       "effort": "medium",
       "family": "claude",
       "class": "volume",
-      "label": "Agent: Opus 5.5 Medium",
-      "was": [],
+      "label": "Agent: Opus 5.6 Medium",
+      "was": [
+        "Agent: Opus 5.5 Medium"
+      ],
       "fallback": [
         "codex-sol-high",
         "openrouter-select"
@@ -72,12 +75,13 @@
       "seat": "claude-fable-high",
       "vendor": "claude",
       "surface": "Claude scheduled task",
-      "model": "Fable 5.2",
+      "model": "Opus 5.6",
       "effort": "high",
       "family": "claude",
       "class": "judgment",
-      "label": "Agent: Fable 5.2 High (pair reviewer)",
+      "label": "Agent: Opus 5.6 High (pair reviewer)",
       "was": [
+        "Agent: Opus 5.6 High",
         "Agent: Fable 5.2 High"
       ],
       "fallback": [
