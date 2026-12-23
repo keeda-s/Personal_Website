@@ -61,12 +61,14 @@
       "seat": "codex-astra-high",
       "vendor": "codex",
       "surface": "Codex task",
-      "model": "Astra 6.2",
+      "model": "Astra 6.3",
       "effort": "high",
       "family": "gpt",
       "class": "judgment",
-      "label": "Agent: Astra 6.2 High",
-      "was": [],
+      "label": "Agent: Astra 6.3 High",
+      "was": [
+        "Agent: Astra 6.2 High"
+      ],
       "fallback": [
         "claude-fable-high"
       ],
