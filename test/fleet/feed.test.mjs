@@ -18,7 +18,7 @@ const github = (routes, calls = []) => async (url) => {
   return Array.isArray(out) && page && page[1] !== "1" ? [] : structuredClone(out)
 }
 
-async function build(routes, calls) {
+async function build(routes, calls, seats = day.seats) {
   const get = github(routes, calls)
   const until = day.until
   const since = zulu(Date.parse(until) - day.hours * 3600_000)
@@ -31,7 +31,7 @@ async function build(routes, calls) {
     }
   }
   const tickets = await runs(day.home, authorsFor(day.registry, day.home, day.home), since, until, get)
-  return assemble(parts, day.seats, { tickets }, day.home, since, until, day.expected.generated)
+  return assemble(parts, seats, { tickets }, day.home, since, until, day.expected.generated)
 }
 
 test("the recorded day comes out as feed.py tells it", async () => {
@@ -40,6 +40,28 @@ test("the recorded day comes out as feed.py tells it", async () => {
   // for the same GitHub answers: starts, moves, verdicts, agents, runs.
   const feed = await build(day.routes)
   assert.deepEqual(JSON.parse(JSON.stringify(feed)), day.expected)
+})
+
+test("work signed with a seat's earlier label still shows whose it is", async () => {
+  // Protects: a seat moved to a newer model keeps the work it signed before the move. Fails if an
+  // old label loses its vendor, claims the seat's new model, or puts a second or silent copy of
+  // the seat on the page.
+  const seats = structuredClone(day.seats)
+  Object.assign(seats.seats["claude-opus-medium"], { model: "Opus 5.6", label: "Agent: Opus 5.6 Medium", was: ["Agent: Opus 5.5 Medium"] }) // heard, under its old label only
+  Object.assign(seats.seats["codex-sol-high"], { was: ["Agent: Sol 6.1 High"] }) // never heard
+  delete seats.seats["claude-sonnet-high"].was
+  delete seats.seats["codex-astra-high"] // heard, and now a label no seat has had
+  const feed = await build(day.routes, [], seats)
+  const shown = feed.agents.map((a) => [a.label, a.role, a.seat, a.vendor, a.family, a.model])
+  assert.deepEqual(shown, [
+    ["Agent: Astra 6.2 High", "reviewer", null, null, null, null],
+    ["Agent: Fable 5.2 High", null, "claude-fable-high", "claude", "claude", "Fable 5.2"],
+    ["Agent: Opus 5.5 Medium", null, "claude-opus-medium", "claude", "claude", null],
+    ["Agent: Opus 5.5 Medium", "builder", "claude-opus-medium", "claude", "claude", null],
+    ["Agent: Opus 5.5 Medium", "reviewer", "claude-opus-medium", "claude", "claude", null],
+    ["Agent: Sol 6.2 High", null, "codex-sol-high", "codex", "gpt", "Sol 6.2"],
+    ["Agent: Sonnet 5.5 High", null, "claude-sonnet-high", "claude", "claude", "Sonnet 5.5"],
+  ])
 })
 
 test("the feed only reads", async () => {
