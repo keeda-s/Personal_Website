@@ -184,11 +184,16 @@
       draw(l, ctx, vis, sky) { drawPad(ctx, this.pad(l, sky), vis, true, performance.now() / 1000); },
       near(l, x, y, sky) { const [px, py] = this.spot(l, sky); return Math.hypot(x - px, y - py) < 46; },
       spot(l, sky) { const f = this.pad(l, sky); return [f.px, f.hz - Math.max(43, f.size * .5)]; },
-      // the place a launch's pad would take, unless a launch is on and has it (a phone has room beside the island on one side only): then the far edge
+      // it never flies out from behind the island, so it needs a place in plain sight: where a launch's pad would go, or else
+      // the screen's edge on that side, or the other edge. With none clear of both the island and a live launch's pad, the edge farther from the launch
       pad(l, sky) {
-        const { px, hz, size } = flight(l, sky), up = S.live.find((o) => o.k === KINDS.launch), taken = up && flight(up, sky).px;
-        if (!up || Math.abs(px - taken) > size * 2.4) return { px, hz, size };
-        return { px: taken < sky.x + sky.w / 2 ? sky.x + sky.w - 44 : sky.x + 44, hz, size };
+        const { px, hz, size } = flight(l, sky), up = S.live.find((o) => o.k === KINDS.launch), taken = up ? flight(up, sky).px : null;
+        const isle = sky.isle || [0, 0], edges = [sky.x + 44, sky.x + sky.w - 44];
+        if (toPx(l.a, sky)[0] > sky.x + sky.w / 2) edges.reverse();
+        const free = (x) => !(x > isle[0] - size / 2 && x < isle[1] + size / 2) && !(up && Math.abs(x - taken) < size * 2.4);
+        const last = up && Math.abs(edges[1] - taken) > Math.abs(edges[0] - taken) ? edges[1] : edges[0];
+        const x = [px, ...edges].find(free);
+        return { px: x === undefined ? last : x, hz, size };
       },
     },
   };
