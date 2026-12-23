@@ -32,6 +32,7 @@
     {
       "id": "moon-jupiter-2026-12-27",
       "kind": "conjunction",
+      "bodies": ["moon", "jupiter"],
       "title": "Moon brushes Jupiter",
       "blurb": "From Perth, the Moon slides about half a degree from Jupiter, roughly its own width. Look low in the east-north-east from 11 pm on Sunday; the bright point beside the Moon is the planet.",
       "when": "Sun 27 Dec, 11 pm to 1 am",
@@ -39,7 +40,6 @@
       "end": "2026-12-27T21:00:00Z",
       "peak": "2026-12-27T15:42:00Z",
       "strength": 0.6,
-      "scene": { "at": [0.3, 0.24] },
       "source": "https://sky-tonight.com/object/close-approach/Jupiter-Moon-2026-12-27"
     }
   ]
