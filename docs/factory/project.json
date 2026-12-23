@@ -31,6 +31,7 @@
       "label": "Agent: Opus 5.6 High (planner)",
       "was": [
         "Agent: Opus 5.6 High",
+        "Agent: Fable 5.2 High (planner)",
         "Agent: Fable 5.2 High"
       ],
       "fallback": [
@@ -82,6 +83,7 @@
       "label": "Agent: Opus 5.6 High (pair reviewer)",
       "was": [
         "Agent: Opus 5.6 High",
+        "Agent: Fable 5.2 High (pair reviewer)",
         "Agent: Fable 5.2 High"
       ],
       "fallback": [
