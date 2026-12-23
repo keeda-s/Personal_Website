@@ -10,9 +10,39 @@ const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
 const SUPERMOON = "/?time=night&skyevent=supermoon"
 const CONJUNCTION = "/?time=night&skyevent=conjunction"
-const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", "/?time=night&skyevent=rollout", SUPERMOON, CONJUNCTION]
+const ADVANCE = "/?time=day&skyevent=advance"
+const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", "/?time=night&skyevent=rollout", SUPERMOON, CONJUNCTION, ADVANCE]
 const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
+
+// By day a big advance is really painted, in solid colour (the canvas in front only adds light, which a day sky swallows),
+// and pointing at it opens its card; a night event live at the same time paints nothing and answers nowhere.
+async function dayLook(page) {
+  const painted = () => page.evaluate(() => {
+    for (let i = 0; i < 80; i++) window.SKYEVENTS.frame({ dt: 0.1, night: 0, storm: 0 })
+    const solid = (c) => {
+      if (!c || getComputedStyle(c).display === "none") return { n: 0 }
+      const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height)
+      let n = 0, any = 0, x = 0, y = 0
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i]) any++
+        if (data[i] > 200) { n++; x += ((i >> 2) % c.width); y += Math.floor((i >> 2) / c.width) }
+      }
+      return { n, any, x: (x / n) * (innerWidth / c.width), y: (y / n) * (innerHeight / c.height) }
+    }
+    let answers = 0
+    for (let y = 0; y < innerHeight; y += 12) for (let x = 0; x < innerWidth; x += 12) if (window.SKYEVENTS.at(x, y)) answers++
+    return { ...solid(document.querySelector(".skyev-back")), front: solid(document.querySelector(".skyev-canvas")).any, answers }
+  })
+  const look = await painted()
+  if (look.n < 800) return `the advance look is not drawn by day (${look.n} solid pixels)`
+  await page.mouse.move(look.x, look.y)
+  const opened = await page.waitForSelector(".skyev-card.open", { timeout: 20_000 }).catch(() => null)
+  if (!opened) return "pointing at the advance by day opens no card"
+  await page.evaluate(() => { window.SKYEVENTS.state.events = []; window.SKYEVENTS.demo("launch") })
+  const night = await painted()
+  if (night.any || night.front || night.answers) return `a launch shows by day (${JSON.stringify(night)})`
+}
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
 const problems = []
@@ -58,6 +88,7 @@ try {
       }
       if (path === SUPERMOON) await page.waitForFunction(() => Number(document.getElementById("moonGlow")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the supermoon never lit up`))
       if (path === CONJUNCTION) await page.waitForFunction(() => Number(document.getElementById("moonPlanet")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the planet never showed beside the moon`))
+      if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
       await page.close()
       const probe = await browser.newPage()
       const colours = await probe.evaluate(async (data) => {
