@@ -8,7 +8,9 @@ import { createRequire } from "node:module"
 const { chromium } = createRequire(import.meta.url)("playwright")
 const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
-const pages = ["/", "/island/index.html?time=night", "/kitchen", "/tides", "/villa", "/villa/onboarding"]
+const SUPERMOON = "/?time=night&skyevent=supermoon"
+const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", SUPERMOON]
+const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
@@ -19,8 +21,8 @@ try {
     try { await fetch(`${base}/tides`); break } catch (e) { if (i > 60) throw e; await new Promise((r) => setTimeout(r, 500)) }
   }
   browser = await chromium.launch()
-  const visits = Object.entries(sizes).flatMap(([size, viewport]) => pages.map((path) => ({ size, viewport, path })))
-  const visitor = async () => {
+  const each = (paths) => Object.entries(sizes).flatMap(([size, viewport]) => paths.map((path) => ({ size, viewport, path })))
+  const visitor = async (visits) => {
     for (let next; (next = visits.shift()); ) {
       const { size, viewport, path } = next
       const where = `${path} (${size})`
@@ -35,11 +37,25 @@ try {
       })
       await page.goto(base + path, { waitUntil: "load", timeout: 45_000 })
       await page.waitForTimeout(2500)
+      const kind = new URL(path, base).searchParams.get("skyevent")
+      if (kind) {
+        // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The
+        // runner is too slow to watch one through, so step the page's clock over 80 seconds and draw every quarter second.
+        await page.waitForFunction((k) => window.SKYEVENTS?.live.some((e) => e.kind === k), kind, { timeout: 45_000 })
+          .then(() => page.evaluate(() => {
+            const from = performance.now()
+            try {
+              for (let t = 0; t < 80; t += 0.25) { performance.now = () => from + t * 1000; window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 }) }
+            } finally { delete performance.now }
+          }))
+          .catch((e) => problems.push(`${where}: the ${kind} look failed: ${e.message.split("\n")[0]}`))
+      }
       const shot = (await page.screenshot({ timeout: 45_000 })).toString("base64")
-      if (path === "/" || path.startsWith("/island")) {
+      if (path.startsWith("/?") || path === "/" || path.startsWith("/island")) {
         if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problems.push(`${where}: the sky events layer is not loaded`)
         else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problems.push(`${where}: the sky events layer never drew`))
       }
+      if (path === SUPERMOON) await page.waitForFunction(() => Number(document.getElementById("moonGlow")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the supermoon never lit up`))
       await page.close()
       const probe = await browser.newPage()
       const colours = await probe.evaluate(async (data) => {
@@ -60,7 +76,8 @@ try {
       console.log(`${where}: ${colours} colours`)
     }
   }
-  await Promise.all([visitor(), visitor(), visitor()])
+  // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
+  await Promise.all([visitor(each(scenes)), visitor(each(pages))])
 } catch (e) {
   problems.push(String(e.message || e))
 } finally {

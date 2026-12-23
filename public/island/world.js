@@ -90,29 +90,6 @@
   const UG = { uShal: { value: new THREE.Color(1, 1, 1) }, uDay: { value: 1 }, uWet: { value: 0 }, uFlash: { value: 0 }, uT: { value: 0 }, uWind: { value: 1 }, uGlow: { value: new THREE.Vector3() } };
 
   // ---------- the rocks ----------
-  // Rounded granite boulders, each placed where the painting has one (pixels of the 2752 x 1536 plate) at a distance Z.
-  // [x, y, half width, half height, Z, depth/width, seed, squareness]
-  const ROCKS = [
-    [1787, 872, 118, 232, 10.5, .85, 1, .5],       // the tall upright on the right, its foot sunk deep in the base so it stands
-    // removed (keeda 21 Dec: the tree stands on top of the island): [1500, 742, 104, 62, 10.4, .95, 2, .9, .3],         // the round one on top
-    // removed (keeda 21 Dec: the tree stands on top of the island): [1333, 676, 74, 58, 10.5, .95, 3, .85, .25],         // the small egg at the top
-    [1593, 860, 112, 100, 10.0, .9, 4, .75],       // the one between them
-    [1262, 800, 112, 84, 9.9, 1, 5, .7],           // the big block under the top
-    [1150, 772, 122, 72, 9.6, 1, 6, .8],           // the tree's rock, brought forward so its roots can be seen pouring over it
-    [1040, 820, 78, 60, 9.8, 1, 16, .7],
-    [960, 905, 175, 92, 9.3, 1, 7, .68],           // left front, the big sloping one
-    [2015, 935, 150, 40, 9.6, 1.2, 12, .62],       // the flat slab on the right
-    [1425, 850, 120, 86, 9.85, 1, 10, .7],        // under the round one
-    [1665, 796, 76, 56, 10.7, 1, 27, .85, .3],          // tucked between the round one and the tall one
-    [1215, 905, 150, 72, 9.45, 1, 9, .72],         // the front of the pile
-    // removed (keeda 21 Dec: the tree stands on top of the island): [1420, 718, 60, 40, 10.75, 1, 26, .85, .35],         // behind the egg
-    // the base the boulders sit on: two broad, low masses of granite, split into sheets along the grain
-    [1210, 996, 470, 66, 10.0, .32, 50, .5, .85], [1760, 996, 330, 60, 10.1, .32, 51, .55, .8],
-    // a few small stones at the waterline
-    [2170, 952, 44, 24, 9.4, 1, 13, .8], [1460, 975, 60, 24, 9.0, 1, 33, .7], [860, 975, 62, 24, 9.0, 1, 30, .7],
-    // the island's hidden core, behind the rest, so no sky shows through the pile
-    [1300, 860, 240, 120, 11.3, .35, 40, .6], [1560, 860, 180, 110, 11.4, .35, 41, .6], [1030, 900, 150, 70, 11.0, .4, 42, .6],
-  ];
   const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .86, metalness: 0, clippingPlanes: water, shadowSide: THREE.FrontSide });
   if (!params.has("plainrock")) rockMat.onBeforeCompile = (sh) => {
     sh.uniforms.gDiff = { value: granite.diff }; sh.uniforms.gNor = { value: granite.nor }; sh.uniforms.uFlash = UG.uFlash; sh.uniforms.uWet = UG.uWet; sh.uniforms.uT = UG.uT;
@@ -151,7 +128,7 @@
           normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); }`)
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uFlash * .6;");
   };
-  // a rounded block: a sphere pushed toward a box, then weathered
+  // a rounded block: a sphere pushed toward a box, then weathered (the two shards the coded tree's seed splits, ?gentree)
   const RV2 = params.get("rockv") !== "1";   // ?rockv=1: the earlier, rounder boulders
   function boulder(rx, ry, rz, seed, sq, detail, ter) {
     const g = new THREE.IcosahedronGeometry(1, detail), P = g.getAttribute("position"), src = P.clone(), R = rng(seed);
@@ -198,14 +175,55 @@
     g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
     return g;
   }
+  // ---------- the stones: one great boulder split in two, the tree growing out of the split ----------
+  // Sizes are in the world: x across, z away, w and d half the width and depth, h the height of the top over the sea.
+  // prof is how wide the stone is on its way up (0 the foot, 1 the top); planes are flat faces it broke along (a direction
+  // and how far out); cracks are lines running down it (a direction, where, how wide, how deep); sheets and tilt are the grain.
+  const SCULPT = { tree: [-.35, -9.35], sink: -.3, stones: [
+    { x: -2.75, z: 10.1, w: 2.95, d: 2.4, h: 3.15, seed: 41, e: 2.5, lean: [-.35, 0], prof: [[0, 1], [.4, 1.02], [.75, .92], [1, .74]], big: .28, sheets: .4, tilt: .1,
+      planes: [[.92, .4, .1, 2.5], [-.6, .7, .35, 2.4], [-.97, .05, .3, 2.55], [.1, .4, .9, 2.25]], cracks: [[.5, .85, .2, .5, .05, .15]] },
+    { x: 2.15, z: 10.1, w: 3.05, d: 2.4, h: 2.45, seed: 43, e: 2.5, lean: [.3, 0], prof: [[0, 1], [.4, 1.02], [.75, .92], [1, .74]], big: .28, sheets: .4, tilt: .1,
+      planes: [[-.9, .44, .1, 2.42], [.7, .62, .3, 2.45], [.97, .1, .25, 2.7], [-.1, .4, .9, 2.25]], cracks: [[.9, .3, .2, -.8, .05, .16]] },
+    { x: 6.6, z: 9.4, w: 1, d: .8, h: .5, seed: 45, e: 2.5, lean: [0, 0], prof: [[0, 1], [1, .8]], big: .12, sheets: .2, tilt: .1, planes: [], cracks: [] },
+  ] };
+  function sculpt(o) {
+    const detail = o.w > 2.2 ? 26 : o.w > 1.3 ? 18 : 10, g = new THREE.IcosahedronGeometry(1, detail), P = g.getAttribute("position"), n = P.count, ry = (o.h + .7) / 2;
+    const hash = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
+    const vn = (x, y, z) => { const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz, f = (t) => t * t * (3 - 2 * t), a = f(fx), b = f(fy), c = f(fz), l = (i, j, k) => hash(ix + i, iy + j, iz + k);
+      return mix(mix(mix(l(0, 0, 0), l(1, 0, 0), a), mix(l(0, 1, 0), l(1, 1, 0), a), b), mix(mix(l(0, 0, 1), l(1, 0, 1), a), mix(l(0, 1, 1), l(1, 1, 1), a), b), c); };
+    const R = rng(o.seed), s0 = R() * 40, s1 = R() * 40, s2 = R() * 40, pr = o.prof, planes = o.planes.map((q) => [...norm(q), q[3], .1]), cracks = o.cracks.map((q) => [...norm(q), q[3], q[4], q[5]]);
+    // smaller flat faces all round, as if pieces had come away over the ages: each plane just shaves the mass
+    for (let k = 0; k < (o.facets ?? 16); k++) { const v = norm([R() * 2 - 1, R() * 1.5 - .45, R() * 2 - .7]), sup = Math.hypot(v[0] * o.w, v[1] * ry, v[2] * o.d); planes.push([...v, sup * (.84 + R() * .15), .03 + R() * .05]); }
+    const wide = (t) => { for (let i = 1; i < pr.length; i++) if (t <= pr[i][0]) return mix(pr[i - 1][1], pr[i][1], smooth((t - pr[i - 1][0]) / (pr[i][0] - pr[i - 1][0]))); return pr[pr.length - 1][1]; };
+    const sx = Math.sin(o.tilt), sy = Math.cos(o.tilt), seen = new Map(), idx = new Uint32Array(n), pos = [], cav = [];
+    for (let i = 0; i < n; i++) {
+      const key = Math.round(P.getX(i) * 2e4) * 4e9 + Math.round(P.getY(i) * 2e4) * 6e4 + Math.round(P.getZ(i) * 2e4); let id = seen.get(key);
+      if (id === undefined) { id = cav.length; seen.set(key, id);
+        let x = P.getX(i), y = P.getY(i), z = P.getZ(i); const k = Math.pow(Math.pow(Math.abs(x), o.e) + Math.pow(Math.abs(y), o.e) + Math.pow(Math.abs(z), o.e), -1 / o.e); x *= k; y *= k; z *= k;
+        const t = (y + 1) / 2, f = wide(t); x = x * o.w * f + o.lean[0] * t * t; z = z * o.d * f + o.lean[1] * t * t; y *= ry;
+        // the mass is uneven: slow swells first, then the broken faces, so the faces stay clean
+        const b1 = vn(x * .42 + s0, y * .5 + s1, z * .42 + s2) - .5, b2 = vn(x * 1.05 + s1, y * 1.2 + s2, z * 1.05 + s0) - .5, L = Math.hypot(x, z) || 1, up = smooth(t * 1.4 - .4);
+        let q = (b1 * 1.6 + b2 * .5) * o.big; x += x / L * q; z += z / L * q; y += q * .5 * up;
+        for (const [a, b, c, d, W] of planes) { const wob = (vn(x * .9 + s2, y * .9, z * .9 + s1) - .5) * .12, ex = x * a + y * b + z * c - d - wob, k2 = ex <= -W ? 0 : ex >= W ? ex : (ex + W) * (ex + W) / (4 * W); x -= a * k2 * .94; y -= b * k2 * .94; z -= c * k2 * .94; }
+        // the grain: sheets of slightly harder and softer stone, worn back in between
+        let c = 0; const nl = Math.hypot(x / o.w, y / ry, z / o.d) || 1, nx = x / o.w / nl, ny = y / ry / nl, nz = z / o.d / nl;
+        { const s = (y * sy + x * sx) * 1.55 + vn(x * .5 + s0, 3, z * .5 + s2) * 1.1, fr = s - Math.floor(s), hard = hash(Math.floor(s), o.seed, 1), gr = Math.pow(Math.abs(fr - .5) * 2, 9) * (.35 + .65 * vn(x * .8 + s1, y, z * .8)); q = o.sheets * (gr * .2 + (hard - .5) * .12) * (1 - .8 * smooth((ny - .55) / .3)); x -= nx * q; z -= nz * q; c += gr * .5 * o.sheets; }
+        for (const [a, b, d, off, w, dep] of cracks) { const m = x * a + y * b + z * d - off + (vn(x * 1.4 + s2, y * 1.1, z * 1.4) - .5) * .5, e = Math.exp(-m * m / (w * w)) * smooth((t - .12) / .3), e2 = Math.exp(-m * m / (w * w * 16)); x -= nx * (e * dep + e2 * .05); y -= ny * (e * dep + e2 * .05); z -= nz * (e * dep + e2 * .05); c += e * .8; }
+        const f1 = vn(x * 2.6 + s0, y * 2.6 + s1, z * 2.6 + s2) - .5, f2 = vn(x * 6.5 + s1, y * 6.5 + s2, z * 6.5 + s0) - .5; q = f1 * .085 + f2 * .04; x += nx * q; y += ny * q; z += nz * q; c -= f1 * .25;
+        // the sea has worn it back just over the waterline
+        { const wy = y + ry - .7, e = Math.exp(-Math.pow((wy - .22) / .2, 2)) * .1; x -= nx * e; z -= nz * e; }
+        pos.push(x, y, z); cav.push(clamp(c, 0, 1)); }
+      idx[i] = id;
+    }
+    // shared points, so the shading is smooth; then spread out again, since the rest of the island expects loose triangles
+    const g2 = new THREE.BufferGeometry(); g2.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g2.setAttribute("aCav", new THREE.Float32BufferAttribute(cav, 1)); g2.setIndex(new THREE.BufferAttribute(idx, 1)); g2.computeVertexNormals();
+    return { g: g2.toNonIndexed(), ry };
+  }
   const rocks = new THREE.Group(); scene.add(rocks);
   const shells = [];
-  for (const [px, py, hrx, hry, Z, dz, seed, sq, ter] of ROCKS) {
-    const [rx, ry] = sizeAt(hrx * .9, hry * .94, Z), c = fromPlate(px, py, Z);
-    const m = new THREE.Mesh(boulder(rx, ry, rx * dz, seed, sq, hrx >= 75 ? 6 : hrx >= 40 ? 5 : 4, ter || 0), rockMat);
-    m.position.copy(c); m.rotation.y = (rng(seed * 7)() - .5) * .8; m.userData.seed = seed;
-    m.castShadow = m.receiveShadow = true;
-    rocks.add(m); shells.push({ m, r: new THREE.Vector3(rx, ry, rx * dz) });
+  for (const o of SCULPT.stones) {
+    const { g, ry } = sculpt(o), m = new THREE.Mesh(g, rockMat); m.position.set(o.x, ry - .7, -o.z); m.castShadow = m.receiveShadow = true;
+    rocks.add(m); shells.push({ m, r: new THREE.Vector3(o.w, ry, o.d) });
   }
   rocks.updateMatrixWorld(true);
   // crevices: where a boulder presses against another, or sinks into the sand and water, it is in shadow (baked once, per vertex)
@@ -227,6 +245,7 @@
         }
         occ += (1 - smooth(p.y / .5)) * .45 * (.5 + .5 * Math.max(0, -n.y));   // low and facing down
         occ += Math.max(0, -n.y) * .25;
+        const cv = g.getAttribute("aCav"); if (cv) occ = occ * .8 + cv.getX(i) * .75;
         const ao = 1 - Math.min(.82, occ * .75);
         col[i * 3] = ao; col[i * 3 + 1] = ao * .98; col[i * 3 + 2] = ao * 1.02;
       }
@@ -281,8 +300,8 @@
           void main() {
             float d = vD, sw = .02 + .016 * sin(uT * .9 + vWP.x * 1.7);
             if (d < -.004) discard;
-            vec3 c = mix(vec3(.66, .90, .84), vec3(.16, .48, .56), smoothstep(.0, .34, d));
-            float a = (1. - smoothstep(.06, .6, d)) * .8 * smoothstep(-.004, .01, d);
+            vec3 c = mix(vec3(.72, .93, .88), vec3(.46, .76, .78), smoothstep(.0, .3, d));
+            float a = (1. - smoothstep(.02, .42, d)) * .62 * smoothstep(-.004, .01, d);
             float lace = grain(vec3(vWP.xz * 9., uT * .35)), band = 1. - smoothstep(.0, .05 + sw, abs(d - sw * .6));
             float foam = band * smoothstep(.3, .62, lace) * (1. - .5 * uWet);
             float lace2 = grain(vec3(vWP.xz * 4. + 7., uT * .2)) * (1. - smoothstep(.05, .22, d)) * .35;
@@ -667,13 +686,12 @@
     });
   }
 
-  // root the tree in its rock: drop a ray onto the boulders under the painting's trunk
-  const SAKX = (params.get("tree") || "sakura") === "sakura" && !params.has("gentree") && !params.has("realtree");   // the sakura stands lower and nearer the middle, in the crack between the big blocks
-  const ANCHOR = [+(params.get("ax") || (SAKX ? 1330 : 1146)) / PW, +(params.get("ay") || (SAKX ? 790 : 721)) / PH];
+  // root the tree in its rock: drop a ray into the split
+  const SAKX = (params.get("tree") || "sakura") === "sakura" && !params.has("gentree") && !params.has("realtree");
   const BASE = (() => {
-    const a = fromPlate(ANCHOR[0] * PW + 10, ANCHOR[1] * PH, 9.7), from = a.clone().add(new THREE.Vector3(0, 6, 0));
-    const hit = new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0)).intersectObjects(rocks.children.filter((m) => m.userData.seed !== 3), true)[0];   // the stone behind the trunk is not its seat
-    return hit ? hit.point : a;
+    const a = new THREE.Vector3(SCULPT.tree[0], 8, SCULPT.tree[1]);
+    const hit = new THREE.Raycaster(a, new THREE.Vector3(0, -1, 0)).intersectObject(rocks, true)[0];
+    return hit ? hit.point : a.setY(1);
   })();
   tree.position.copy(BASE);
   // how far the rock's face is from the viewer, around the tree, rendered once: roots are laid onto the face you see
@@ -702,7 +720,7 @@
     const D = mix(mix(v[0], v[1], fc), mix(v[2], v[3], fc), fr);
     return w.clone().sub(CAM0).normalize().multiplyScalar(D - lift).add(CAM0);
   }
-  { const f = ontoRock(BASE.clone().add(new THREE.Vector3(0, -.12, 0)), 0); if (f) { BASE.copy(f); tree.position.copy(BASE); } }
+  if (!SAKX) { const f = ontoRock(BASE.clone().add(new THREE.Vector3(0, -.12, 0)), 0); if (f) { BASE.copy(f); tree.position.copy(BASE); } }
   // Roots find their own way down the stone: each one walks over the rock's face, downhill, and settles into the cracks
   // between boulders, the way roots of a tree on a rock do. Worked out once, on the face map; they grow along it over the years.
   const ROOTS = [];
@@ -928,7 +946,7 @@
     const B = buf.buffer, deq = (o, n, lo, hi) => { const q = new Uint16Array(B, o, n * 3), f = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) { const k = i % 3; f[i] = lo[k] + q[i] / 65535 * (hi[k] - lo[k]); } return f; };
     // every limb starts bare and fills in toward its project's numbers (stepSakura eases them), so a visit opens on the tree coming into leaf
     SKU.uBloom.value.setScalar(0); SKU.uBloom5.value = 0; SKU.uLeaf.value.setScalar(0); SKU.uLeaf5.value = 0;
-    sak = new THREE.Group(); sak.position.copy(BASE).add(new THREE.Vector3(+(params.get("jx") || 0), +(params.get("jy") || -.7), +(params.get("jz") || .05)));
+    sak = new THREE.Group(); sak.position.copy(BASE).add(new THREE.Vector3(+(params.get("jx") || 0), +(params.get("jy") || SCULPT.sink), +(params.get("jz") || .05)));
     sak.rotation.y = +(params.get("jry") ?? 1); sak.scale.setScalar(+(params.get("jscale") || 18)); scene.add(sak);   // the angle where Looksy's and Rig2Rescue's limbs hide each other least
     if (j.C) { sakC = j.C.map((c) => new THREE.Vector3(c[0], c[1] / .6, c[2]));
       // which limb is whose, chosen with the angle above so the two owned ones stand clear of the rest: Looksy's on the left under its star,
@@ -988,7 +1006,7 @@
             vFl = sin(ang * 2.2);`}`);
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
           varying float vVar, vHide, vGlow, vFl, vSk, vY; ${has("aLoc") ? "varying vec2 vLoc;" : ""} uniform float uDay;`)
-          .replace("void main() {", "void main() {\n  if (vHide > .5) discard;" + (kind === "bark" && !params.has("oldroots") ? ` if (vY < ${(+(params.get("cut") || .02)).toFixed(4)}) discard;   // the pot-cut foot: the roots make the flare from here down` : ""));
+          .replace("void main() {", "void main() {\n  if (vHide > .5) discard;" + (kind === "bark" && !params.has("oldroots") ? ` if (vY < ${(+(params.get("cut") || .009)).toFixed(4)}) discard;   // the pot-cut foot: the roots make the flare from here down` : ""));
         if (kind === "bark") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
             // the drawn-out foot stretches the bark, and the moss on it with it: keep it plain, darker wood going into the stone
             { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .5, .2)); diffuseColor.rgb = mix(c, vec3(l) * vec3(1., .9, .84) * .62, smoothstep(0., .01, vSk) * .9); }`);
@@ -1022,7 +1040,7 @@
     const hit = (o, d, far) => { rc.set(o, d.clone().normalize()); rc.near = 0; rc.far = far; const h = rc.intersectObject(rocks, true)[0];
       return h ? { p: h.point.clone(), n: h.face.normal.clone().transformDirection(h.object.matrixWorld), o: h.object } : null; };
     const tang = (v, n) => v.clone().addScaledVector(n, -v.dot(n));
-    const R = rng(+(params.get("rseed") || 7)), paths = [];
+    const R = rng(+(params.get("rseed") || 23)), paths = [];
     const walk = (p, n, d, steps, r0, out, depth) => {
       // a side root starts as a bud inside its parent and swells to its size over the first few steps (no open tube end)
       const pts = depth ? [{ p: p.clone().addScaledVector(n, -r0 * .8).addScaledVector(d, -STEP), n: n.clone(), r: r0 * .3, bud: 1 }, { p: p.clone(), n: n.clone(), r: r0 * .7 }] : [{ p: p.clone(), n: n.clone(), r: r0 }]; let wob = R() * 6.283, obj = null;
@@ -1031,7 +1049,7 @@
         // downhill along the stone, still spreading away from the trunk, wandering a little
         wob += (R() - .5) * .9;
         const side = new THREE.Vector3().crossVectors(n, d).normalize();
-        const want = tang(new THREE.Vector3(0, -1, 0), n).multiplyScalar(+(params.get("rgrav") || .45) + .5 * t).addScaledVector(tang(out, n), 1.1 * (1 - .5 * t)).addScaledVector(side, Math.sin(wob) * .6);   // round the stone more than down it
+        const want = tang(new THREE.Vector3(0, -1, 0), n).multiplyScalar(+(params.get("rgrav") || 1) + .5 * t).addScaledVector(tang(out, n), 1.1 * (1 - .5 * t)).addScaledVector(side, Math.sin(wob) * .6);   // round the stone more than down it
         if (want.lengthSq() < 1e-6) want.copy(d);
         d.lerp(tang(want, n).normalize(), .22).normalize();
         const q = p.clone().addScaledVector(d, STEP);
@@ -1044,7 +1062,7 @@
             break;
           } else break;
         }
-        if (h.n.dot(n) < .15 || h.p.y > p.y + STEP * .8) break;   // a lip it can't follow, or uphill: it stops there
+        if (h.n.dot(n) < .15 || h.p.y > p.y + STEP * (i < 16 ? 1.5 : .8)) break;   // a lip it can't follow, or uphill: it stops there
         n.lerp(h.n, .45).normalize(); d.copy(tang(d, n).normalize()); p.copy(h.p);
         const r = r0 * (.5 * Math.exp(-t * 4) + .5 * (1 - t)) * (.92 + .08 * Math.sin(i * .7 + wob)) + .004;
         pts.push({ p: p.clone(), n: n.clone(), r });
@@ -1061,21 +1079,19 @@
     // The roots grow out of the trunk's own flare: a ring of them, each starting inside the wood a little above the foot,
     // thick enough that neighbours overlap and close the collar, leaving it outward and down until they meet the stone,
     // then walking it. The ring is spread round the side we see; the far side would be hidden anyway.
-    const NR = +(params.get("rn") || 10), toCam = CAM0.clone().sub(foot).setY(0).normalize(), a0 = Math.atan2(toCam.z, toCam.x);
+    const NR = +(params.get("rn") || 11), toCam = CAM0.clone().sub(foot).setY(0).normalize(), a0 = Math.atan2(toCam.z, toCam.x);
     const FY = +(params.get("fy") || .017), FRAD = +(params.get("frad") || .022);   // in the model: the flare's height and radius where the roots leave it
     const fc = sak.localToWorld(new THREE.Vector3(0, FY, -.001)), fr = FRAD * S;
     for (let i = 0; i < NR; i++) {
       const a = a0 + (i / (NR - 1) - .5) * 4.6 + (R() - .5) * .2, out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
       const big = Math.abs(i / (NR - 1) - .5) < .3, r0 = fr * (big ? .42 : .3) * (.8 + .4 * R()) * +(params.get("rr") || 1);
       const p0 = fc.clone().addScaledVector(out, fr * .45); const d0 = out.clone().multiplyScalar(.75).add(new THREE.Vector3(0, -.65, 0)).normalize();
-      // where it reaches the stone: along its heading, else straight down from a little way out
-      let h = null;   // the nearest stone in a fan of headings, outward and down: the root takes the shortest way to it
-      for (const pitch of [-.3, -.6, -.9, -1.3, -2]) for (const yaw of [-.35, 0, .35]) {
-        const dd = out.clone().applyAxisAngle(UP, yaw).add(new THREE.Vector3(0, pitch, 0)).normalize(), hh = hit(p0.clone().addScaledVector(dd, fr * .5), dd, 2);
-        if (hh && (!h || hh.p.distanceTo(p0) < h.p.distanceTo(p0))) { h = hh; d0.copy(dd).lerp(out, .3).normalize(); }
-      }
+      // where it reaches the stone: a ray straight down just outside the foot (nearer in if that misses the top of the stone)
+      let h = null;
+      for (const k of [1.5, 1.15]) { const q = foot.clone().addScaledVector(out, fr * k); q.y += 1.6; const hh = hit(q, new THREE.Vector3(0, -1, 0), 2.6);
+        if (hh && hh.n.y > .12) { h = hh; d0.copy(out).multiplyScalar(.9).add(new THREE.Vector3(0, -.35, 0)).normalize(); break; } }
       if (!h || h.p.distanceTo(p0) > fr * +(params.get("rmax") || 6)) continue;   // no stone close by on this side: no root here rather than one hanging in the air
-      const first = paths.length, len = Math.floor((+(params.get("rlen") || 48)) * (big ? .8 + .5 * R() : .35 + .5 * R()));
+      const first = paths.length, len = Math.floor((+(params.get("rlen") || 60)) * (big ? .8 + .5 * R() : .35 + .5 * R()));
       const pts = walk(h.p, h.n, tang(out, h.n).normalize(), len, r0 * .8, out, 0); if (!pts) continue;   // (its side roots are pushed first)
       // the free part, from the wood to the stone: a smooth curve leaving along the flare and landing along the walk
       const P1 = pts[0].p, T0 = d0.clone().multiplyScalar(p0.distanceTo(P1) * 1.2), T1 = (pts[2] ? pts[2].p.clone().sub(P1) : out.clone()).normalize().multiplyScalar(p0.distanceTo(P1) * 1.2);
