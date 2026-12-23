@@ -504,22 +504,23 @@ void main(){
     const calm = env.storm < 0.25;
     // the channel between the island's stones: every minute or so a school threads it, from the far side out into the
     // shallows, turns there, and goes back through
-    if (SL.channel && !school && calm && !quiet && now > nextSchool) {
+    const swim = calm && !quiet;      // calm daylight only: when night or a storm comes, a school already out fades away
+    if (SL.channel && !school && swim && now > nextSchool) {
       const kind = Math.random() < 0.5 ? "anthias" : "tang", n = small ? 7 : 11;
       school = { t: 0, fish: Array.from({ length: n }, (_, i) => ({ kind, len: rand(0.27, 0.36), lag: i * 0.34 + rand(0, 0.25), side: rand(-1, 1), y: rand(-0.4, -0.16), ph: rand(0, 6), hx: 0, hz: -1, vis: 0, pitch: 0 })) };
     }
     if (school) {
       const C = SL.channel, way = [[C.x + 2.2, C.z1 + 5], [C.x + 0.3, C.z1 + 1], [C.x, (C.z0 + C.z1) / 2], [C.x + 0.1, C.z0 - 0.8], [C.x + 1, C.z0 - 2.6], [C.x + 2.6, C.z0 - 3.4], [C.x + 3.2, C.z0 - 2.4], [C.x + 1.8, C.z0 - 1.4], [C.x + 0.1, C.z0 - 0.3], [C.x, C.z1], [C.x - 1.8, C.z1 + 5]];
       const at = (s) => { s = clamp(s, 0, way.length - 1.001); const i = s | 0, u = s - i, p = (k) => way[clamp(i + k, 0, way.length - 1)], cr = (j) => 0.5 * (2 * p(0)[j] + (p(1)[j] - p(-1)[j]) * u + (2 * p(-1)[j] - 5 * p(0)[j] + 4 * p(1)[j] - p(2)[j]) * u * u + (3 * p(0)[j] - p(-1)[j] - 3 * p(1)[j] + p(2)[j]) * u * u * u); return [cr(0), cr(1)]; };
-      school.t += dt * (calm ? 1 : 2);
+      school.t += dt;
       let gone = true;
       for (const f of school.fish) {
-        const s = (school.t - f.lag * 1.6) * 0.3; if (s < way.length - 1.1) gone = false;
+        const s = (school.t - f.lag * 1.6) * 0.3; if (swim ? s < way.length - 1.1 : f.vis > 0.02) gone = false;
         const a = at(s), b = at(s + 0.06), dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1e-3;
         const wide = 0.18 + 0.4 * clamp(Math.max(C.z0 - a[1], a[1] - C.z1), 0, 1);                      // they close up to go through
         f.x = a[0] - dz / d * f.side * wide + 0.04 * Math.sin(now * 1.7 + f.ph); f.z = a[1] + dx / d * f.side * wide;
         f.hx += (dx / d - f.hx) * Math.min(1, dt * 4); f.hz += (dz / d - f.hz) * Math.min(1, dt * 4);
-        f.ph += dt * 9; f.vis += ((s > 0.1 && s < way.length - 1.3 ? 1 : 0) - f.vis) * Math.min(1, dt * 2);
+        f.ph += dt * 9; f.vis += ((swim && s > 0.1 && s < way.length - 1.3 ? 1 : 0) - f.vis) * Math.min(1, dt * 2);
       }
       if (gone) { school = null; nextSchool = now + rand(45, 90); }
     }
