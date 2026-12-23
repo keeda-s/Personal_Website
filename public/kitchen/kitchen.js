@@ -36,7 +36,10 @@ const short = label => label.replace(/^agent:\s*/i, '').replace(/\s+(low|medium|
 const hhmm = t => new Date(t).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 
 /* ---------- data: the feed, flattened ---------- */
-let P = [], INFO = {}, START = [], EV = [], SINCE = 0, UNTIL = 0, GEN = 0, MEM = {}, VEND = {}, PLAN_ACTS = [], RUNS = [], UNREACH = [];
+let P = [], INFO = {}, START = [], EV = [], SINCE = 0, UNTIL = 0, GEN = 0, MEM = {}, SEAT = {}, VEND = {}, PLAN_ACTS = [], RUNS = [], UNREACH = [];
+// A worker is a seat of the registry, whatever label it signed with: a seat that moved to a newer model
+// is still one worker, judged on everything it did. A label with no seat is a worker of its own (a guest).
+const who = label => SEAT[label.toLowerCase()] || label.toLowerCase();
 // A ticket is "<repo>#<number>" and a move is that plus its time: neither depends on where a project
 // sits in the feed, so a project that drops out of one poll or joins late disturbs nobody else.
 // Every record in the feed is its own move: two that read alike (the same reviewer blocking two PRs
@@ -55,10 +58,13 @@ function ingest(feed) {
   });
   EV.sort((a, b) => a.t - b.t || (a.mark ? 1 : 0) - (b.mark ? 1 : 0));
   { const nth = {}; for (const e of EV) { const k = `${e.key}|${e.t}|${e.to || e.mark}|${e.by || ''}|${e.pr || ''}`; nth[k] = (nth[k] || 0) + 1; e.id = nth[k] > 1 ? `${k}|${nth[k]}` : k; } }
-  const mem = label => MEM[label.toLowerCase()] || (MEM[label.toLowerCase()] = {label, short: short(label), seat: null, vendor: null, roles: new Set(), feedLast: null, acts: []});
+  SEAT = {}; for (const a of feed.agents || []) if (a.seat) SEAT[a.label.toLowerCase()] = a.seat;
+  const mem = label => MEM[who(label)] || (MEM[who(label)] = {key: who(label), label, short: short(label), named: -1, seat: null, vendor: null, roles: new Set(), feedLast: null, acts: []});
   for (const a of feed.agents || []) {
     const m = mem(a.label);
-    if (a.seat) { m.seat = a.seat; m.vendor = a.vendor; m.model = a.model; }
+    if (a.seat) { m.seat = a.seat; m.vendor = a.vendor; }
+    // called by the label it signs with now (the one the feed gives a model), else by the last one it used
+    const named = a.model ? Infinity : Date.parse(a.last_seen) || 0; if (named > m.named) { m.named = named; m.label = a.label; m.short = short(a.label); }
     if (a.role) m.roles.add(a.role);
     if (a.last_seen) m.feedLast = Math.max(m.feedLast || 0, Date.parse(a.last_seen));
     for (const l of a.last || []) m.acts.push({t: Date.parse(l.t), role: a.role, did: l.did, key: `${l.repo}#${l.n}`});
@@ -93,7 +99,7 @@ function cast() {
   for (const m of seats) if (!m.roles.size && cooks.length < 3) cooks.push(m);   // a seat nobody heard from still gets its stove
   // Whoever is already here keeps their place in the line, so their stove, whites and break crate stay
   // theirs whoever was heard from last; someone new joins after them.
-  const cid = m => 'cook:' + m.label.toLowerCase(), ord = m => old[cid(m)] ? old[cid(m)].ord : 1e9;
+  const cid = m => 'cook:' + m.key, ord = m => old[cid(m)] ? old[cid(m)].ord : 1e9;
   cooks.sort((a, b) => ord(a) - ord(b));
   const kept = new Set(cooks.map(m => old[cid(m)]).filter(Boolean).map(o => o.spot)), spare = function* () { for (let i = 0; ; i++) { const sp = i < 3 ? i : i + 2; if (!kept.has(sp)) yield sp; } }();
   const cols = {opus: '#ffb84d', sonnet: '#ff9aa8', sol: '#7cc4ff'}, more = ['#9be7c4', '#d7b5ff', '#ffe08a', '#8fe0e8'];
@@ -127,7 +133,7 @@ function cast() {
 const COOKS = () => CH.filter(a => a.pot !== undefined);
 // A holder with no stove here (a one-off session, another project's label) is a guest: no character
 // pretends to be it, and its ticket hangs at the end of the range.
-const cookFor = label => { const m = label && MEM[label.toLowerCase()]; return m && m.cook || null; };
+const cookFor = label => { const m = label && MEM[who(label)]; return m && m.cook || null; };
 
 /* ---------- tickets ---------- */
 let T = {}, ORDER = [], seq = 0, stats = {}, queue = [], evi = 0, clk = 0, applied = new Set(), todo = [], told = new Set();
@@ -142,7 +148,7 @@ function apply(e, instant) {
   const count = k => { stats[k]++; const by = stats.by[t.p] || (stats.by[t.p] = {}); by[k] = (by[k] || 0) + 1; };
   if (e.mark) {
     if (e.mark === 'bounce') { t.bounces = (t.bounces || 0) + 1; count('sent'); if (t.state === 'review') t.red = true; } else { t.ok = (t.ok || 0) + 1; count('ok'); }
-    t.judged = e.t; if (e.by) (t.by = t.by || new Set()).add(e.by.toLowerCase()); return t;
+    t.judged = e.t; if (e.by) (t.by = t.by || new Set()).add(who(e.by)); return t;
   }
   const was = t.state;
   t.state = e.to; t.holder = e.who || null; t.carrier = null;
@@ -205,7 +211,7 @@ function memberStatus(m, only) {
   const mine = t => !m.projects.size || m.projects.has(t.p);
   // A paused project is sent no work, so what waits there is nobody's to answer for: it never turns a seat amber or red.
   const sent = t => P[t.p].state !== 'paused';
-  const ready = at('ready').filter(t => !t.holder && sent(t)), plates = at('review').filter(t => mine(t) && sent(t)), held = at('build').filter(t => t.holder && t.holder.toLowerCase() === m.label.toLowerCase());
+  const ready = at('ready').filter(t => !t.holder && sent(t)), plates = at('review').filter(t => mine(t) && sent(t)), held = at('build').filter(t => t.holder && who(t.holder) === m.key);
   const oldest = L => L.reduce((a, t) => Math.max(a, age(t)), 0) / 36e5;
   let best = {s: 'resting', why: never ? 'Not seen in this window' : `Last seen ${ago(idle)} ago`, idle};
   // A cook that also reviews or tops up the plan is judged as a cook: its side jobs are not its to answer for.
@@ -213,7 +219,7 @@ function memberStatus(m, only) {
   for (const role of roles) {
     let work = 0, what = '', waitH = 0;
     if (role === 'builder' || role === 'any') { if (held.length) { work = held.length; what = `holding #${held[0].n}`; waitH = oldest(held); } else { const r = ready.filter(t => mine(t) && (!m.tiers.size || m.tiers.has(t.d.tier))); if (r.length) { work = r.length; what = `${r.length} ticket${r.length > 1 ? 's wait' : ' waits'} on the rail`; waitH = oldest(r); } } }
-    if (role === 'reviewer' || (role === 'any' && !work)) { const cold = plates.filter(t => !(t.by && t.by.has(m.label.toLowerCase()))); if (cold.length) { work = cold.length; what = `${cold.length} plate${cold.length > 1 ? 's wait' : ' waits'} at the pass`; waitH = oldest(cold); } }
+    if (role === 'reviewer' || (role === 'any' && !work)) { const cold = plates.filter(t => !(t.by && t.by.has(m.key))); if (cold.length) { work = cold.length; what = `${cold.length} plate${cold.length > 1 ? 's wait' : ' waits'} at the pass`; waitH = oldest(cold); } }
     if (role === 'planner' && ready.length < RULES.readyTarget && P.some(p => p.state === 'on')) { work = 1; what = `only ${ready.length} ready on the rail`; waitH = idleH; }
     const q = RULES.quietH[role] || 3, d = RULES.downH[role] || 8;
     let s = 'resting', why = best.why;
@@ -691,7 +697,7 @@ function hud(now) {
       b.setAttribute('aria-pressed', focusRepo === p.repo); b.title = `${p.name}: ${nums.map(c => `${c[2]} ${c[3]}`).join(', ') || 'nothing on'}. Click to show it alone.`; b.onclick = () => refocus(focusRepo === p.repo ? null : p.repo, p.name); box.append(b); }
     if (focusRepo !== null && focusP() < 0) { const b = el('button', 'chip on'); b.type = 'button'; b.append(el('span', '', focusName || focusRepo), el('small', '', 'not in this feed')); b.setAttribute('aria-pressed', true); b.title = `${focusName || focusRepo} is missing from the latest feed. Its kitchen is empty until it is back. Click to show every project.`; b.onclick = () => refocus(null); box.append(b); } }
   books();
-  const rows = seats().map(m => { const st = memberStatus(m), held = shown('build').find(t => t.holder && t.holder.toLowerCase() === m.label.toLowerCase()); return {m, st, held, w: word(m, st, held)}; });
+  const rows = seats().map(m => { const st = memberStatus(m), held = shown('build').find(t => t.holder && who(t.holder) === m.key); return {m, st, held, w: word(m, st, held)}; });
   const sig = rows.map(r => r.m.label + r.st.s + r.w + (r.held ? r.held.key : '') + r.m.acts.filter(a => a.t <= clk).length).join('|') + Math.floor(clk / 9e5);
   if (sig === crewSig) return; crewSig = sig; const box = $('crew'); box.textContent = '';
   for (const {m, st, held, w} of rows) {
@@ -705,7 +711,7 @@ function hud(now) {
     for (const a of m.acts) { const x = 1 - (clk - a.t) / 864e5; if (a.t <= clk && x >= 0) { const tick = el('i'); tick.style.left = (x * 100).toFixed(1) + '%'; strip.append(tick); } }
     const seen = lastSeen(m, clk); if (st.s === 'quiet' || st.s === 'down') { const gap = el('em'); gap.style.left = (Math.max(0, 1 - (clk - (seen || SINCE)) / 864e5) * 100).toFixed(1) + '%'; strip.append(gap); }
     b.append(av, who, state, strip);
-    b.onclick = () => { const h = {kind: 'member', label: m.label.toLowerCase()}, r = b.getBoundingClientRect(); if (pinned && pinned.label === h.label) { pinned = null; card.style.display = 'none'; return; } pinned = h; hover = null; showCard(h, r.left + 20, r.top - 8, true, true); };
+    b.onclick = () => { const h = {kind: 'member', who: m.key}, r = b.getBoundingClientRect(); if (pinned && pinned.who === h.who) { pinned = null; card.style.display = 'none'; return; } pinned = h; hover = null; showCard(h, r.left + 20, r.top - 8, true, true); };
     box.append(b);
   }
   if (!rows.length) box.append(el('p', 'mute', 'No agents in the feed yet.'));
@@ -738,7 +744,7 @@ function fill(h) {
     card.append(top, el('h3', '', d.title || UNTITLED()), el('div', 'st', `${PLACE[t.state] ? PLACE[t.state][0].toUpperCase() + PLACE[t.state].slice(1) : ''}${t.state === 'build' || t.state === 'review' ? holder : ''} ${since}${t.state === 'review' && t.ok ? `, ${t.ok} approval${t.ok > 1 ? 's' : ''}` : ''}`));
     if (d.ask && t.state === 'owner') card.append(el('div', 'ask', d.ask));
     card.append(...link(d));
-  } else { const a = h.kind === 'agent' ? BY[h.id] : null, mems = a ? a.members : [MEM[h.label]].filter(Boolean), top = el('div', 'top');
+  } else { const a = h.kind === 'agent' ? BY[h.id] : null, mems = a ? a.members : [MEM[h.who]].filter(Boolean), top = el('div', 'top');
     top.append(el('span', '', a ? a.tag : mems[0] ? mems[0].short : '')); card.append(top);
     if (a && a.role === 'merge') card.append(el('div', 'st', 'The merge. Carries approved plates out to the dining room.'));
     if (a && !mems.length && a.role !== 'merge') card.append(el('div', 'st', 'Nobody in this role has signed anything in this window.'));

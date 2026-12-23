@@ -11,6 +11,19 @@ const base = `http://localhost:${port}`
 const SUPERMOON = "/?time=night&skyevent=supermoon"
 const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", SUPERMOON]
 const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
+// A seat that moved to a newer model signed its work with two labels. It is one worker: working while the seat is
+// heard under either label, and in the alerts only when the whole seat went quiet with a ticket waiting.
+const hours = (h) => new Date(Date.now() - h * 3600_000).toISOString()
+const signed = (label, model, ago) => ({ label, role: "builder", last_seen: hours(ago), last: [{ t: hours(ago), repo: "acme/shop", n: 1, did: "note" }], seat: "builder-seat", vendor: "claude", family: "claude", model })
+const old = signed("Agent: Opus 5.5 Medium", null, 15)
+const crews = {
+  "a seat heard under both its labels": { agents: [old, signed("Agent: Opus 5.6 Medium", "Opus 5.6", 0.05)], name: "Opus 5.6", state: "s-working", alert: /^$/ },
+  "a seat heard only under its old label": { agents: [old], name: "Opus 5.5", state: "s-down", alert: /^Opus 5\.5: Quiet for 15 h, 1 ticket waits on the rail$/ },
+}
+const fleetDay = (agents) => ({
+  version: 1, generated: hours(0), since: hours(24), until: hours(0), agents, vendors: { claude: "on" }, runs: [], unreachable: [],
+  projects: [{ repo: "acme/shop", name: "shop", state: "on", backlog: 0, start: [{ n: 1, at: "ready", who: null, since: hours(20) }], events: [], issues: { 1: { title: "A ticket", tier: null, labels: [] } } }],
+})
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
@@ -76,8 +89,24 @@ try {
       console.log(`${where}: ${colours} colours`)
     }
   }
+  const crew = async () => {
+    for (const [size, viewport] of Object.entries(sizes))
+      for (const [name, want] of Object.entries(crews)) {
+        const where = `/kitchen (${size}), ${name}`
+        const page = await browser.newPage({ viewport })
+        page.on("pageerror", (e) => problems.push(`${where}: script error: ${e.message}`))
+        await page.route("**/api/fleet-feed", (r) => r.fulfill({ json: fleetDay(want.agents) }))
+        await page.goto(`${base}/kitchen`, { waitUntil: "load", timeout: 45_000 })
+        await page.waitForSelector("#crew .seat", { timeout: 30_000 }).catch(() => {})
+        await page.waitForTimeout(1500)
+        const seen = await page.evaluate(() => ({ seats: [...document.querySelectorAll("#crew .seat")].map((s) => `${s.querySelector("b").textContent} ${s.className}`), cooks: window.__k.chars.filter((c) => c.id.startsWith("cook:")).length, alert: document.getElementById("hAlert").textContent }))
+        if (seen.seats.join() !== `${want.name} seat ${want.state}` || seen.cooks !== 1 || !want.alert.test(seen.alert)) problems.push(`${where}: ${JSON.stringify(seen)}`)
+        else console.log(`${where}: one worker, "${seen.alert}"`)
+        await page.close()
+      }
+  }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)), visitor(each(pages))])
+  await Promise.all([visitor(each(scenes)), visitor(each(pages)).then(crew)])
 } catch (e) {
   problems.push(String(e.message || e))
 } finally {
