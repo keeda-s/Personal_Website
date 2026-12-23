@@ -17,15 +17,20 @@ const only = (o, keys, at) => { for (const k of Object.keys(o || {})) if (!keys.
 const texts = (v) => typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(texts) : [];
 if (texts(d).some((v) => /[<>\u0000-\u001f]/.test(v))) errs.push("no markup or control characters in any text");
 only(d, ["version", "updated", "by", "location", "events"], "file");
+const BODIES = ["moon", "mercury", "venus", "mars", "jupiter", "saturn"];
 const ids = new Set();
 (d.events || []).forEach((e, i) => {
   const at = `events[${i}]${e && e.id ? ` (${e.id})` : ""}`;
   if (!e || typeof e !== "object") return errs.push(`${at}: not an object`);
   for (const k of ["id", "kind", "title", "blurb"]) if (typeof e[k] !== "string" || !e[k].trim()) errs.push(`${at}: ${k} is required`);
-  only(e, ["id", "kind", "title", "blurb", "when", "start", "end", "peak", "strength", "scene", "source"], at);
+  only(e, ["id", "kind", "title", "blurb", "when", "start", "end", "peak", "strength", "scene", "source", "bodies"], at);
   only(e.scene, ["radiant", "at"], `${at} scene`);
   if (!/^https:\/\/[^\s"'<>]+$/.test(e.source || "")) errs.push(`${at}: source must be an https link`);
   if (typeof e.kind === "string" && !/^[a-z][a-z-]{1,30}$/.test(e.kind)) errs.push(`${at}: kind must be lower-case words with dashes`);
+  // who is meeting decides where it is drawn (at the scene's moon or not), so it can't be left to the title
+  if (e.kind === "conjunction") {
+    if (!(Array.isArray(e.bodies) && e.bodies.length === 2 && e.bodies[0] !== e.bodies[1] && e.bodies.every((b) => BODIES.includes(b)))) errs.push(`${at}: a conjunction needs bodies: the two that meet, from ${BODIES.join(", ")}`);
+  } else if (e.bodies != null) errs.push(`${at}: bodies is only for a conjunction`);
   if (e.when != null && (typeof e.when !== "string" || e.when.length > 60)) errs.push(`${at}: when must be a short phrase`);
   if (ids.has(e.id)) errs.push(`${at}: duplicate id`); ids.add(e.id);
   if (!iso(e.start) || !iso(e.end)) errs.push(`${at}: start and end must be UTC ISO times`);

@@ -11,7 +11,8 @@ island scene, and write it to `public/island/sky-events.json`.
    at least two sources. Never invent a fact; leave it out if you can't confirm it.
 4. Pick at most three, best first, using the brief. An empty `events` list is fine.
 5. Write the file: set `updated` to now (UTC), `by` to "scout", times in UTC ISO format, `when` in Perth time.
-   Use `meteor-shower` for meteor showers; for anything else use a plain kind name (it shows as a glint).
+   Use a kind from the table in `scout/README.md` where one fits, with the fields it asks for (a `conjunction` needs `bodies`);
+   for anything else use a plain kind name (it shows as a glint).
 6. Run `node scout/validate.mjs`. Fix anything it reports.
 7. If nothing changed, stop. Otherwise commit only that file with the message "Scout: <titles>" and push as instructed
    by whoever set up this run. Finish with a two-line summary: what you picked, and what you left out and why.
