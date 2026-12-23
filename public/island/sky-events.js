@@ -15,9 +15,9 @@
  * sky.isle is optional: [x0, x1] of the island at the horizon in CSS px, so a launch pad can stand beside it.
  *
  * moon is optional too: [x, y, r], so the moon and an event beside it never both answer one tap (see at).
- * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, so the
+ * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, so the
  * scout can add new kinds before they get their own look.
- * URL switches: ?skyevent=meteor-shower (or launch, rollout) forces a demo, ?noskyevents turns it off.
+ * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance) forces a demo, ?noskyevents turns it off.
  */
 (() => {
   "use strict";
@@ -29,7 +29,7 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   const S = { events: [], live: [], canvas: null, ctx: null, back: null, backCtx: null, card: null, ring: null, sky: { x: 0, y: 0, w: innerWidth, h: innerHeight * .6 },
-    vis: 0, hover: null, pinned: null, pointer: null, off: params.has("noskyevents") };
+    vis: 0, open: 0, hover: null, pinned: null, pointer: null, off: params.has("noskyevents") };
 
   // ---------- styles: the same glass as the island's moon card ----------
   const css = `
@@ -101,6 +101,9 @@
   }
 
   // ---------- kinds ----------
+  // A look belongs to the night unless it says `day: true` here. Drawing, hover, taps and open cards all ask seen(),
+  // so a kind can't show by day without answering, or answer without showing.
+  const seen = (l) => (l.k.day ? S.open : S.vis);
   const KINDS = {
     "meteor-shower": {
       init(l) {
@@ -194,6 +197,32 @@
         const last = up && Math.abs(edges[1] - taken) > Math.abs(edges[0] - taken) ? edges[1] : edges[0];
         const x = [px, ...edges].find(free);
         return { px: x === undefined ? last : x, hz, size };
+      },
+    },
+    // a big advance for people is nothing to do with the night: a hot-air balloon hangs in the open sky, and glows after dark
+    advance: {
+      day: true, behind: true,
+      init(l) {
+        const a = (l.ev.scene && l.ev.scene.at) || [0.72, 0.56];      // where it would like to be; it settles in the nearest clear sky
+        l.anchor = [clamp(+a[0], .04, .96), clamp(+a[1], .02, .9)];
+        l.at = null; l.show = 1; l.look = 0;
+      },
+      step(l, dt, vis, sky) {
+        const key = [sky.x, sky.y, sky.w, sky.h].map(Math.round).join(), now = performance.now();
+        if (!l.at || l.key !== key) { l.at = findBerth(l, sky); l.key = key; l.next = null; }      // a new screen: no old place to leave from
+        else if (!l.next && now - l.look > 1000) {      // something came to where it is (a launch went live, the moon rose): fade over to a clear spot
+          l.look = now;
+          if (berthCost(l.at, keepouts(l, sky), sky, 2)) { const to = findBerth(l, sky); if (Math.hypot(to.x - l.at.x, to.y - l.at.y) > 12) l.next = to; }
+        }
+        l.show = clamp(l.show + (l.next ? -dt : dt) / 1.2, 0, 1);
+        if (l.next && !l.show) { l.at = l.next; l.next = null; }
+      },
+      draw(l, ctx, vis, sky) { drawBalloon(ctx, l, this.spot(l, sky), vis * l.show); },
+      near(l, x, y) { return !!l.at && l.show > .3 && Math.hypot(x - this.spot(l)[0], y - this.spot(l)[1]) < Math.max(30, l.at.h * .55); },
+      spot(l, sky, still) {      // it rides the air a few pixels either way; its card belongs to the middle of that
+        if (!l.at) return toPx(l.a, sky);
+        const t = reduced || still ? 0 : performance.now() / 1000;
+        return [l.at.x + 5 * Math.sin(t * .23), l.at.y + 4 * Math.sin(t * .31)];
       },
     },
   };
@@ -392,6 +421,87 @@
     blob(ctx, HOT, ex, ey, 7 * s, vis * Math.max(end, .8 * clamp((1 - k) / .04, 0, 1)));                       // last seen as a star
   }
 
+  // ---------- a hot-air balloon ----------
+  // What it keeps clear of, as [x0, y0, x1, y1, weight]: names, buttons and pads weigh most, then other things to tap, then the island.
+  function keepouts(l, sky) {
+    const out = [], hz = sky.y + sky.h, add = (x0, y0, x1, y1, w) => out.push([x0, y0, x1, y1, w]);
+    for (const e of document.querySelectorAll(".pstar .hit, .pstar .pname, .pstar .pline, .wordmark, .mywork, .local-time, .sound, .fleet-pill, .controls")) {
+      const b = e.getBoundingClientRect(); if (b.width) add(b.left, b.top, b.right, b.bottom, 1000);
+    }
+    for (const o of S.live) {
+      if (o === l || o.k === ON_MOON) continue;
+      if (o.k === KINDS.launch || o.k === KINDS.rollout) {
+        const f = o.k.pad ? o.k.pad(o, sky) : flight(o, sky); add(f.px - Math.max(46, f.size), hz - Math.max(90, f.size * 1.8), f.px + Math.max(46, f.size), hz, 1000);
+        for (let i = 1; f.at && i <= 12; i++) { const [x, y] = f.at(i / 12); add(x - 22, y - 22, x + 22, y + 22, 10); }
+      } else { const [x, y] = toPx(o.a, sky), q = o.k === GLINT ? 40 : 74; add(x - q, y - q, x + q, y + q, 1000); }
+    }
+    if (S.moon) { const [x, y, q] = S.moon; add(x - q, y - q, x + q, y + q, 10); }
+    const [i0, i1] = sky.isle || [0, 0], iw = i1 - i0;
+    if (iw > 0) { add(i0, hz - iw * .24, i1, hz, 1); add(i0 + iw * .15, hz - iw * .62, i0 + iw * .55, hz, 1); }      // the rock, and the tree on it
+    return out;
+  }
+  const berthCost = (at, keep, sky, gap) => {
+    const hw = at.h * .37 + 5 + gap, hh = at.h * .5 + 4 + gap;
+    return keep.reduce((sum, [x0, y0, x1, y1, w]) => sum + w * Math.max(0, Math.min(at.x + hw, x1) - Math.max(at.x - hw, x0)) * Math.max(0, Math.min(at.y + hh, y1) - Math.max(at.y - hh, y0)), 0);
+  };
+  function findBerth(l, sky) {      // the clear place nearest to where it would like to be; on a crowded screen a smaller balloon, then the least bad place
+    const keep = keepouts(l, sky), [wx, wy] = toPx(l.a, sky), full = clamp(Math.min(sky.h * .21, sky.w * .18), 48, 120);
+    let best = null, least = Infinity;
+    for (const k of [1, .85, .7]) {
+      const h = full * k, mx = h * .37 + 12, my = h * .5 + 8;
+      for (let y = sky.y + my; y <= sky.y + sky.h - my; y += 8) for (let x = sky.x + mx; x <= sky.x + sky.w - mx; x += 8) {
+        const at = { x, y, h }, c = berthCost(at, keep, sky, 10) * 1e3 + Math.hypot(x - wx, y - wy);
+        if (c < least) { least = c; best = at; }
+      }
+      if (best && least < 1e3 + sky.w) break;
+    }
+    return best || { x: wx, y: wy, h: full };
+  }
+  // The picture, by day and lit from inside; drawn once per size and then only copied. 1 unit is its height, 0,0 the top.
+  const balloons = {};
+  function balloonPic(px, lit) {
+    const key = px + (lit ? "n" : "d"); if (balloons[key]) return balloons[key];
+    const c = document.createElement("canvas"); c.width = c.height = px;
+    const g = c.getContext("2d"), R = .36, end = .75; g.scale(px, px); g.translate(.5, 0);
+    const wide = (y) => (y < R ? Math.sqrt(R * R - (R - y) * (R - y)) : R * Math.cos((y - R) / (end - R) * 1.36));
+    const edge = (q, back) => { for (let i = 0; i <= 40; i++) { const y = end * (back ? 40 - i : i) / 40; g.lineTo(wide(y) * q, y); } };
+    const n = 9, rib = (i) => Math.sin((i / n - .5) * Math.PI);
+    g.strokeStyle = lit ? "#1a1412" : "#5b4a3c"; g.lineWidth = .006; g.beginPath();                          // ropes
+    for (const d of [-1, -.35, .35, 1]) { g.moveTo(d * .07, end); g.lineTo(d * .046, .9); } g.stroke();
+    g.fillStyle = lit ? "#2a1b12" : "#7a5434"; g.beginPath(); g.moveTo(-.052, .89); g.lineTo(.052, .89); g.lineTo(.043, .985); g.lineTo(-.043, .985); g.fill();
+    g.fillStyle = lit ? "#6b4222" : "#a87a4e"; g.fillRect(-.056, .885, .112, .016);
+    g.save(); g.beginPath(); edge(-1); edge(1, true); g.clip();
+    for (let i = 0; i < n; i++) {      // the panels, narrowing towards the sides as they turn away
+      g.fillStyle = i % 2 ? "#f6ead2" : "#d5503a"; g.beginPath(); edge(rib(i) - .004); edge(rib(i + 1) + .004, true); g.fill();
+    }
+    g.fillStyle = "#23406b"; g.fillRect(-.5, end - .055, 1, .06);
+    const shade = (x0, y0, r0, x1, y1, r1, stops) => { const q = g.createRadialGradient(x0, y0, r0, x1, y1, r1); for (const [o, col] of stops) q.addColorStop(o, col); g.fillStyle = q; g.fillRect(-.5, 0, 1, 1); };
+    if (lit) {
+      g.globalCompositeOperation = "multiply"; shade(0, .62, .02, 0, .46, .56, [[0, "#ffe2a8"], [.35, "#f0a75e"], [.7, "#8a4a35"], [1, "#2c1f33"]]);
+      g.globalCompositeOperation = "lighter"; shade(0, .66, 0, 0, .58, .34, [[0, "rgba(255,196,104,.75)"], [.5, "rgba(255,150,60,.25)"], [1, "rgba(255,140,50,0)"]]);
+    } else {
+      g.globalCompositeOperation = "multiply"; shade(-.13, .2, .05, 0, .36, .47, [[0, "#ffffff"], [.45, "#f1eef0"], [.8, "#a9a5b8"], [1, "#77768f"]]);
+      g.globalCompositeOperation = "source-over"; shade(-.14, .16, 0, -.14, .16, .2, [[0, "rgba(255,255,255,.42)"], [1, "rgba(255,255,255,0)"]]);
+    }
+    g.restore();
+    const all = Object.keys(balloons); if (all.length > 5) delete balloons[all[0]];
+    return (balloons[key] = c);
+  }
+  function drawBalloon(ctx, l, [x, y], a) {
+    if (a < .004) return;
+    const h = l.at.h, px = Math.round(h * DPR()), t = reduced ? 0 : performance.now() / 1000, n = clamp(S.night * 1.3 - .1, 0, 1);
+    const burn = reduced ? .5 : Math.pow(.5 + .5 * Math.sin(t * .7), 6);      // now and then the burner breathes
+    const hot = S.hover === l || S.pinned === l ? 1.25 : 1;
+    ctx.save();
+    if (n) { ctx.globalCompositeOperation = "lighter"; blob(ctx, "255,160,84", x, y - h * .05, h * 1.05, (.2 + .1 * burn) * n * a * hot); ctx.globalCompositeOperation = "source-over"; }
+    ctx.translate(x, y); ctx.rotate(reduced ? 0 : .025 * Math.sin(t * .23 + 1.2));
+    ctx.globalAlpha = a; ctx.drawImage(balloonPic(px, false), -h / 2, -h / 2, h, h);
+    if (n) { ctx.globalAlpha = a * n; ctx.drawImage(balloonPic(px, true), -h / 2, -h / 2, h, h); }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "lighter";
+    blob(ctx, "255,190,96", 0, h * .27, h * .17, (.25 + .75 * burn) * (.25 + .75 * n) * a);
+    ctx.restore();
+  }
+
   // ---------- helpers ----------
   const toPx = (uv, sky) => [sky.x + uv[0] * sky.w, sky.y + uv[1] * sky.h];
   function segDist(px, py, ax, ay, bx, by) {
@@ -400,8 +510,8 @@
   }
   const cardSpot = (l) => (l.k.spot ? l.k.spot(l, S.sky, true) : toPx(l.a, S.sky));      // the still point its card belongs to
   function hitTest(x, y) {
-    if (S.vis < .15 || y > S.sky.y + S.sky.h) return null;
-    const l = S.live.find((l) => l.k.near(l, x, y, S.sky));
+    if (y > S.sky.y + S.sky.h) return null;
+    const l = S.live.find((l) => seen(l) >= .15 && l.k.near(l, x, y, S.sky));
     if (!l) return null;
     if (S.moon) {      // over the moon too: the nearer of the two answers
       const [mx, my, mr] = S.moon, [ax, ay] = cardSpot(l), dm = Math.hypot(x - mx, y - my);
@@ -410,9 +520,9 @@
     return l;
   }
   // Beside its event, on screen, and never over a project star or its name: the nearest free spot to the one it would like.
-  function placeCard(ax, ay, cw, ch) {
+  function placeCard(ax, ay, cw, ch, drop) {
     const x1 = Math.max(16, innerWidth - cw - 16), y1 = Math.max(16, innerHeight - ch - 16);
-    const wantX = clamp(ax - cw - 24 < 16 ? ax + 30 : ax - cw - 24, 16, x1), wantY = clamp(ay + 24, 16, y1);
+    const wantX = clamp(ax - cw - 24 < 16 ? ax + 30 : ax - cw - 24, 16, x1), wantY = clamp(ay + drop, 16, y1);
     const keep = [...document.querySelectorAll(".pstar .hit, .pstar .pname, .pstar .pline, .wordmark")].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
     const covered = (x, y) => keep.reduce((sum, r) => sum + Math.max(0, Math.min(x + cw, r.right) + 6 - Math.max(x, r.left - 6)) * Math.max(0, Math.min(y + ch, r.bottom) + 6 - Math.max(y, r.top - 6)), 0);
     let best = [wantX, wantY], cost = covered(wantX, wantY) * 1e4;
@@ -437,7 +547,7 @@
     }
     const [ax, ay] = cardSpot(l), [rx, ry] = l.k.spot ? l.k.spot(l, S.sky, false) : [ax, ay];
     S.ring.style.left = rx + "px"; S.ring.style.top = ry + "px"; S.ring.classList.add("on");
-    const [cx, cy] = placeCard(ax, ay, S.card.offsetWidth || 252, S.card.offsetHeight || 110);
+    const [cx, cy] = placeCard(ax, ay, S.card.offsetWidth || 252, S.card.offsetHeight || 110, l.at ? l.at.h / 2 + 10 : 24);
     S.card.style.left = cx + "px"; S.card.style.top = cy + "px"; S.card.classList.add("open");
   }
 
@@ -446,7 +556,7 @@
   // window in CSS px like the one in front. Hidden, and never touched, while nothing needs it.
   function fitBack(d) {
     const c = S.back; if (!c) return null;
-    const on = S.vis > .003 && S.live.some((l) => l.k.behind);
+    const on = S.live.some((l) => l.k.behind && seen(l) > .003);
     if (!on) { if (c.style.display !== "none") c.style.display = "none"; return null; }
     c.style.display = "block";
     const W = Math.round(innerWidth * d), H = Math.round(innerHeight * d);
@@ -463,9 +573,10 @@
     const dt = Math.min(.1, st.dt || 1 / 60);
     if (st.sky) S.sky = st.sky;
     S.moon = st.moon || null;
-    // events show at night and hide behind a storm, as the real thing would
-    const want = clamp((st.night == null ? 1 : st.night) * 1.25 - .25, 0, 1) * (1 - clamp(st.storm || 0, 0, 1));
-    S.vis += (want - S.vis) * Math.min(1, dt * 1.5);
+    // events hide behind a storm, and unless their kind is a day one they show at night only, as the real thing would
+    const clear = 1 - clamp(st.storm || 0, 0, 1), ease = Math.min(1, dt * 1.5); S.night = st.night == null ? 1 : st.night;
+    S.vis += (clamp(S.night * 1.25 - .25, 0, 1) * clear - S.vis) * ease;
+    S.open += (clear - S.open) * ease;
     const c = S.canvas, d = DPR(), W = Math.round(c.clientWidth * d), H = Math.round(c.clientHeight * d);
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const ctx = S.ctx;
@@ -482,12 +593,12 @@
       // keep the anchor clear of the corner labels ("My work", the wordmark) on any screen
       const sw = Math.max(1, S.sky.w), sh = Math.max(1, S.sky.h);
       l.a = [clamp(l.anchor[0], 80 / sw, 1 - 80 / sw), clamp(l.anchor[1], Math.min(.5, 100 / sh), 1)];
-      l.k.step(l, dt, S.vis, S.sky); l.k.draw(l, l.k.behind && far ? far : ctx, S.vis, S.sky);
+      l.k.step(l, dt, seen(l), S.sky); l.k.draw(l, l.k.behind && far ? far : ctx, seen(l), S.sky);
     }
     ctx.restore(); if (far) far.restore();
     const p = S.pointer;
     S.hover = p && !p.touch ? hitTest(p.x, p.y) : null;
-    if (S.pinned && S.vis < .15) S.pinned = null;
+    if (S.pinned && seen(S.pinned) < .15) S.pinned = null;
     showCard(S.hover || S.pinned);
     const sc = document.getElementById("scene") || document.body;
     if (S.hover) { sc.style.cursor = "pointer"; S.cursor = true; } else if (S.cursor) { sc.style.cursor = ""; S.cursor = false; }
@@ -496,7 +607,7 @@
   function demo(kind) {
     kind = kind || "meteor-shower";
     const now = Date.now();
-    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
+    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", advance: "A big step for people", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
       peak: new Date(now).toISOString(), strength: 1, blurb: "A preview of how this looks in the scene.", when: "Preview" };
     if (kind === "conjunction") ev.bodies = ["moon", "jupiter"];
     if (S.events.some((e) => e.id === ev.id)) { S.events = S.events.filter((e) => e.id !== ev.id); }
