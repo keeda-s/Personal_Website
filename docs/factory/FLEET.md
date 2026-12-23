@@ -3,10 +3,10 @@ Which seat runs each role, generated from the shared fleet registry and this pro
 
 | Role | Seat | Runs on | Model (effort) | Family | Label (claims and signatures) | If that side is out | Now |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| planner | claude-fable-high | claude: Claude scheduled task | Fable 5.2 (high) | claude | `Agent: Fable 5.2 High (planner)`, was `Agent: Fable 5.2 High` | waits; the owner may map it to another vendor's judgment seat | on |
-| builder | claude-opus-medium | claude: Claude scheduled task | Opus 5.5 (medium) | claude | `Agent: Opus 5.5 Medium` | other_builder takes its work, if mapped; else it waits | on |
+| planner | claude-fable-high | claude: Claude scheduled task | Opus 5.6 (high) | claude | `Agent: Opus 5.6 High (planner)`, was `Agent: Opus 5.6 High`, was `Agent: Fable 5.2 High (planner)`, was `Agent: Fable 5.2 High` | waits; the owner may map it to another vendor's judgment seat | on |
+| builder | claude-opus-medium | claude: Claude scheduled task | Opus 5.6 (medium) | claude | `Agent: Opus 5.6 Medium`, was `Agent: Opus 5.5 Medium` | other_builder takes its work, if mapped; else it waits | on |
 | reviewer | codex-astra-high | codex: Codex task | Astra 6.2 (high) | gpt | `Agent: Astra 6.2 High` | a fresh agent of the author's family stands in, never for half of a pair | on |
-| pair_reviewer | claude-fable-high | claude: Claude scheduled task | Fable 5.2 (high) | claude | `Agent: Fable 5.2 High (pair reviewer)`, was `Agent: Fable 5.2 High` | pairs wait; nothing stands in for half of a pair | on |
+| pair_reviewer | claude-fable-high | claude: Claude scheduled task | Opus 5.6 (high) | claude | `Agent: Opus 5.6 High (pair reviewer)`, was `Agent: Opus 5.6 High`, was `Agent: Fable 5.2 High (pair reviewer)`, was `Agent: Fable 5.2 High` | pairs wait; nothing stands in for half of a pair | on |
 
 Vendor switch (one line per vendor in the shared fleet registry's `vendors`; only the owner flips it, when a subscription runs out and back):
 - At the start of every run, read `vendors` in the fleet registry on the standard's main branch. If your seat's vendor is off, end with "Vendor off" and do nothing else. The Now column above is the state when this file was generated.
