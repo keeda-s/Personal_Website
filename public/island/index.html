@@ -460,7 +460,7 @@ const layout = () => {
 };
 // the view: normally the layout above; during the tree's first-visit intro it starts close on the sprout and eases back
 const BASE = { scale: 1, OX: 0, OY: 0 };
-let viewBlur = "", cloudFade = "none";
+let viewBlur = "", cloudFade = "none", cloudExt = 0;
 function applyView() {
   const w = innerWidth, h = innerHeight, Z = window.ISLAND_ZOOM;
   scale = BASE.scale; OX = BASE.OX; OY = BASE.OY;
@@ -477,8 +477,12 @@ function applyView() {
   st.setProperty("--sw", STAGE_W * scale + "px"); st.setProperty("--sh", STAGE_H * scale + "px");
   st.setProperty("--ext-h", (ext > 0 ? ext + 2 : 0) + "px");
   // clouds, rain and the storm deck fade out at the painting's top edge instead of stopping there
-  const fade = cloudFade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
-  for (const id of ["clouds", "rain"]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = fade; c.style.maskImage = fade; } }
+  // where the screen is taller than the painting (a phone held upright) the cloud layer reaches up past the painting's top
+  // to the top of the screen, so a storm fills the whole sky; only the rain still fades out at the painting's top edge
+  const fade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
+  cloudFade = "none"; cloudExt = Math.min(2.5, Math.max(0, ext / (STAGE_H * scale)));
+  { const c = document.getElementById("clouds"); if (c) { c.style.top = (-cloudExt * 100).toFixed(3) + "%"; c.style.height = ((1 + cloudExt) * 100).toFixed(3) + "%"; c.style.bottom = "auto"; } }
+  for (const id of ["rain"]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = fade; c.style.maskImage = fade; } }
 }
 // the person on the rock: a hit area over them, and where their words appear
 function placePerson() {
@@ -1304,7 +1308,7 @@ const cloudCanvas = document.getElementById("clouds");
 const worldCanvas = document.getElementById("world");
 const cgl = makeGL(cloudCanvas), wgl = makeGL(worldCanvas);
 if (!cgl || !wgl) { document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:40%;width:100%;text-align:center'>This preview needs WebGL.</p>"); return; }
-const cu = program(cgl, CLOUD_FRAG);
+const cu = program(cgl, CLOUD_FRAG, `attribute vec2 p; varying vec2 v; uniform float VEXT; void main(){ v = vec2(p.x*.5+.5, (.5-p.y*.5) * (1. + VEXT) - VEXT); gl_Position = vec4(p,0.,1.); }`);   // VEXT: how far the layer reaches above the painting's top, in painting heights
 const stormSky = { ready: 0, amount: 0, near: .01 };
 // how near the storm has come: it grows out of the horizon, creeps for a long while, then rushes overhead
 // (anything coming straight at you does that: its size goes as one over its distance). 1 = the shelf fills the sky.
@@ -1328,8 +1332,8 @@ function sizeCanvases() {
   const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A * (1 + EXT));
   if (worldCanvas.width !== wW || worldCanvas.height !== wH) { worldCanvas.width = wW; worldCanvas.height = wH; }
   worldCanvas.style.height = (100 * (1 + EXT)).toFixed(3) + "%";
-  const cW = Math.round(Math.min(px * cloudQuality, 1600)), cH = Math.round(cW / A);
-  if (cloudCanvas.width !== cW) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
+  const cW = Math.round(Math.min(px * cloudQuality, 1600)), cH = Math.round(cW / A * (1 + cloudExt));
+  if (cloudCanvas.width !== cW || cloudCanvas.height !== cH) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
 }
 
 const small = innerWidth < 820;
@@ -2146,7 +2150,7 @@ if (params.has("storm")) { const st0 = parseFloat(params.get("storm")); beginSto
 let previewKind = Math.floor(Math.random() * 4);
 function toggleStorm() {
   if (storm.t >= 0 && storm.t < 1) { storm.t = Math.max(storm.t, .8); }      // hurry it on its way
-  else { const k = KIND_NAMES[previewKind++ % KIND_NAMES.length]; beginStorm(clock, { squall: 95, downpour: 140, shower: 90, thunder: 120 }[k], .05, k); }   // the preview runs quicker than a real one, and a different kind each time
+  else { const k = KIND_NAMES[previewKind++ % KIND_NAMES.length]; beginStorm(clock, { squall: 180, downpour: 250, shower: 170, thunder: 220 }[k], .05, k); }   // the preview still runs quicker than a real one, but slowly enough to watch the cloud work, and a different kind each time
 }
 // the rain band at time t, as distances from us: front, back, how hard it rains now, the wind
 const rainBand = (t) => {
@@ -2437,7 +2441,7 @@ function showMoonlight(vis) {
   M.glow.style.transform = at(0); M.rays.style.transform = at(T * .012);
   // it shines through a cloud that drifts across it: the cloud thins there, in the clouds' own (stage) pixels
   M.thin = true;
-  const hole = `radial-gradient(circle at ${(moonPos.x * STAGE_W).toFixed(1)}px ${(moonPos.y * STAGE_H).toFixed(1)}px, rgba(0,0,0,${(1 - .72 * a).toFixed(3)}) ${moonR.toFixed(1)}px, #000 ${(moonR * 3.6).toFixed(1)}px)`;
+  const hole = `radial-gradient(circle at ${(moonPos.x * STAGE_W).toFixed(1)}px ${((moonPos.y + cloudExt) * STAGE_H).toFixed(1)}px, rgba(0,0,0,${(1 - .72 * a).toFixed(3)}) ${moonR.toFixed(1)}px, #000 ${(moonR * 3.6).toFixed(1)}px)`;
   cl.webkitMaskImage = cl.maskImage = cloudFade === "none" ? hole : `${hole}, ${cloudFade}`;
   cl.webkitMaskComposite = "source-in"; cl.maskComposite = "intersect";
 }
@@ -2885,7 +2889,7 @@ const dropData = new Float32Array(MAX_DROPS * 4);
 let zoomWas = false;
 function frame(t) {
   const dt = Math.min(0.1, (t - last) / 1000); last = t; clock += dt; frameN++;
-  if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
+  if (resizeNext || cloudCanvas.height !== Math.round(cloudCanvas.width / A * (1 + cloudExt))) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
   if (frameN % 30 === 0) readControls();
   // time of day
   if (mode === "now") target = localPhase();
@@ -2922,7 +2926,7 @@ function frame(t) {
   cloudClock += dt * controls.cloudSpeed * (1 + st * 1.6);
   const ct = cloudClock + cloudSeed * 50;
   cgl.viewport(0, 0, cloudCanvas.width, cloudCanvas.height);
-  cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 ? 0.5 : 1);
+  cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 ? 0.5 : 1); cgl.uniform1f(cu.VEXT, cloudExt);
   cgl.uniform3fv(cu.SUNC, sunC); cgl.uniform3fv(cu.AMB, ambC); cgl.uniform3fv(cu.HAZE, haze);
   cgl.uniform2f(cu.SDIR, sunDir[0], sunDir[1]);
   cgl.uniform4f(cu.SUN, sunGlowX, sunY, sunShow * (1 - st), 0.016);
