@@ -431,8 +431,9 @@ export function assemble(
   until: string,
   generated: string,
 ) {
-  const byLabel = new Map<string, [string, Json]>()
-  for (const [sid, s] of Object.entries<Json>(seats.seats || {})) if (s.label && s.model !== PLACEHOLDER) byLabel.set(s.label.toLowerCase(), [sid, s])
+  const byLabel = new Map<string, [string, Json]>() // a seat's earlier labels (`was`) too
+  for (const [sid, s] of Object.entries<Json>(seats.seats || {}))
+    if (s.label && s.model !== PLACEHOLDER) for (const name of [...(s.was || []), s.label]) byLabel.set(name.toLowerCase(), [sid, s])
   const projects: Json[] = []
   const unreachable: string[] = []
   const agents = new Map<string, Json>()
@@ -450,11 +451,12 @@ export function assemble(
       mine.last = [...mine.last, ...a.last].sort(byTime).slice(-5)
     }
   }
-  for (const [label, [, seat]] of byLabel) {
-    // a seat nobody heard from still shows, as silent
-    if (![...agents.keys()].some((k) => k.slice(0, k.lastIndexOf("|")) === label)) agents.set(`${label}|`, { label: seat.label, role: null, last_seen: null, last: [] })
-  }
   const cut = (key: string) => [key.slice(0, key.lastIndexOf("|")), key.slice(key.lastIndexOf("|") + 1)]
+  const heard = new Set([...agents.keys()].map((key) => byLabel.get(cut(key)[0])?.[0]))
+  for (const [label, [sid, seat]] of byLabel) {
+    // a seat nobody heard from, under any of its labels, still shows, as silent
+    if (!heard.has(sid) && label === seat.label.toLowerCase()) agents.set(`${label}|`, { label: seat.label, role: null, last_seen: null, last: [] })
+  }
   const listed = [...agents.entries()]
     .sort(([a], [b]) => {
       const [la, ra] = cut(a)
@@ -462,8 +464,11 @@ export function assemble(
       return la < lb ? -1 : la > lb ? 1 : ra < rb ? -1 : ra > rb ? 1 : 0
     })
     .map(([key, a]) => {
-      const [sid, seat] = byLabel.get(cut(key)[0]) || [null, {}]
-      return { ...a, seat: sid, vendor: seat.vendor ?? null, family: seat.family ?? null, model: seat.model ?? null }
+      const [label] = cut(key)
+      const [sid, seat] = byLabel.get(label) || [null, {}]
+      // the seat's model is what runs now: work signed with an earlier label ran on another
+      const model = seat.label?.toLowerCase() === label ? seat.model : null
+      return { ...a, seat: sid, vendor: seat.vendor ?? null, family: seat.family ?? null, model: model ?? null }
     })
   if (log.error) unreachable.push(`${home} Fleet log: ${log.error}`)
   return { version: 1, generated, since, until, projects, agents: listed, vendors: seats.vendors || {}, runs: log.tickets || [], unreachable }
