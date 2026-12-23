@@ -12,6 +12,7 @@ island scene, and write it to `public/island/sky-events.json`.
 4. Pick at most three, best first, using the brief. An empty `events` list is fine.
 5. Write the file: set `updated` to now (UTC), `by` to "scout", times in UTC ISO format, `when` in Perth time.
    Use a kind from the table in `scout/README.md` where one fits, with the fields it asks for (a `conjunction` needs `bodies`);
+   a rocket at its pad, or on its way there, that has not flown is a `rollout`, never a `launch`, which shows it flying;
    for anything else use a plain kind name (it shows as a glint).
 6. Run `node scout/validate.mjs`. Fix anything it reports.
 7. If nothing changed, stop. Otherwise commit only that file with the message "Scout: <titles>" and push as instructed

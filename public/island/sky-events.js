@@ -15,9 +15,9 @@
  * sky.isle is optional: [x0, x1] of the island at the horizon in CSS px, so a launch pad can stand beside it.
  *
  * moon is optional too: [x, y, r], so the moon and an event beside it never both answer one tap (see at).
- * Kinds drawn so far: "meteor-shower", "launch", and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, so the
+ * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, so the
  * scout can add new kinds before they get their own look.
- * URL switches: ?skyevent=meteor-shower (or launch) forces a demo, ?noskyevents turns it off.
+ * URL switches: ?skyevent=meteor-shower (or launch, rollout) forces a demo, ?noskyevents turns it off.
  */
 (() => {
   "use strict";
@@ -171,6 +171,24 @@
       spot(l, sky, pad) {      // where the ring goes: on the rocket in flight, otherwise on the pad (just clear of the horizon)
         const f = flight(l, sky), [x, y] = f.at(!pad && !reduced && l.t > 0 && l.t < LAUNCH.fly ? l.t / LAUNCH.fly : 0);
         return [x, Math.min(y, sky.y + sky.h - 43)];
+      },
+    },
+    // a rocket at its pad that has not flown: the launch's pad with the rocket always on it, and no flight anywhere in it
+    rollout: {
+      behind: true,
+      init(l) {
+        const a = (l.ev.scene && l.ev.scene.at) || [0.26, 0.2];      // left of the island; a launch stands on the right
+        l.anchor = [clamp(+a[0], .04, .96), clamp(+a[1], .02, .7)];
+      },
+      step() {},
+      draw(l, ctx, vis, sky) { drawPad(ctx, this.pad(l, sky), vis, true, performance.now() / 1000); },
+      near(l, x, y, sky) { const [px, py] = this.spot(l, sky); return Math.hypot(x - px, y - py) < 46; },
+      spot(l, sky) { const f = this.pad(l, sky); return [f.px, f.hz - Math.max(43, f.size * .5)]; },
+      // the place a launch's pad would take, unless a launch is on and has it (a phone has room beside the island on one side only): then the far edge
+      pad(l, sky) {
+        const { px, hz, size } = flight(l, sky), up = S.live.find((o) => o.k === KINDS.launch), taken = up && flight(up, sky).px;
+        if (!up || Math.abs(px - taken) > size * 2.4) return { px, hz, size };
+        return { px: taken < sky.x + sky.w / 2 ? sky.x + sky.w - 44 : sky.x + 44, hz, size };
       },
     },
   };
@@ -473,7 +491,7 @@
   function demo(kind) {
     kind = kind || "meteor-shower";
     const now = Date.now();
-    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
+    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
       peak: new Date(now).toISOString(), strength: 1, blurb: "A preview of how this looks in the scene.", when: "Preview" };
     if (kind === "conjunction") ev.bodies = ["moon", "jupiter"];
     if (S.events.some((e) => e.id === ev.id)) { S.events = S.events.filter((e) => e.id !== ev.id); }
