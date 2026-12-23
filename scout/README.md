@@ -30,6 +30,7 @@ and either version of the island (painted or 3D) can read it.
       "end":   "2026-12-15T22:00:00Z",    // shown until (UTC)
       "peak":  "2026-12-14T14:00:00Z",    // optional: strongest moment
       "strength": 0.8,                    // optional 0..1: how big a deal it is
+      "bodies": ["moon", "jupiter"],      // conjunction only, and required there: the two that meet
       "scene": { "radiant": [0.84, 0.1] },// optional, kind-specific placement in the sky (0..1, top-left origin)
       "source": "https://..."             // where the facts came from
     }
@@ -46,7 +47,12 @@ Sky things show at night and hide behind a storm. Unknown kinds still show, as a
 | `meteor-shower` | coded meteors running out of the radiant, a few a minute, strongest near `peak` | `radiant: [x, y]` |
 | `launch` | a rocket on a floodlit pad at the horizon, beside the island; about once a minute one lifts off, drops a stage and arcs away. Hover or tap the pad (any time) or the rocket. A still long exposure with reduced motion | `at: [x, y]`, where the climb ends (default `[0.74, 0.2]`); the pad finds its own place |
 | `supermoon` | the scene's own moon: about twice the size, full, with a warm glow and a brighter path on the water; its card opens with the event | none (it is wherever the moon is) |
+| `conjunction` | with `"moon"` in `bodies`: the planet, bright and in its own colour, right beside the scene's own moon; the moon's card opens with the event. Two planets: a faint glint for now | Moon and planet: none (it is wherever the moon is). Two planets: `at: [x, y]` |
 | anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`...) | a faint glint, hover for the blurb (own looks to come) | `at: [x, y]` |
+
+`bodies` is exactly two of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, in lower case. Every `conjunction` must carry it: it alone
+decides whether the event is drawn at the moon, and the validator refuses one without it. For a meeting with anything else (a star, a cluster, a third planet)
+name the closest two of these, or use another kind.
 
 Check a file before committing it: `node scout/validate.mjs`. A pull request from a `scout/` branch that changes only this file merges
 itself once the `check` workflow is green (`.github/workflows/sky-picks.yml`), so the validator also refuses markup, links that aren't https,
@@ -59,9 +65,10 @@ Self-contained. The host page calls one function per frame:
 SKYEVENTS.frame({ dt, night /*0..1*/, storm /*0..1*/, sky: { x, y, w, h, isle: [x0, x1] } /* open sky and, optionally, the island's sides, CSS px */ });
 ```
 
-A look that belongs to something the host already draws (the moon) asks `SKYEVENTS.event("supermoon")` each frame: the event that is on now, or null.
+A look that belongs to something the host already draws (the moon) asks `SKYEVENTS.event("supermoon")` or
+`SKYEVENTS.event("conjunction", "moon")` each frame: the event that is on now, or null.
 
-Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `supermoon`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
+Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `supermoon`, `conjunction`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
 
 ## The scout
 - `BRIEF.md` holds the taste, in keeda's words. Edit it to tune what gets picked.

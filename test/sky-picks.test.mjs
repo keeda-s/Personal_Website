@@ -38,6 +38,14 @@ for (const [name, change] of Object.entries({
   })
 }
 
+test("a conjunction says who meets, from the bodies the scene knows", () => {
+  const meet = (bodies, kind = "conjunction") => { const f = good(); Object.assign(f.events[0], { kind, bodies }); return run(f).status }
+  assert.equal(meet(["moon", "jupiter"]), 0)
+  assert.equal(meet(["venus", "saturn"]), 0)
+  for (const bad of [undefined, [], "moon", ["moon"], ["moon", "moon"], ["Moon", "Jupiter"], ["moon", "spica"], ["moon", "venus", "mars"]]) assert.equal(meet(bad), 1, JSON.stringify(bad))
+  assert.equal(meet(["moon", "jupiter"], "supermoon"), 1)
+})
+
 const { refusal, PICKS } = await import("../.github/scripts/sky-picks.mjs")
 const sha = "a".repeat(40)
 const repo = "o/site"

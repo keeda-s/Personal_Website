@@ -9,7 +9,8 @@ const { chromium } = createRequire(import.meta.url)("playwright")
 const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
 const SUPERMOON = "/?time=night&skyevent=supermoon"
-const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", SUPERMOON]
+const CONJUNCTION = "/?time=night&skyevent=conjunction"
+const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", SUPERMOON, CONJUNCTION]
 const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
@@ -56,6 +57,7 @@ try {
         else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problems.push(`${where}: the sky events layer never drew`))
       }
       if (path === SUPERMOON) await page.waitForFunction(() => Number(document.getElementById("moonGlow")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the supermoon never lit up`))
+      if (path === CONJUNCTION) await page.waitForFunction(() => Number(document.getElementById("moonPlanet")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the planet never showed beside the moon`))
       await page.close()
       const probe = await browser.newPage()
       const colours = await probe.evaluate(async (data) => {
