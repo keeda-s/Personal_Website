@@ -105,9 +105,9 @@
         // rain stains: dark streaks running down the steep faces from the tops
         { vec3 wn0 = normalize(vWN); float st = n3(vec3(vWP.x * 7. + vWP.z * 3., vWP.y * .9, vWP.z * 7. - vWP.x * 2.));
           tc *= 1. - .2 * smoothstep(.5, .8, st) * (1. - abs(wn0.y)) * smoothstep(.1, .6, vWP.y); }
-        { float sp2 = n3(vWP * 26.), sp3 = n3(vWP * 61. + 9.); tc *= .9 + .2 * grain(vWP * 13.); tc *= 1. - .3 * smoothstep(.68, .8, sp2) + .22 * smoothstep(.72, .84, sp3); }   // feldspar and mica, to be seen from the shore
-        float wet = 1. - smoothstep(.12 + .16 * n3(vWP * 2.3), .42, vWP.y);
-        tc *= mix(1., .4, wet);
+        { float sp2 = n3(vWP * 26.), sp3 = n3(vWP * 61. + 9.); tc *= .9 + .2 * grain(vWP * 13.); tc *= 1. - .15 * smoothstep(.68, .8, sp2) + .12 * smoothstep(.72, .84, sp3); }   // feldspar and mica, to be seen from the shore
+        float wet = 1. - smoothstep(.1 + .4 * n3(vWP * 1.7), .55 + .3 * n3(vWP * 1.7 + 4.), vWP.y);
+        tc *= mix(vec3(1.), vec3(.42, .43, .37), wet);   // the tide's band: dark, a little green, uneven along its top
         float near = 1. - smoothstep(.15, 1.2, length(vWP - cameraPosition));
         float gr = grain(vWP * 160.), sp = step(.9, n3(vWP * 420.));
         tc *= mix(1., (.86 + .26 * gr) * (1. + sp * .2), near);
@@ -176,18 +176,20 @@
     g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
     return g;
   }
-  // ---------- the stones: two leaning together over a gap of open sea, the tree rooted where they meet ----------
+  // ---------- the stones: two of them standing apart, one low with the tree on it, one tall, and a channel of open sea between ----------
   // Each stone is an outline as you see it from the shore (x across, y up from the sea), with a depth: z is how far out its
-  // middle lies, DEPTH half its thickness along the way. planes are broad faces it broke along: a direction, a point the
-  // face passes through, and how worn its edge is. worn is how much of each corner has gone. In a stone's own space the viewer is on the minus z side.
+  // middle lies, deep half its thickness along the way. planes are broad faces it broke along: a direction, a point the face
+  // passes through, and how worn its edge is. cracks are planes too, opened a little. worn is how much of each corner has gone,
+  // crisp how square its edges are (2 is round), rough how uneven it is, tint its own shade. In a stone's own space the
+  // viewer is on the minus z side. channel is the way the fish take between them (sea-life.js): x across, z0 to z1 away from us.
   // Change a shape here and the sea has to be repainted: scripts/island-sea.
-  const DEPTH = [[-6, 2.2], [-2.8, 2.3], [-.6, 1.6], [1.2, 1.8], [3, 2.3], [8, 1.6]];
-  const FORM = { tree: [-1.35, -9.45], sink: -.2, stones: [
-    { z: 10.1, seed: 27, worn: .16, outline: [[-6.8, -.9], [-6.85, .5], [-6.35, 1.8], [-5.5, 3], [-4.3, 3.9], [-2.9, 4.35], [-2, 4.15], [-1.4, 3.5], [-1.45, 2.7], [-1.8, 1.7], [-2.25, .8], [-2.55, -.1], [-2.65, -.9]],
-      planes: [[-.72, .3, -.62, -5.2, 1.5, -1.45, .14], [.22, -.06, -.97, -3.6, 1.2, -1.95, .05], [.05, .72, -.69, -3.2, 3.05, -1.15, .07]] },
-    { z: 9.95, seed: 14, worn: .08, outline: [[7.9, -.9], [7.8, .5], [7.2, 1], [5, 1.52], [2.4, 2.3], [-1.6, 3.65], [-2.2, 3.7], [-2.5, 3], [-2.2, 2.6], [-1.2, 2.35], [.1, 1.75], [1.65, .5], [2, -.9]],
-      planes: [[.22, .7, -.68, 2, 2.1, -1.15, .05], [-.38, -.72, -.58, 0, 1.75, -1.25, .05], [.04, .1, -.99, 3, 1, -1.75, .05]] },
+  const FORM = { tree: [-3.9, -9.7], sink: -.25, channel: { x: -.3, z0: 8, z1: 12 }, stones: [
+    { z: 10, seed: 27, deep: 2, worn: .09, crisp: 4, rough: .8, tint: .97, outline: [[-7, -.9], [-6.7, .8], [-5.8, 2.1], [-4.4, 2.85], [-2.9, 2.9], [-2.1, 2.4], [-1.6, 1.1], [-1.2, -.9]],
+      planes: [[-.6, .45, -.66, -5.8, 1.4, -1.2, .04], [.25, .1, -.96, -3, 1.2, -1.6, .03]], cracks: [[.8, .5, .1, -4.6, 1.2, -1.6]] },
+    { z: 10, seed: 14, deep: 1.7, worn: .08, crisp: 5, rough: .8, tint: 1.03, outline: [[6.6, -.9], [6.1, .9], [5, 2], [3.9, 4.1], [2.2, 6.2], [1, 7.4], [.15, 7.6], [-.35, 6.8], [-.2, 5], [.1, 2.7], [.45, .8], [.65, -.9]],
+      planes: [[.6, .42, -.68, 3, 3.6, -.9, .04], [-.25, .05, -.96, 1.4, 2.8, -1.4, .03]], cracks: [[.5, .8, .1, 2.4, 2.4, -1.4]] },
   ] };
+  if (window.SEALIFE && FORM.channel) window.SEALIFE.channel = FORM.channel;   // the way between the stones, for the fish that swim it
   // The stones as a field: how far any point is from their surface, less than nothing inside. FORM.dist answers that for
   // the beach and the roots too; FORM.g is the surface itself, found on a grid of cells and then weathered.
   {
@@ -199,24 +201,23 @@
     const facet = (x, y, z) => { x /= 3; y /= 3; z /= 3; const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let W = 0, S = 0;
       for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) {
         const a = ix + i, b = iy + j, c = iz + k, h1 = hash(a, b, c), h2 = hash(a + 57, b, c), h3 = hash(a, b + 57, c), dx = x - a - h1, dy = y - b - h2, dz = z - c - h3, d = dx * dx + dy * dy + dz * dz; if (d > 1.6) continue;
-        const w = Math.exp(-9 * d); W += w; S += w * (((h1 * 7.3) % 1 - .5) * dx + ((h2 * 7.3) % 1 - .5) * dy + ((h3 * 7.3) % 1 - .5) * dz); }
+        const w = Math.exp(-13 * d); W += w; S += w * (((h1 * 7.3) % 1 - .5) * dx + ((h2 * 7.3) % 1 - .5) * dy + ((h3 * 7.3) % 1 - .5) * dz); }
       return W ? S / W * 3 : 0; };
     const smax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * k * .25; };
-    const along = (T, x) => { for (let i = 1; i < T.length; i++) if (x <= T[i][0]) return mix(T[i - 1][1], T[i][1], smooth((x - T[i - 1][0]) / (T[i][0] - T[i - 1][0]))); return T[T.length - 1][1]; };
     // how far a point is from an outline (inside is negative)
     const flat = (P, x, y) => { let d = 1e9, s = 1; for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
       const ex = P[j][0] - P[i][0], ey = P[j][1] - P[i][1], wx = x - P[i][0], wy = y - P[i][1], t = clamp((wx * ex + wy * ey) / (ex * ex + ey * ey), 0, 1), bx = wx - ex * t, by = wy - ey * t; d = Math.min(d, bx * bx + by * by);
       const c1 = y >= P[i][1], c2 = y < P[j][1], c3 = ex * wy > ey * wx; if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) s = -s; } return s * Math.sqrt(d); };
     // the same, looked up in a table: an outline is asked for hundreds of thousands of times
-    const table = (P) => { const T = new Float32Array(200 * 80), at = (x, y) => T[x + 200 * y]; for (let j = 0; j < 80; j++) for (let i = 0; i < 200; i++) T[i + 200 * j] = flat(P, i * .1 - 9, j * .1 - 2);
-      return (x, y) => { x = clamp((x + 9) * 10, 0, 198.99); y = clamp((y + 2) * 10, 0, 78.99); const i = x | 0, j = y | 0; return mix(mix(at(i, j), at(i + 1, j), x - i), mix(at(i, j + 1), at(i + 1, j + 1), x - i), y - j); }; };
+    const table = (P) => { const T = new Float32Array(200 * 100), at = (x, y) => T[x + 200 * y]; for (let j = 0; j < 100; j++) for (let i = 0; i < 200; i++) T[i + 200 * j] = flat(P, i * .1 - 9, j * .1 - 2);
+      return (x, y) => { x = clamp((x + 9) * 10, 0, 198.99); y = clamp((y + 2) * 10, 0, 98.99); const i = x | 0, j = y | 0; return mix(mix(at(i, j), at(i + 1, j), x - i), mix(at(i, j + 1), at(i + 1, j + 1), x - i), y - j); }; };
     // corners cut twice, so the outline is worn rather than ruled
     const ease = (P, c) => { for (let k = 0; k < 2; k++) P = P.flatMap((a, i) => { const b = P[(i + 1) % P.length]; return [[mix(a[0], b[0], c), mix(a[1], b[1], c)], [mix(b[0], a[0], c), mix(b[1], a[1], c)]]; }); return P; };
-    const stones = FORM.stones.map((o) => { const r = rng(o.seed); return { z: o.z, outline: table(ease(o.outline, o.worn)), off: [r() * 40, r() * 40, r() * 40], planes: o.planes.map(([a, b, c, x, y, z, w]) => { const n = norm([a, b, c]); return [...n, n[0] * x + n[1] * y + n[2] * z, w]; }) }; });
+    const stones = FORM.stones.map((o) => { const r = rng(o.seed); return { ...o, cracks: o.cracks.map(([a, b, c, x, y, z]) => { const n = norm([a, b, c]); return [...n, n[0] * x + n[1] * y + n[2] * z]; }), outline: table(ease(o.outline, o.worn)), off: [r() * 40, r() * 40, r() * 40], planes: o.planes.map(([a, b, c, x, y, z, w]) => { const n = norm([a, b, c]); return [...n, n[0] * x + n[1] * y + n[2] * z, w]; }) }; });
     const ROUND = 1.2;
     // what is uneven about each stone changes slowly, so it is worked out on a coarse grid and read between: slow swells,
     // smaller ones, and how far the surface stands out
-    const G = .36, GX = 50, GY = 20, GZ = 20;
+    const G = .36, GX = 50, GY = 26, GZ = 20;
     for (const o of stones) { const T = o.uneven = new Float32Array(GX * GY * GZ * 3), [a, b, c] = o.off;
       for (let k = 0, n = 0; k < GZ; k++) for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++, n += 3) {
         const x = i * G - 8.2, y = j * G - 1.2, z = k * G - 13.4, w1 = vn(x * .45 + a, y * .5 + b, z * .45 + c) - .5, w2 = vn(x * 1.1 + b, y * 1.2 + c, z * 1.1 + a) - .5, r = Math.abs(vn(x * .8 + c, y * .8 + a, z * .8 + b) - .5);
@@ -227,13 +228,13 @@
       for (let q = 0; q < 3; q++) { const m = n + q; W[q] = mix(mix(mix(T[m], T[m + X], x), mix(T[m + Y], T[m + X + Y], x), y), mix(mix(T[m + Z], T[m + X + Z], x), mix(T[m + Y + Z], T[m + X + Y + Z], x), y), z); } };
     const one = (o, x, y, z) => {
       uneven(o.uneven, x, y, z);
-      const q = -z - o.z, w1 = W[0], w2 = W[1], u = Math.max(0, 1 + o.outline(x, y) / ROUND), v = Math.abs(q) / along(DEPTH, x);
-      let d = (Math.cbrt(u * u * u + v * v * v) - 1) * ROUND - W[2];
+      const q = -z - o.z, w1 = W[0], w2 = W[1], u = Math.max(0, 1 + o.outline(x, y) / ROUND), v = Math.abs(q) / o.deep;
+      let d = (Math.pow(Math.pow(u, o.crisp) + Math.pow(v, o.crisp), 1 / o.crisp) - 1) * ROUND - W[2] * o.rough;
       for (const [i, j, k, s, w] of o.planes) d = smax(d, x * i + y * j + q * k - s + w1 * .12, w);
       return d;
     };
-    const dist = FORM.dist = (x, y, z) => { const a = one(stones[0], x, y, z), b = one(stones[1], x, y, z), k = (a - b) / .14; return Math.min(a, b) + .13 * Math.exp(-k * k); };   // a seam where they meet
-    const S = .08, X0 = -7.6, Y0 = -.7, Z0 = -13, NX = Math.ceil(16.8 / S), NY = Math.ceil(5.4 / S), NZ = Math.ceil(5.9 / S), V = new Float32Array(NX * NY * NZ), id = (i, j, k) => i + NX * (j + NY * k);
+    const dist = FORM.dist = (x, y, z) => { let a = 1e9, b = 1e9; for (const s of stones) { const d = one(s, x, y, z); if (d < a) { b = a; a = d; } else if (d < b) b = d; } const k = (a - b) / .2; return a + .17 * Math.exp(-k * k); };   // a seam where they meet
+    const S = .08, X0 = -7.6, Y0 = -.7, Z0 = -13, NX = Math.ceil(16.8 / S), NY = Math.ceil(8.8 / S), NZ = Math.ceil(5.9 / S), V = new Float32Array(NX * NY * NZ), id = (i, j, k) => i + NX * (j + NY * k);
     for (let k = 0, B = 4; k < NZ; k += B) for (let j = 0; j < NY; j += B) for (let i = 0; i < NX; i += B) {   // a block at a time: most of the box is nowhere near the stone
       const c = dist(X0 + (i + 1.5) * S, Y0 + (j + 1.5) * S, Z0 + (k + 1.5) * S), near = Math.abs(c) < S * B * 1.9;
       for (let q = k; q < Math.min(NZ, k + B); q++) for (let p = j; p < Math.min(NY, j + B); p++) for (let o = i; o < Math.min(NX, i + B); o++) V[id(o, p, q)] = near ? dist(X0 + o * S, Y0 + p * S, Z0 + q * S) : c; }
@@ -257,11 +258,14 @@
       const x = P.getX(i), y = P.getY(i), z = P.getZ(i), nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i);
       const s = (y * .987 + x * .159) * 1.5 + vn(x * .5, 3, z * .5) * 1.1, gr = Math.pow(Math.abs(s - Math.floor(s) - .5) * 2, 9) * (.35 + .65 * vn(x * .8 + 9, y, z * .8)), hard = hash(Math.floor(s), 7, 1) - .5;
       const f1 = vn(x * 2.6, y * 2.6, z * 2.6) - .5, f2 = vn(x * 6.5, y * 6.5, z * 6.5) - .5;
-      const q = -.35 * (gr * .2 + hard * .1) * (1 - .8 * smooth((ny - .55) / .3)) + f1 * .035 + f2 * .01 - Math.exp(-Math.pow((y - .2) / .24, 2)) * .11;
+      let own = stones[0], od = 1e9; for (const o of stones) { const d = one(o, x, y, z); if (d < od) { od = d; own = o; } }
+      // a joint the stone has started to open along: a plane, wandering a little, fading in and out
+      let ck = 0; for (const [a, b, c, e] of own.cracks) { const t = (x * a + y * b + (-z - own.z) * c - e + (vn(x * 1.3, y * 1.3, z * 1.3) - .5) * .35 + (vn(x * 5, y * 5, z * 5) - .5) * .07) / .06; ck = Math.max(ck, Math.exp(-t * t) * smooth(vn(x * .7 + 5, y * .7, z * .7) * 2.4 - .5)); }
+      const q = -.09 * ck - .35 * (gr * .2 + hard * .1) * (1 - .8 * smooth((ny - .55) / .3)) + f1 * .018 + f2 * .01 - Math.exp(-Math.pow((y - .2) / .24, 2)) * .11;
       out[i * 3] = x + nx * q; out[i * 3 + 1] = y + ny * q; out[i * 3 + 2] = z + nz * q;
       let occ = 0; for (const [h, w] of [[.3, .5], [.8, .6], [1.6, .5]]) occ += w * clamp(1 - dist(x + nx * h, y + ny * h, z + nz * h) / h, 0, 1);
       occ = occ * .8 + (1 - smooth(y / .5)) * .45 * (.5 + .5 * Math.max(0, -ny)) + Math.max(0, -ny) * .2 + clamp(gr * .16 - f1 * .25, 0, 1) * .75;
-      const ao = 1 - Math.min(.82, occ * .75); col[i * 3] = ao; col[i * 3 + 1] = ao * .98; col[i * 3 + 2] = ao * 1.02;
+      const ao = (1 - Math.min(.82, occ * .75)) * (1 - .6 * ck) * own.tint * (.84 + .36 * smooth(vn(x * .55 + own.off[0], y * .8, z * .55) * 1.6 - .3)); col[i * 3] = ao; col[i * 3 + 1] = ao * .98; col[i * 3 + 2] = ao * 1.02;
     }
     g.setAttribute("position", new THREE.BufferAttribute(out, 3)); g.setAttribute("color", new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
     FORM.g = g.toNonIndexed();   // the rest of the island expects loose triangles
@@ -1056,7 +1060,7 @@
     const R = rng(+(params.get("rseed") || 4)), paths = [];
     const walk = (p, n, d, steps, r0, out, depth) => {
       // a side root starts as a bud inside its parent and swells to its size over the first few steps (no open tube end)
-      const pts = depth ? [{ p: p.clone().addScaledVector(n, -r0 * .8).addScaledVector(d, -STEP), n: n.clone(), r: r0 * .3, bud: 1 }, { p: p.clone(), n: n.clone(), r: r0 * .7 }] : [{ p: p.clone(), n: n.clone(), r: r0 }]; let wob = R() * 6.283, obj = null;
+      const pts = depth ? [{ p: p.clone().addScaledVector(n, -r0 * .8).addScaledVector(d, -STEP), n: n.clone(), r: r0 * .3, bud: 1 }, { p: p.clone(), n: n.clone(), r: r0 * .7 }] : [{ p: p.clone(), n: n.clone(), r: r0 }]; let wob = R() * 6.283;
       for (let i = 1; i < steps; i++) {
         const t = i / steps;
         // downhill along the stone, still spreading away from the trunk, wandering a little
@@ -1082,7 +1086,7 @@
         pts.push({ p: p.clone(), n: n.clone(), r });
         if (p.y < SEA) break;
         // side roots: thinner, off to one side, shorter
-        if (depth < (params.has("noside") ? 0 : 1) && i > 6 && i % 14 === 7 && r > .07 && R() < .4) {
+        if (depth < (params.has("noside") ? 0 : 1) && i > 6 && i % 14 === 7 && r > .07 && R() < .6) {
           const sd = d.clone().applyAxisAngle(n, (R() < .5 ? -1 : 1) * (.7 + R() * .5));
           walk(p.clone(), n.clone(), sd, Math.floor((steps - i) * (.3 + R() * .25)), r * .4, sd.clone(), depth + 1);
         }
@@ -1094,19 +1098,19 @@
     // The roots grow out of the trunk's own flare: a ring of them, each starting inside the wood a little above the foot,
     // thick enough that neighbours overlap and close the collar, leaving it outward and down until they meet the stone,
     // then walking it. The ring is spread round the side we see; the far side would be hidden anyway.
-    const NR = +(params.get("rn") || 10), toCam = CAM0.clone().sub(foot).setY(0).normalize(), a0 = Math.atan2(toCam.z, toCam.x);
+    const NR = +(params.get("rn") || 9), toCam = CAM0.clone().sub(foot).setY(0).normalize(), a0 = Math.atan2(toCam.z, toCam.x);
     const FY = +(params.get("fy") || .017), FRAD = +(params.get("frad") || .022);   // in the model: the flare's height and radius where the roots leave it
     const fc = sak.localToWorld(new THREE.Vector3(0, FY, -.001)), fr = FRAD * S;
     for (let i = 0; i < NR; i++) {
       const a = a0 + (i / (NR - 1) - .5) * 4.6 + (R() - .5) * .2, out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-      const big = Math.abs(i / (NR - 1) - .5) < .3, r0 = fr * (big ? .42 : .3) * (.8 + .4 * R()) * +(params.get("rr") || 1.3);
+      const big = Math.abs(i / (NR - 1) - .5) < .3, r0 = fr * (big ? .42 : .3) * (.45 + .95 * R()) * +(params.get("rr") || 1.15);
       const p0 = fc.clone().addScaledVector(out, fr * .45); const d0 = out.clone().multiplyScalar(.75).add(new THREE.Vector3(0, -.65, 0)).normalize();
       // where it reaches the stone: a ray straight down just outside the foot (nearer in if that misses the top of the stone)
       let h = null;
       for (const k of [1.5, 1.15]) { const q = foot.clone().addScaledVector(out, fr * k); q.y += 1.6; const hh = hit(q, new THREE.Vector3(0, -1, 0), 2.6);
         if (hh && hh.n.y > .12) { h = hh; d0.copy(out).multiplyScalar(.9).add(new THREE.Vector3(0, -.35, 0)).normalize(); break; } }
       if (!h || h.p.distanceTo(p0) > fr * +(params.get("rmax") || 6)) continue;   // no stone close by on this side: no root here rather than one hanging in the air
-      const first = paths.length, len = Math.floor((+(params.get("rlen") || 85)) * (big ? .8 + .5 * R() : .35 + .5 * R()));
+      const first = paths.length, len = Math.floor((+(params.get("rlen") || 34)) * (big ? .8 + .5 * R() : .35 + .5 * R()));
       const pts = walk(h.p, h.n, tang(out, h.n).normalize(), len, r0 * .8, out, 0); if (!pts) continue;   // (its side roots are pushed first)
       // the free part, from the wood to the stone: a smooth curve leaving along the flare and landing along the walk
       const P1 = pts[0].p, T0 = d0.clone().multiplyScalar(p0.distanceTo(P1) * 1.2), T1 = (pts[2] ? pts[2].p.clone().sub(P1) : out.clone()).normalize().multiplyScalar(p0.distanceTo(P1) * 1.2);
@@ -1136,7 +1140,7 @@
         if (i) L += q.p.distanceTo(pts[i - 1].p);
         T.copy(b).sub(a).normalize(); if (nPrev && Math.abs(q.n.dot(T)) > .7) Nn.copy(nPrev).addScaledVector(T, -nPrev.dot(T)).normalize(); else Nn.copy(q.n).addScaledVector(T, -q.n.dot(T)).normalize();
         if (nPrev && Nn.dot(nPrev) < 0) Nn.negate(); nPrev = Nn.clone(); B.crossVectors(T, Nn);
-        const r = i === pts.length - 1 ? q.r * .15 : q.r, wide = mix(1, 1.35, f), thin = mix(1, .7, f), sink = q.into || q.bud ? 0 : r * +(params.get("rsink") || .3) * f * (1 + .7 * smooth((i / pts.length - .55) / .45));   // the ends go into the stone
+        const r = i === pts.length - 1 ? q.r * .15 : q.r, wide = mix(1, 1.35, f), thin = mix(1, .7, f), sink = q.into || q.bud ? 0 : r * +(params.get("rsink") || .55) * f * (1 + .7 * smooth((i / pts.length - .55) / .45));   // the ends go into the stone
         for (let k = 0; k <= RAD; k++) {
           const ang = k / RAD * 6.283, ca = Math.cos(ang), sa = Math.sin(ang);
           const knob = 1 + .06 * Math.sin(L * 7 + ang * 3 + i * .3) * Math.min(1, r * 10) + .04 * Math.sin(L * 23 + ang * 5);
