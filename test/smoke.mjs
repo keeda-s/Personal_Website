@@ -10,7 +10,7 @@ const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
 const SUPERMOON = "/?time=night&skyevent=supermoon"
 const CONJUNCTION = "/?time=night&skyevent=conjunction"
-const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", SUPERMOON, CONJUNCTION]
+const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", "/?time=night&skyevent=rollout", SUPERMOON, CONJUNCTION]
 const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
