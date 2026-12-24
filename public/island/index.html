@@ -408,6 +408,7 @@
 </div>
 
 <script src="sea-life.js"></script>
+<script>if (/[?&]sea=(code|paint)(&|$)/.test(location.search)) document.write('<script src="sea-code.js"><\/script>')</script>
 <script>
 (() => {
 "use strict";
@@ -1524,7 +1525,15 @@ function stormCover(y, x) {
   if (stormSky.exitReady) return ss(hm, hm + .04, .95 * HZ * (stormSky.near || 0)) * (1 - ss(.62, .66, t) * ss(.85, 1.15, (.11 + .43 * Math.min(1, Math.max(0, x == null ? .5 : x))) * HZ * stormExit(t) / Math.max(hm, .01)));
   return ss(hm, hm + .04, .95 * HZ * (stormSky.near || 0)) * (1 - ss(.80, .84, t) * ss(.05, .12, y - backY + ((x == null ? .5 : x) - .5) * Math.sign(storm.rain ? storm.rain.wind : storm.windK || 1) * .24 - .05));
 }
-const wu = program(wgl, WORLD_FRAG, WVERT);
+const wuPaint = program(wgl, WORLD_FRAG, WVERT);
+let wu = wuPaint;                // the sea on show: the painting's program, or the coded sea's (sea-code.js)
+const SEAC = WORLD3D && window.SEACODE && SEACODE.asked ? SEACODE : null;
+function pickSea() {
+  if (!SEAC) return;
+  try { wu = SEAC.on ? SEAC.uniforms(wgl, { program, vert: WVERT, NOISE, HZ, F, A, MAX_DROPS, small: innerWidth < 820 }) : wuPaint; }
+  catch (e) { console.warn("coded sea", e); SEAC.on = false; wu = wuPaint; }   // the painting is always there to fall back on
+}
+if (SEAC) { pickSea(); SEAC.button(pickSea); }
 
 let quality = 1, cloudQuality = 0.5;
 function sizeCanvases() {
@@ -1543,8 +1552,8 @@ const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload 
 Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
   texture(wgl, 0, plate);
   texture(wgl, 1, masks);
-  texture(wgl, 4, boat); wgl.uniform1i(wu.BOATM, 4);
-  wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PLATE, 0); wgl.uniform1i(wu.MASK, 1); wgl.uniform1i(wu.SEA, 2); wgl.uniform1i(wu.SPARK, 3); wgl.uniform1i(wu.PATCH, 6); wgl.uniform1i(wu.PMASK, 7);
+  texture(wgl, 4, boat);
+  wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.BOATM, 4); wgl.uniform1i(wuPaint.PLATE, 0); wgl.uniform1i(wuPaint.MASK, 1); wgl.uniform1i(wuPaint.SEA, 2); wgl.uniform1i(wuPaint.SPARK, 3); wgl.uniform1i(wuPaint.PATCH, 6); wgl.uniform1i(wuPaint.PMASK, 7);
   layout();
   requestAnimationFrame(frame);
   load(small ? "storm-exit-s.webp" : "storm-exit.webp").then((img) => { texture(cgl, 2, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYX, 2); stormSky.exitReady = 1; }).catch(() => {});
@@ -1553,12 +1562,12 @@ Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".p
   if (!params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14) {
     const sfx = small ? "-s" : "";
     if (wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 16) Promise.all([load(`struct${sfx}.webp`), load("struct-mask.png")]).then(([a, m]) => {
-      texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.STRUCT, 14); wgl.uniform1i(wu.SMASK, 15); SETTLE.ready = 1;
+      texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.STRUCT, 14); wgl.uniform1i(wuPaint.SMASK, 15); SETTLE.ready = 1;
     }).catch(() => {});
-    if (!params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.VILT, 13); villager.ready = 1; }).catch(() => {});
+    if (!params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.VILT, 13); villager.ready = 1; }).catch(() => {});
     Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`${PLATE}-${k}${sfx}.webp`)).concat(load(WORLD3D ? "plate5-ratio.png" : "plate3-ratio.png"))).then((imgs) => {
       imgs.forEach((img, i) => texture(wgl, 8 + i, img));
-      wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PN, 8); wgl.uniform1i(wu.PA, 9); wgl.uniform1i(wu.PD, 10); wgl.uniform1i(wu.PS, 11); wgl.uniform1i(wu.RATIO, 12);
+      wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.PN, 8); wgl.uniform1i(wuPaint.PA, 9); wgl.uniform1i(wuPaint.PD, 10); wgl.uniform1i(wuPaint.PS, 11); wgl.uniform1i(wuPaint.RATIO, 12);
       relitReady = 1;
     }).catch(() => {});
   }
@@ -3208,6 +3217,7 @@ function frame(t) {
   drawSeaLayer();
 
   // world
+  if (SEAC && SEAC.on) SEAC.frame({ clock, quad: wgl.__quad, top, mid, sun: sunC, amb: ambC, height: worldCanvas.height / (1 + EXT) });
   dropData.fill(0);
   drops.forEach((d, i) => dropData.set(d, i * 4));
   wgl.viewport(0, 0, worldCanvas.width, worldCanvas.height);
@@ -3215,8 +3225,10 @@ function frame(t) {
   wgl.enableVertexAttribArray(wu.__loc); wgl.vertexAttribPointer(wu.__loc, 2, wgl.FLOAT, false, 0, 0);
   wgl.activeTexture(wgl.TEXTURE2); wgl.bindTexture(wgl.TEXTURE_2D, seaTarget.tex);
   wgl.activeTexture(wgl.TEXTURE3); wgl.bindTexture(wgl.TEXTURE_2D, sparkTarget.tex);
-  wgl.activeTexture(wgl.TEXTURE6); wgl.bindTexture(wgl.TEXTURE_2D, build.tex);
-  wgl.activeTexture(wgl.TEXTURE7); wgl.bindTexture(wgl.TEXTURE_2D, build.maskTex);
+  if (wu === wuPaint) {           // the coded sea keeps its own pictures here
+    wgl.activeTexture(wgl.TEXTURE6); wgl.bindTexture(wgl.TEXTURE_2D, build.tex);
+    wgl.activeTexture(wgl.TEXTURE7); wgl.bindTexture(wgl.TEXTURE_2D, build.maskTex);
+  }
   wgl.uniform4f(wu.BOX, BOX[0], BOX[1], BOX[2], BOX[3]); wgl.uniform1f(wu.BON, build.state === "off" ? 0 : 1);
   wgl.uniform2f(wu.RELIT, relitReady, build.state === "after" || build.state === "off" ? 1 : 0);
   stepSettle(dt);
@@ -3240,7 +3252,7 @@ function frame(t) {
     if (storm.rain) { let li = 0; for (let z = .5; z < 10; z += .5) li += rainAt(storm.rain, z) * .5;
       rainO = Object.assign({}, storm.rain, { wet: storm.wet, veilIsl: 1 - Math.exp(-li * .09) }); }
     else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
-    if (window.TREE) TREE.frame({ dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
+    if (window.TREE) TREE.frame({ mirror: SEAC && SEAC.on ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
   }
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
@@ -3306,7 +3318,7 @@ if (params.has("fish")) setTimeout(() => startSchool(clock, true), 300);
 if (params.has("shark")) setTimeout(() => startShark(clock), 300);
 if (params.has("catch")) setTimeout(() => startShark(clock, true), 300);
 if (params.has("controls")) document.getElementById("controls").open = true;
-if (params.has("debug")) window.__island = { get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
+if (params.has("debug")) window.__island = { get frames() { return frameN; }, get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
 
 // header options for keeda to choose between: ?header=a (name and a line), b (ideas, in italic glass), c (a quiet mark)
 { const h = params.get("header") || "c", wm = document.querySelector(".wordmark"), mw = document.querySelector(".mywork");
