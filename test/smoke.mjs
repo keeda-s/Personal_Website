@@ -80,11 +80,13 @@ try {
         const ours = url.origin === base && !/^\/(api|_vercel)\//.test(url.pathname)
         if (ours && r.status() >= 400) problems.push(`${where}: ${r.status()} for ${url.pathname}`)
       })
+      const scene = path.startsWith("/?") || path === "/" || path.startsWith("/island")
+      // drawing the tree without a graphics card is slow, and "/" and the coded sea already check it: the other scenes open without it
+      if (scene && path !== "/" && path !== CODED_SEA) await page.route("**/island/sakura/**", (r) => r.abort())
       await page.goto(base + path, { waitUntil: "load", timeout: 45_000 })
-      await page.waitForTimeout(2500)
+      if (!scene) await page.waitForTimeout(2500)
       // the blank-screen check below judges the scene itself, not the dark opening before it
-      if (path.startsWith("/?") || path === "/" || path.startsWith("/island"))
-        await page.waitForFunction(() => { const v = document.querySelector(".veil"); return !v || getComputedStyle(v).opacity === "0" }, null, { timeout: 60_000 }).catch(() => problems.push(`${where}: the opening never gave way to the scene`))
+      else await page.waitForFunction(() => { const v = document.querySelector(".veil"); return !v || getComputedStyle(v).opacity === "0" }, null, { timeout: 60_000 }).catch(() => problems.push(`${where}: the opening never gave way to the scene`))
       const kind = new URL(path, base).searchParams.get("skyevent")
       if (kind) {
         // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The
@@ -99,7 +101,7 @@ try {
           .catch((e) => problems.push(`${where}: the ${kind} look failed: ${e.message.split("\n")[0]}`))
       }
       const shot = (await page.screenshot({ timeout: 45_000 })).toString("base64")
-      if (path.startsWith("/?") || path === "/" || path.startsWith("/island")) {
+      if (scene) {
         if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problems.push(`${where}: the sky events layer is not loaded`)
         else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problems.push(`${where}: the sky events layer never drew`))
       }
@@ -197,6 +199,7 @@ try {
         }
         requestAnimationFrame(look)
       })
+      await page.route("**/island/sakura/**", (r) => r.abort())   // the sea and the stones are what is judged here
       let arrives = Infinity
       await page.route(file, async (route) => {
         if (!late) return route.abort()
@@ -205,12 +208,14 @@ try {
         arrives = 0
         await route.continue().catch(() => {})
       })
-      await page.goto(`${base}/?time=day`, { waitUntil: "commit", timeout: 45_000 })
+      await page.goto(`${base}/?time=day`, { waitUntil: "domcontentloaded", timeout: 45_000 })
       const from = Date.now()
       let up = false
       while (!up && Date.now() - from < 75_000) {
         const held = Boolean(late) && arrives > 0
-        const [sea, ...stones] = await averages(probe, page)
+        const shown = await averages(probe, page).catch(() => null)   // a page that has painted nothing yet has no picture; never getting one ends in "never came up"
+        if (!shown) { await page.waitForTimeout(400); continue }
+        const [sea, ...stones] = shown
         const bright = (c) => c[0] + c[1] + c[2] > 120
         // (a picture taken while the file was on its way may only show the dark opening and the names)
         if (held && arrives > 0 && bright(sea)) { problems.push(`${where}: the sea shows without it (${sea})`); up = true; break }
