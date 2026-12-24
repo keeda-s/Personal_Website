@@ -11,7 +11,8 @@ const base = `http://localhost:${port}`
 const SUPERMOON = "/?time=night&skyevent=supermoon"
 const CONJUNCTION = "/?time=night&skyevent=conjunction"
 const ADVANCE = "/?time=day&skyevent=advance"
-const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", "/?time=night&skyevent=rollout", SUPERMOON, CONJUNCTION, ADVANCE]
+const CODED_SEA = "/?time=day&sea=code"
+const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", "/?time=night&skyevent=rollout", SUPERMOON, CONJUNCTION, ADVANCE, CODED_SEA]
 const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
 // A seat that moved to a newer model signed its work with two labels. It is one worker: working while the seat is
 // heard under either label, and in the alerts only when the whole seat went quiet with a ticket waiting.
@@ -101,6 +102,8 @@ try {
       }
       if (path === SUPERMOON) await page.waitForFunction(() => Number(document.getElementById("moonGlow")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the supermoon never lit up`))
       if (path === CONJUNCTION) await page.waitForFunction(() => Number(document.getElementById("moonPlanet")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the planet never showed beside the moon`))
+      // the coded sea falls back to the painting when it can't be built, which would look fine and hide the fault
+      if (path === CODED_SEA && !(await page.evaluate(() => window.SEACODE?.on))) problems.push(`${where}: the coded sea fell back to the painting`)
       if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
       await page.close()
       const probe = await browser.newPage()
