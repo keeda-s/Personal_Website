@@ -15,4 +15,4 @@ Read docs/factory/PRODUCT.md and only the docs needed for the task. GitHub issue
 - Record outcome on the issue or PR; no-change runs stay quiet. A `needs-owner` item carries one line `Owner ask: <the exact reply or click>` (newest wins), which the daily digest lists if on. PR bodies carry `Cost: US$<n> (<source>)` or `Cost: unknown`. A bug found after merge that review should have caught gets `escaped` and a link to the PR.
 
 Project checks: check. Offline commands: npm run build, npm run test:fleet, node scout/validate.mjs.
-Dispatch: off. Merge: the merge gate. Review: one review, one fix push, one verify pass.
+Dispatch and merge gate: the fleet registry.
