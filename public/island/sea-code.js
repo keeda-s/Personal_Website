@@ -324,10 +324,10 @@ void main(){
   };
 
   // the island's reflection is a second picture of it, so it is only taken again when something changed:
-  // the light, the weather, the window; often in the first seconds, while its textures arrive; every 15 s for the tree's growth;
+  // the light, the weather, the window, the tree fading in; often in the first seconds, while its textures arrive; every 15 s for the tree's growth;
   // and every frame while the visitor moves, or it would trail behind the stones
   SC.mirror = function (w, storm) {
-    const now = performance.now(), key = [...w.map((x) => Math.round(x * 25)), Math.round(storm * 12), innerWidth, innerHeight].join(), eye = [EXPLORE.turn, EXPLORE.h].join();
+    const now = performance.now(), key = [...w.map((x) => Math.round(x * 25)), Math.round(storm * 12), Math.round((window.TREE ? TREE.shown : 1) * 4), innerWidth, innerHeight].join(), eye = [EXPLORE.turn, EXPLORE.h].join();
     if (eye === mirEye && now - mirAt < (key !== mirKey ? 300 : now - born < 20000 ? 1500 : 15000)) return null;
     mirKey = key; mirAt = now; mirEye = eye;
     return { ...MIRROR, take(canvas) {
