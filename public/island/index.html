@@ -706,15 +706,18 @@ vec4 volSky(vec2 v, float day){
       // coming in low, so each roll shades the one above it; and from below, the bright gap along the horizon
       bool ahead = (p.z - VOL.x) < (VOL.y - p.z);
       vec3 O = ahead ? vec3(-SKW, 0., -1.) * .82 : vec3(0., 0., 1.);
-      vec3 K = normalize(O + vec3(0., .18, 0.)), G = normalize(O + vec3(0., -.4, 0.));
+      vec3 K = normalize(O + vec3(0., .18, 0.)), G = normalize(O + vec3(0., -.17, 0.));
       float ok = volDens(p + K * .35, false, hf2) * .7 + volDens(p + K * 1.3, false, hf2) * 1.5;
-      float og = volDens(p + G * .9, false, hf2);
+      float og = volDens(p + G * .5, false, hf2) * .8 + volDens(p + G * 1.7, false, hf2) * 1.4;   // low, from the bright horizon: every pouch under the deck shades the one behind it
       float tk = exp(-ok * 2.6), tg = exp(-og * 1.6), tsun = 0.;
       float gate = max(.6 * smoothstep(26., 48., VOL.x), smoothstep(7., 1., VOL.y - p.z));   // the anvil's shade
       if (gate > .02) tsun = gate * exp(-(volDens(p + L * .5, false, hf2) * .8 + volDens(p + L * 1.8, false, hf2) * 1.8) * 2.4);
       float stk = nzc(vec3((p.x - SKW * (p.z - VOL.w)) * .016, p.y * .55, (SKW * p.x + p.z - VOL.w) * .13) + SEED * .3).a;   // long pale streaks along the front
       float deep = 1. - .88 * smoothstep(2.2, 7., p.y) * (1. - gate);
-      vec3 c = skyC * vec3(.55, .74, 1.12) * .11 + skyC * vec3(.82, .92, 1.08) * tk * (.14 + .44 * stk) * deep + gapC * tg * .8 + SUNC * tsun * (.50 + .36 * day);
+      float stD = nzc(vec3((p.x - SKW * (p.z - VOL.w)) * .11, .3, (SKW * p.x + p.z - VOL.w) * .021) + SEED * .6).a;   // and under the deck, streaks along its travel
+      vec3 c = skyC * vec3(.50, .72, 1.15) * .10 + skyC * vec3(.82, .92, 1.08) * tk * (.07 + .62 * stk * stk) * deep
+        + mix(gapC, glowC * .5, .5) * tg * (.35 + 1.5 * stD * stD) + SUNC * tsun * (.50 + .36 * day) + vec3(.010, .013, .022)
+        + (1. - day) * vec3(.030, .042, .075) * (tk * (.25 + 1.3 * stk * stk) * deep + tg * stD * .8 + .22);   // at night it still shows, by what light the sky has
       { float und = 1. - smoothstep(1.4, 3.2, p.y); c = mix(c, mix(HAZE * .92, glowC, und), 1. - exp(-s * mix(.012, .030, und))); }                           // far off, under the storm, the air is full of the light coming in beneath it
       float a = 1. - exp(-dn * ds * 2.2);
       col += tr * a * c; tr *= 1. - a;
