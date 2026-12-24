@@ -84,9 +84,10 @@ try {
       // drawing the tree without a graphics card is slow, and "/" and the coded sea already check it: the other scenes open without it
       if (scene && path !== "/" && path !== CODED_SEA) await page.route("**/island/sakura/**", (r) => r.abort())
       await page.goto(base + path, { waitUntil: "load", timeout: 45_000 })
-      if (!scene) await page.waitForTimeout(2500)
-      // the blank-screen check below judges the scene itself, not the dark opening before it
-      else await page.waitForFunction(() => { const v = document.querySelector(".veil"); return !v || getComputedStyle(v).opacity === "0" }, null, { timeout: 60_000 }).catch(() => problems.push(`${where}: the opening never gave way to the scene`))
+      await page.waitForTimeout(2500)
+      // something to see this early on every page; the island's scene, once its opening has given way, is judged as well
+      const shots = { "after 2.5 s": (await page.screenshot({ timeout: 45_000 })).toString("base64") }
+      if (scene) await page.waitForFunction(() => { const v = document.querySelector(".veil"); return !v || getComputedStyle(v).opacity === "0" }, null, { timeout: 60_000 }).catch(() => problems.push(`${where}: the opening never gave way to the scene`))
       const kind = new URL(path, base).searchParams.get("skyevent")
       if (kind) {
         // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The
@@ -100,8 +101,8 @@ try {
           }))
           .catch((e) => problems.push(`${where}: the ${kind} look failed: ${e.message.split("\n")[0]}`))
       }
-      const shot = (await page.screenshot({ timeout: 45_000 })).toString("base64")
       if (scene) {
+        shots["with its scene open"] = (await page.screenshot({ timeout: 45_000 })).toString("base64")
         if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problems.push(`${where}: the sky events layer is not loaded`)
         else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problems.push(`${where}: the sky events layer never drew`))
       }
@@ -118,22 +119,24 @@ try {
       if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
       await page.close()
       const probe = await browser.newPage()
-      const colours = await probe.evaluate(async (data) => {
-        const img = new Image()
-        img.src = `data:image/png;base64,${data}`
-        await img.decode()
-        const c = document.createElement("canvas")
-        c.width = c.height = 64
-        const g = c.getContext("2d")
-        g.drawImage(img, 0, 0, 64, 64)
-        const px = g.getImageData(0, 0, 64, 64).data
-        const seen = new Set()
-        for (let i = 0; i < px.length; i += 4) seen.add(`${px[i] >> 3},${px[i + 1] >> 3},${px[i + 2] >> 3}`)
-        return seen.size
-      }, shot)
+      for (const [when, shot] of Object.entries(shots)) {
+        const colours = await probe.evaluate(async (data) => {
+          const img = new Image()
+          img.src = `data:image/png;base64,${data}`
+          await img.decode()
+          const c = document.createElement("canvas")
+          c.width = c.height = 64
+          const g = c.getContext("2d")
+          g.drawImage(img, 0, 0, 64, 64)
+          const px = g.getImageData(0, 0, 64, 64).data
+          const seen = new Set()
+          for (let i = 0; i < px.length; i += 4) seen.add(`${px[i] >> 3},${px[i + 1] >> 3},${px[i + 2] >> 3}`)
+          return seen.size
+        }, shot)
+        if (colours < 8) problems.push(`${where}: the screen is blank ${when} (${colours} colours)`)
+        console.log(`${where}: ${colours} colours ${when}`)
+      }
       await probe.close()
-      if (colours < 8) problems.push(`${where}: the screen is blank (${colours} colours)`)
-      console.log(`${where}: ${colours} colours`)
     }
   }
   // When any part of the coded sea can't be built, the painting takes over and keeps moving, and Coded can't be chosen again.
@@ -200,26 +203,27 @@ try {
         requestAnimationFrame(look)
       })
       await page.route("**/island/sakura/**", (r) => r.abort())   // the sea and the stones are what is judged here
-      let arrives = Infinity
+      // a late file stays away until a picture begun after its time has been looked at
+      let asked = 0, release, held = Boolean(late)
+      const released = new Promise((ok) => (release = ok))
       await page.route(file, async (route) => {
         if (!late) return route.abort()
-        arrives = Date.now() + late
-        await new Promise((r) => setTimeout(r, late))
-        arrives = 0
+        asked ||= Date.now()
+        await released
         await route.continue().catch(() => {})
       })
       await page.goto(`${base}/?time=day`, { waitUntil: "domcontentloaded", timeout: 45_000 })
       const from = Date.now()
       let up = false
       while (!up && Date.now() - from < 75_000) {
-        const held = Boolean(late) && arrives > 0
+        const due = asked && Date.now() - asked >= late
         const shown = await averages(probe, page).catch(() => null)   // a page that has painted nothing yet has no picture; never getting one ends in "never came up"
         if (!shown) { await page.waitForTimeout(400); continue }
         const [sea, ...stones] = shown
         const bright = (c) => c[0] + c[1] + c[2] > 120
-        // (a picture taken while the file was on its way may only show the dark opening and the names)
-        if (held && arrives > 0 && bright(sea)) { problems.push(`${where}: the sea shows without it (${sea})`); up = true; break }
+        if (held && bright(sea)) { problems.push(`${where}: the sea shows without it (${sea})`); up = true; break }
         if (bright(sea) && !stones.every((c) => bright(c) && c[0] > c[2] * 1.05)) { problems.push(`${where}: the sea shows without textured stones (sea ${sea}, stones ${stones.join(" and ")})`); up = true; break }
+        if (held && due) { held = false; release() }
         up = sea[0] + sea[1] + sea[2] > 450
         await page.waitForTimeout(400)
       }
@@ -230,15 +234,31 @@ try {
       await page.close()
     }
     await probe.close()
-    // and when the sea never comes, the projects can still be opened
-    const page = await browser.newPage({ viewport: sizes.phone })
-    await page.route("**/plate5*.webp", (r) => r.abort())
-    await page.goto(`${base}/?time=day`, { waitUntil: "load", timeout: 45_000 })
-    await page.waitForTimeout(4000)
-    await page.locator('.pstar[data-name="Looksy"] .hit').click({ timeout: 10_000 }).catch(() => {})
-    const open = await page.locator(".sheet.open").waitFor({ timeout: 10_000 }).then(() => true, () => false)
-    if (!open) problems.push("/?time=day (phone), the sea picture lost: a project can't be opened")
-    await page.close()
+    // while a file never comes, the projects can still be opened; and a typeface that turns up after all changes no name
+    for (const [name, file] of Object.entries({ "the sea picture lost": "**/plate5*.webp", "the typefaces' stylesheet stalled": "https://fonts.googleapis.com/**" })) {
+      const where = `/?time=day (phone), ${name}`
+      const page = await browser.newPage({ viewport: sizes.phone })
+      let release
+      const released = new Promise((ok) => (release = ok))
+      const stalls = name.includes("stalled")
+      const face = "@font-face{font-family:Outfit;font-weight:300 500;src:local('DejaVu Sans Mono'),local('Liberation Mono')}"
+      await page.route("**/island/sakura/**", (r) => r.abort())
+      await page.route(file, async (r) => { if (!stalls) return r.abort(); await released; await r.fulfill({ contentType: "text/css", body: face }).catch(() => {}) })
+      await page.goto(`${base}/?time=day`, { waitUntil: "commit", timeout: 45_000 })
+      const star = page.locator('.pstar[data-name="Looksy"] .hit')
+      await star.waitFor({ timeout: 10_000 }).catch(() => {})
+      await page.waitForTimeout(3000)
+      const names = () => page.evaluate(() => [...document.querySelectorAll(".pstar")].map((el) => { const { x, y } = el.getBoundingClientRect(); return [x, y, el.querySelector(".pname").getBoundingClientRect().width].map(Math.round).join() }).join(" "))
+      const before = await names()
+      await star.click({ timeout: 10_000 }).catch(() => {})
+      if (!(await page.locator(".sheet.open").waitFor({ timeout: 10_000 }).then(() => true, () => false))) problems.push(`${where}: a project can't be opened`)
+      release()
+      await page.waitForTimeout(1500)
+      const after = await names()
+      if (!before || before !== after) problems.push(`${where}: the names changed from ${before} to ${after}`)
+      console.log(`${where}: names at ${after}`)
+      await page.close()
+    }
   }
   const crew = async () => {
     for (const [size, viewport] of Object.entries(sizes))
@@ -256,8 +276,40 @@ try {
         await page.close()
       }
   }
+  // The first screen of /villa must not wait for scripts: with every script file blocked it still shows its words, its
+  // buttons and, where it fits beside them, the phone picture. A slow phone sees this until the scripts have run.
+  const villaUnscripted = async () => {
+    for (const [size, viewport] of Object.entries(sizes)) {
+      const where = `/villa (${size}), its scripts blocked`
+      const page = await browser.newPage({ viewport })
+      let blocked = 0
+      await page.route("**/*", (r) => (r.request().resourceType() === "script" ? (blocked++, r.abort()) : r.continue()))
+      await page.goto(`${base}/villa`, { waitUntil: "load", timeout: 45_000 })
+      // Next sends the page in a hidden box that a line inside the HTML opens a moment after load. A faded-out heading
+      // counts as there for this wait, so it only waits for the box; the look below is what catches the fade.
+      await page.waitForSelector("header h1", { timeout: 30_000 }).catch(() => {})
+      const wrong = await page.evaluate((desktop) => {
+        const visible = (el) => {
+          const box = el.getBoundingClientRect()
+          if (!box.width || !box.height || box.top >= innerHeight || box.bottom <= 0) return false
+          for (let e = el; e; e = e.parentElement) if (Number(getComputedStyle(e).opacity) < 1) return false
+          return getComputedStyle(el).visibility === "visible"
+        }
+        const parts = { heading: ["header h1", 1], text: ["header h1 + p", 1], buttons: ["header a", 2] }
+        if (desktop) Object.assign(parts, { "phone picture": ["header ul", 1], "phone messages": ["header ul > *", 6] })
+        return Object.entries(parts).flatMap(([name, [selector, least]]) => {
+          const found = [...document.querySelectorAll(selector)]
+          return found.length >= least && found.every(visible) ? [] : [name]
+        })
+      }, size === "desktop")
+      if (!blocked) problems.push(`${where}: no script file was blocked, so this proves nothing`)
+      if (wrong.length) problems.push(`${where}: the first screen does not show its ${wrong.join(", ")}`)
+      else console.log(`${where}: the first screen is there`)
+      await page.close()
+    }
+  }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine), visitor(each(pages)).then(crew)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
   problems.push(String(e.message || e))
 } finally {

@@ -12,7 +12,7 @@
 <link rel="preload" href="sakura/bark.bin" as="fetch" crossorigin fetchpriority="low">
 <link rel="stylesheet" href="sky-controls.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&family=Cormorant+Garamond:ital,wght@1,500;1,600&family=Outfit:wght@300;400;500&display=fallback">
+<link id="faces" rel="stylesheet" media="print" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&family=Cormorant+Garamond:ital,wght@1,500;1,600&family=Outfit:wght@300;400;500&display=fallback" onload="this.dataset.here=1" onerror="this.dataset.here=0"><!-- never waited for by the page: openNames() puts it to use, or drops it -->
 <style>
   /*
    * Controls for the living island. Change these to tune the scene.
@@ -2830,9 +2830,17 @@ function stepOpening() {
 function openNames() {
   const place = () => { if (!frameN) placeStars(weights(phase)); };   // until the scene's own frames take over
   layout(); place(); addEventListener("resize", place);
-  // their typeface, or after 3 s the plain one: from then on the browser keeps that one too (display=fallback, in the stylesheet's address)
-  const faces = [...document.querySelectorAll(".pname, .wm-name, .wm-line")].map((el) => { const c = getComputedStyle(el); return document.fonts.load(`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`, el.textContent || "a"); });
-  Promise.race([Promise.all(faces), new Promise((ok) => setTimeout(ok, 3000))]).catch(() => {}).then(() => { opening = "names"; document.body.classList.remove("unnamed"); });
+  // Their typefaces come from another site, which may be slow or never answer. They have 2 s; after that they are dropped for this
+  // visit, so the names keep the plain face they opened in.
+  const link = document.getElementById("faces");
+  const faces = new Promise((ok) => { if (link.dataset.here) ok(); else ["load", "error"].forEach((e) => link.addEventListener(e, ok)); }).then(() => {
+    link.media = "all";
+    return Promise.all([...document.querySelectorAll(".pname, .wm-name, .wm-line")].map((el) => { const c = getComputedStyle(el); return document.fonts.load(`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`, el.textContent || "a"); }));
+  });
+  Promise.race([faces.then(() => true, () => false), new Promise((ok) => setTimeout(ok, 2000, false))]).then((here) => {
+    if (!here) link.remove();
+    opening = "names"; document.body.classList.remove("unnamed");
+  });
 }
 
 // ---------- the frame loop ----------
