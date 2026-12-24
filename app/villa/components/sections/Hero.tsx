@@ -1,5 +1,4 @@
 import Link from "next/link";
-import Reveal from "../Reveal";
 import { agent, guest, thread, villa } from "../../demo-data";
 import { siteConfig } from "../../site-config";
 
@@ -33,8 +32,7 @@ function HeroThread() {
             <p>{message.text}</p>
           </li>
         ))}
-        {/* Escalation card slides in on reveal (section 1 visual contract). */}
-        <Reveal className="mt-1">
+        <div className="mt-1">
           <div className="rounded-xl border border-[var(--v-amber)]/40 bg-[var(--v-amber-soft)] px-2.5 py-2 text-[10px] leading-snug shadow-sm">
             <span className="mb-1 inline-block rounded-full bg-[var(--v-amber)] px-1.5 py-px text-[8px] font-bold uppercase tracking-wide text-white">
               Escalation ping · money + booking change
@@ -44,7 +42,7 @@ function HeroThread() {
               suggested reply.
             </p>
           </div>
-        </Reveal>
+        </div>
       </ul>
       <p className="px-3 pb-2.5 text-center text-[9px] text-[var(--v-ink-soft)]">
         Guest on {guest.phone} · simulated conversation
@@ -53,11 +51,12 @@ function HeroThread() {
   );
 }
 
+/** The first screen stays out of Reveal: that hides its content until the page's scripts have run. */
 export default function Hero() {
   return (
     <header className="mx-auto w-full max-w-6xl px-6 pb-16 pt-14 md:pb-24 md:pt-20">
       <div className="grid items-center gap-12 md:grid-cols-[1.15fr_0.85fr]">
-        <Reveal>
+        <div>
           <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-[var(--v-green)]/30 bg-[var(--v-green-soft)] px-3 py-1 text-xs font-semibold text-[var(--v-green)]">
             {siteConfig.productName} · pilot-stage
           </p>
@@ -81,14 +80,14 @@ export default function Hero() {
               {siteConfig.hero.secondaryCta}
             </a>
           </div>
-        </Reveal>
+        </div>
 
-        <Reveal className="flex flex-col items-center gap-3" delayMs={120}>
+        <div className="flex flex-col items-center gap-3">
           <HeroThread />
           <p className="text-xs font-medium text-[var(--v-ink-soft)]">
             {siteConfig.hero.demoBadge}
           </p>
-        </Reveal>
+        </div>
       </div>
     </header>
   );
