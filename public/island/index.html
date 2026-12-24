@@ -836,6 +836,7 @@ uniform vec3 STRIKE;            // where lightning hits the sea, and how bright
 uniform float EXT, MIRK;        // how far the world reaches below the painting, and how the painting's near water is folded down to fill it
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
 ${NOISE}
+${window.SEALIFE && window.SEALIFE.DEEP_GLSL || "float deepAt(vec2 P){ return 0.; }"}   // where the sea is deep (sea-life.js): 0 on the shallow flat, 1 in the channel
 vec2 mir(vec2 x) { return vec2(x.x, x.y > .99 ? .99 - (x.y - .99) * MIRK : x.y); }
 vec2 wave(vec2 P, float q, vec2 dir, float lam, float spd, float amp, float off){
   float fade = smoothstep(.0025, .012, lam * q * q / F);
@@ -1031,6 +1032,8 @@ void main(){
   } else if (va > .001) c = mix(c, vcol, va);
 
   if (m > .004) {
+    // the deep channel: less of the pale sand shows through, so the water there is a darker, bluer band
+    { float dp = deepAt(P) * m * smoothstep(.02, .06, q); c = mix(c, c * vec3(.50, .72, .90) + vec3(.0, .012, .03) * day, dp * .58); }
     // fish, sharks, dolphins and the whale shark, seen through the moving surface
     vec2 ua = mix(v, u, .55);                     // the animals bend with the surface, a little less than the sand
     vec4 f = texture2D(SEA, vec2(ua.x, 1. - ua.y));   // render targets are stored upside down
@@ -1335,19 +1338,49 @@ const SPECIES = {
   dolphin: { file: "sea-dolphin.png", bend: .03, shadow: .28, aspect: .36 },
 };
 
+// Where the sea is deep and where it is shallow (sea-life.js keeps the map). The silver school and the shark that hunts it
+// swim near the surface over the coral flat; dolphins, the whale shark and the manta keep to the deep channel that runs across
+// in front of the island and out to the right. The gap between the island's stones is an arm of that channel: the school, the
+// shark and the dolphins use it; the whale shark is too big and goes round.
+const SEAMAP = window.SEALIFE && window.SEALIFE.map || { zc: () => 6.2, deep: () => 0, gap: { x: -.3, hw: .6 },
+  route: (kind, side, edge) => [[side * (halfWidth(6.2) + (edge || 3)), 6.2], [-side * (halfWidth(6.2) + (edge || 3)), 6.2]] };
+// an animal on a route swims to each point in turn, turning only as fast as a body like its own can. `off` holds it to one
+// side of the line (a pod spreads out), except in the gap, where everyone goes through one behind another. True at the end.
+function follow(a, dt, speed, turn) {
+  const R = a.route, last = R.length - 1;
+  for (;;) {
+    const w = R[a.wi], narrow = w[1] > 6.9 ? 0 : 1, dx = w[0] - a.x, dz = w[1] + (a.off || 0) * narrow - a.z, d = Math.hypot(dx, dz);
+    if (d < .7 && a.wi < last) { a.wi++; continue; }
+    if (d < .7) return true;
+    const k = Math.min(1, dt * turn);
+    a.vx += (dx / d * speed - a.vx) * k; a.vz += (dz / d * speed - a.vz) * k;
+    const v = Math.hypot(a.vx, a.vz) || 1; a.vx *= speed / v; a.vz *= speed / v;
+    a.x += a.vx * dt; a.z += a.vz * dt;
+    return false;
+  }
+}
+// start an animal at the head of its route, facing along it; `back` sets it that far behind the start, so a pod arrives strung out
+function onRoute(a, route, back) {
+  const dx = route[1][0] - route[0][0], dz = route[1][1] - route[0][1], d = Math.hypot(dx, dz) || 1;
+  a.route = route; a.wi = 1; a.x = route[0][0] - dx / d * (back || 0); a.z = route[0][1] - dz / d * (back || 0) + (route[0][1] > 6.9 ? 0 : a.off || 0);
+  a.vx = dx / d; a.vz = dz / d; return a;
+}
 const fish = [];
 const school = { active: false, cx: 0, cz: 3, tx: 0, tz: 3, until: 0, leaving: false, side: 1, kind: "fish" };
 function startSchool(now, inView) {
   school.side = Math.random() < 0.5 ? -1 : 1;
   school.kind = Math.random() < 0.85 ? "fish" : "fish2";
   school.cz = rand(2.6, 4.0); school.cx = school.side * (halfWidth(school.cz) + 1.2);
-  school.tx = rand(-1, 1); school.tz = rand(2.5, 3.9);
-  if (inView) { school.cx = school.tx; school.cz = school.tz; }
-  school.active = true; school.leaving = false; school.until = now + rand(45, 90);
+  school.tx = rand(-1, 1); school.tz = rand(2.5, 3.9); school.path = [];
+  // about half the schools arrive through the gap between the island's stones, in a line, and spread out once they are through
+  const gap = inView === "gap" || (!inView && Math.random() < .5), G = SEAMAP.gap;
+  if (gap) { school.cx = G.x; school.cz = 13.5; school.path = [[G.x, 10], [G.x, 7.2], [G.x + rand(-1.5, 1.5), 5], [school.tx, school.tz]]; [school.tx, school.tz] = school.path.shift(); }
+  else if (inView) { school.cx = school.tx; school.cz = school.tz; }
+  school.active = true; school.leaving = false; school.until = now + rand(45, 90) + (gap ? 25 : 0);
   fish.length = 0;
   const n = small ? 26 : 38;
   for (let i = 0; i < n; i++) {
-    fish.push({ x: school.cx + rand(-1, 1), z: school.cz + rand(-.6, .6), vx: -school.side * .5, vz: rand(-.1, .1),
+    fish.push({ x: school.cx + (gap ? rand(-.3, .3) : rand(-1, 1)), z: school.cz + (gap ? rand(-2.5, 2.5) : rand(-.6, .6)), vx: gap ? 0 : -school.side * .5, vz: gap ? -.5 : rand(-.1, .1),
       ph: rand(0, 6.28), len: rand(.2, .28), glow: 0,
       kind: Math.random() < 0.95 ? school.kind : (school.kind === "fish" ? "fish2" : "fish") });
   }
@@ -1356,7 +1389,7 @@ let shark = null;
 function startShark(now, mustCatch) {
   if (!school.active) startSchool(now, true);
   const side = -school.side;
-  const z = school.cz + rand(-.6, .6);
+  const z = Math.min(4, school.cz + rand(-.6, .6));
   // about one hunt in three ends with a catch
   shark = { x: side * (halfWidth(z) + 2), z, vx: -side * 1.2, vz: 0, ph: 0, len: 1.35, mode: "hunt", until: now + 30,
     catches: mustCatch || Math.random() < 0.34, prey: null, lockedAt: 0 };
@@ -1403,21 +1436,24 @@ function stepMeal(s, now, dt) {
 }
 let whale = null;
 function startWhale(now, inView) {
+  // too big for the gap or the coral flat: it comes in one side along the deep channel and leaves by the other
   const side = Math.random() < 0.5 ? -1 : 1;
-  const z = rand(3.3, 4.3);
-  whale = { x: inView ? side * halfWidth(z) * 0.2 : side * (halfWidth(z) + 4), z, vx: -side * 0.42, vz: rand(-.02, .02), ph: 0, len: 4.6 };
+  whale = onRoute({ ph: 0, len: 4.6 }, SEAMAP.route("cross", side, 4.5));
+  if (inView) { whale.x = side * halfWidth(6) * .35; whale.z = SEAMAP.zc(whale.x); whale.wi = whale.route.findIndex((w) => (w[0] - whale.x) * -side > .5); }
+  whale.vx *= .42; whale.vz *= .42;
 }
 const dolphins = [];
 function startDolphins(now, inView) {
-  const side = Math.random() < 0.5 ? -1 : 1, z0 = rand(3.3, 4.1), n = 2 + ((Math.random() * 3) | 0);
+  // a pod keeps to deep water: along the channel, and often in or out through the gap between the stones, one after another
+  const side = Math.random() < 0.5 ? -1 : 1, n = 2 + ((Math.random() * 3) | 0), r = Math.random();
+  const kind = inView === "gap" ? "out" : r < .35 ? "cross" : r < .7 ? "out" : "in", route = SEAMAP.route(kind, side, 2.5);
   dolphins.length = 0;
   const speed = rand(.95, 1.1);                                  // one pod, one unhurried pace
   for (let i = 0; i < n; i++) {
     // a loose echelon: each one a body length or so behind the last, alternating sides, so no two share a lane
-    const z = Math.max(1.9, Math.min(4.3, z0 + (i === 0 ? 0 : (i % 2 ? 1 : -1) * (.45 + .2 * Math.ceil(i / 2))))) ;
-    const back = i * rand(2.1, 2.6);
-    dolphins.push({ x: (inView ? side * halfWidth(z) * 0.5 : side * (halfWidth(z) + 2.5)) + side * back, z, lane: z,
-      vx: -side * speed * rand(.97, 1.03), vz: 0, ph: rand(0, 6.28), len: rand(1.6, 1.9) });
+    const d = onRoute({ off: i === 0 ? 0 : (i % 2 ? 1 : -1) * (.3 + .14 * Math.ceil(i / 2)), ph: rand(0, 6.28), len: rand(1.6, 1.9), speed: speed * rand(.97, 1.03) }, route, i * rand(2.1, 2.6));
+    if (inView && kind !== "out") { d.x = side * halfWidth(6) * .5 + side * i * 2.3; d.z = SEAMAP.zc(d.x) + d.off; d.wi = route.findIndex((w) => (w[0] - d.x) * -side > .5); }
+    dolphins.push(d);
   }
 }
 let nextSchool = 4, nextShark = 0, nextWhale = 45, nextDolphins = 120;
@@ -1425,6 +1461,8 @@ const schedule = (now) => {
   if (!school.active && now > nextSchool) { startSchool(now); nextShark = now + rand(8, 30); }
   if (school.active && !school.leaving && now > school.until) {
     school.leaving = true; school.tx = school.side * (halfWidth(school.cz) + 4); school.tz = school.cz;
+    // or it leaves the way some came: back through the gap
+    if (Math.random() < .5) { const G = SEAMAP.gap;school.path = [[G.x, 7.4], [G.x, 10], [G.x, 13], [G.x, 22]]; school.tx = G.x + rand(-.8, .8); school.tz = 5.2; }
   }
   if (school.active && !shark && nextShark && now > nextShark && Math.random() < 0.6) { startShark(now); nextShark = 0; }
   else if (nextShark && now > nextShark) nextShark = 0;
@@ -1447,9 +1485,13 @@ function splashFear(x, z, now) {
 function stepSea(dt, now) {
   schedule(now);
   if (school.active) {
-    if (!school.leaving && Math.random() < dt * 0.12) { school.tx = rand(-halfWidth(3) * .6, halfWidth(3) * .6); school.tz = rand(1.7, 3.8); }
-    school.cx += (school.tx - school.cx) * Math.min(1, dt * 0.18);
-    school.cz += (school.tz - school.cz) * Math.min(1, dt * 0.18);
+    const routed = school.path && school.path.length > 0;
+    if (!school.leaving && !routed && school.cz < 4.4 && Math.random() < dt * 0.12) { school.tx = rand(-halfWidth(3) * .6, halfWidth(3) * .6); school.tz = rand(1.7, 3.8); }
+    { // the school's middle drifts to where it is going; on a route (through the gap) it keeps a steady pace from point to point
+      const dx = school.tx - school.cx, dz = school.tz - school.cz, d = Math.hypot(dx, dz) || 1e-3, step = Math.min(d, Math.max(d * 0.18, routed || school.cz > 4.6 ? .5 : 0) * dt);
+      school.cx += dx / d * step; school.cz += dz / d * step;
+      if (routed && d < .8) [school.tx, school.tz] = school.path.shift();
+    }
     let mx = 0, mz = 0, ax = 0, az = 0;
     for (const f of fish) { mx += f.x; mz += f.z; ax += f.vx; az += f.vz; }
     const n = fish.length || 1; mx /= n; mz /= n; ax /= n; az /= n;
@@ -1471,6 +1513,8 @@ function stepSea(dt, now) {
       }
       const [sx, sz] = splashFear(f.x, f.z, now);
       if (sx || sz) { fear = Math.max(fear, Math.min(1, Math.hypot(sx, sz))); fx += sx * 16; fz += sz * 16; }
+      // between the stones there is only room to go through in a line
+      { const g = Math.min(1, Math.max(0, (f.z - 6.6) / .8)); if (g > 0) { fx = fx * (1 - g) + ((SEAMAP.gap.x - f.x) * 5 - f.vx * 2) * g; fz += (school.cz - f.z) * .25 * g; } }
       f.vx += fx * dt; f.vz += fz * dt;
       const sp = Math.hypot(f.vx, f.vz), max = 0.55 + fear * 2.6, min = 0.22;
       const k = sp > max ? max / sp : sp < min ? min / (sp + 1e-6) : 1;
@@ -1478,11 +1522,11 @@ function stepSea(dt, now) {
       { const hd = Math.atan2(f.vz, f.vx), dh = Math.abs(((hd - (f.hd ?? hd) + 9.42478) % 6.28318) - 3.14159);
         f.hd = hd; f.flash = Math.max((f.flash || 0) * Math.exp(-dt * 5), Math.min(.9, dh / Math.max(dt, .001) * .12)); }
       f.x += f.vx * dt; f.z += f.vz * dt;
-      f.z = Math.max(1.35, Math.min(4.6, f.z));
+      f.z = Math.max(1.35, school.cz > 4.3 || f.z > 4.7 ? f.z : Math.min(4.6, f.z));
       f.ph += dt * (6 + sp * 9);
       f.glow = Math.max(f.glow * Math.exp(-dt * 2), Math.min(1, (sp - 0.6) * 0.6));
     }
-    if (school.leaving && Math.abs(mx) > halfWidth(mz) + 1.5) { school.active = false; fish.length = 0; nextSchool = now + rand(25, 70); }
+    if (school.leaving && (Math.abs(mx) > halfWidth(mz) + 1.5 || mz > 17)) { school.active = false; fish.length = 0; school.path = []; nextSchool = now + rand(25, 70); }
   }
   if (shark) {
     const s = shark;
@@ -1507,12 +1551,18 @@ function stepSea(dt, now) {
         if ((d < 0.3 && !s.catches) || now > s.until) { s.mode = "leave"; s.until = now + 20; }
       }
     } else {
+      const cruise = s.shake !== undefined ? 0.8 : 1.4;   // after a catch it cruises off slowly
       s.mode = "leave";
-      const dir = Math.sign(s.vx) || 1, cruise = s.shake !== undefined ? 0.8 : 1.4;   // after a catch it cruises off slowly
-      s.vx += (dir * cruise - s.vx) * Math.min(1, dt * 0.8); s.vz *= 1 - Math.min(1, dt);
+      if (!s.left) {
+        s.left = true;
+        // off to the side over the flat, or (if nothing is in the way) out across the channel and away through the gap
+        const G = SEAMAP.gap; if ((Math.random() < .5 || params.get("shark") === "gap") && !(school.active && school.cz > 4.6)) { s.route = [[s.x, s.z], [G.x + Math.sign(s.x - G.x || 1) * .6, 5.4], [G.x, 7.4], [G.x, 10], [G.x, 13], [G.x, 24]]; s.wi = 1; }
+      }
+      if (s.route) { if (follow(s, dt, cruise, 1.6)) shark = null; }
+      else { const dir = Math.sign(s.vx) || 1; s.vx += (dir * cruise - s.vx) * Math.min(1, dt * 0.8); s.vz *= 1 - Math.min(1, dt); }
     }
     const [sx, sz] = splashFear(s.x, s.z, now); s.vx += sx * 3 * dt; s.vz += sz * 3 * dt;
-    s.x += s.vx * dt; s.z = Math.max(1.6, Math.min(4.4, s.z + s.vz * dt));
+    if (!s.route) { s.x += s.vx * dt; s.z = Math.max(1.6, Math.min(4.4, s.z + s.vz * dt)); }
     s.ph += dt * (3 + Math.hypot(s.vx, s.vz) * 2.5);
     if (s.shake > 0) { s.ph += dt * 9 * s.shake; s.shake -= dt; }   // a head shake after the catch
     if (s.meal) stepMeal(s, now, dt);
@@ -1521,26 +1571,18 @@ function stepSea(dt, now) {
       s.nextWake = now + .8; const sv = Math.hypot(s.vx, s.vz) || 1;
       drops.push([s.x - s.vx / sv * .1, s.z - s.vz / sv * .1, clock, 0.22]); if (drops.length > MAX_DROPS) drops.shift();
     }
-    if (s.mode === "leave" && Math.abs(s.x) > halfWidth(s.z) + 2.5) shark = null;
+    if (s.mode === "leave" && !s.route && Math.abs(s.x) > halfWidth(s.z) + 2.5) shark = null;
   }
   if (whale) {
-    whale.x += whale.vx * dt; whale.z += whale.vz * dt; whale.ph += dt * 0.9;
+    const done = follow(whale, dt, .42, .5); whale.ph += dt * 0.9;
     whale.depth = -0.445 + 0.015 * Math.sin(now * .25);               // its big first dorsal fin cuts the surface
-    if (Math.abs(whale.x) > halfWidth(whale.z) + 5 && Math.sign(whale.x) === Math.sign(whale.vx)) whale = null;
+    if (done) whale = null;
   }
   for (let i = dolphins.length - 1; i >= 0; i--) {
     const d = dolphins[i];
-    const [sx, sz] = splashFear(d.x, d.z, now); d.vz += sz * 2 * dt;
-    d.vz += Math.sin(now * .3 + i * 2.1) * .015 * dt + (d.lane - d.z) * .25 * dt;   // drift a little, keep to its own lane
-    for (const o of dolphins) {                                       // never swim through a podmate
-      if (o === d) continue;
-      const ex = (d.x - o.x) / 2.4, ez = (d.z - o.z) / .7, q = ex * ex + ez * ez;
-      if (q < 1) { const push = (1 - q) * dt; d.vz += Math.sign(ez || (i % 2 - .5)) * push * .9; d.x += Math.sign(ex || 1) * push * .4; }
-    }
-    d.vz *= 1 - Math.min(1, dt * .8);
-    d.x += d.vx * dt; d.z = Math.max(1.8, Math.min(4.4, d.z + d.vz * dt)); d.ph += dt * 1.6;
+    const done = follow(d, dt, d.speed, 1.3); d.ph += dt * 1.6;
     { const br = Math.max(0, Math.sin(now * .55 + i * 1.9)); d.depth = -0.46 + 0.16 * br * br * br; }   // up to breathe now and then, the fin showing
-    if (Math.abs(d.x) > halfWidth(d.z) + 3.5 && Math.sign(d.x) === Math.sign(d.vx)) dolphins.splice(i, 1);
+    if (done) dolphins.splice(i, 1);
   }
   for (let i = flecks.length - 1; i >= 0; i--) {
     const f = flecks[i]; f.age += dt; f.x += f.vx * dt; f.z += f.vz * dt; f.vx *= 1 - Math.min(1, dt * 1.6); f.vz *= 1 - Math.min(1, dt * 1.6);
@@ -1866,6 +1908,7 @@ function drawSeaLayer() {
   if (any3d || reefOn()) gl.clear(gl.DEPTH_BUFFER_BIT);
   if (reefOn()) REEF.drawReef(lgt);
   for (const [a, name] of list) {
+    if (SEAMAP.deep(a.x, a.z) > .5) continue;              // over the channel the bottom is too far down to take a shadow
     if (meshes[name]) { if (shadowLook[2] > .01) drawMesh3D(a, name, true, lgt); }
     else { gl.useProgram(seaP.prog); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.enableVertexAttribArray(seaP.a); gl.vertexAttribPointer(seaP.a, 4, gl.FLOAT, false, 0, 0); gl.uniform1i(seaP.S, 5); draw(a, name, true); }
   }
@@ -2951,13 +2994,14 @@ if (WORLD3D) {   // the tree: preview how it looks with no work, only work, only
     if (window.TREE && TREE.preview) TREE.preview(P[b.dataset.tree] ? { leaves: P[b.dataset.tree][0], flowers: P[b.dataset.tree][1] } : null);
   }));
 }
-if (params.has("dolphins")) setTimeout(() => startDolphins(clock, true), 300);
+if (params.has("dolphins")) setTimeout(() => startDolphins(clock, params.get("dolphins") === "gap" ? "gap" : true), 300);
+if (params.has("school")) setTimeout(() => startSchool(clock, "gap"), 300);
 if (params.has("whale")) setTimeout(() => startWhale(clock, true), 300);
 if (params.has("fish")) setTimeout(() => startSchool(clock, true), 300);
 if (params.has("shark")) setTimeout(() => startShark(clock), 300);
 if (params.has("catch")) setTimeout(() => startShark(clock, true), 300);
 if (params.has("controls")) document.getElementById("controls").open = true;
-if (params.has("debug")) window.__island = { get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
+if (params.has("debug")) window.__island = { school, startShark: (c) => startShark(clock, c), ahead(sec) { for (let t = 0; t < sec; t += 1 / 30) { clock += 1 / 30; stepSea(1 / 30, clock); } }, get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
 
 // header options for keeda to choose between: ?header=a (name and a line), b (ideas, in italic glass), c (a quiet mark)
 { const h = params.get("header") || "c", wm = document.querySelector(".wordmark"), mw = document.querySelector(".mywork");
