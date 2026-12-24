@@ -642,9 +642,10 @@ vec4 nz(vec3 p){ p = fract(p); float z = p.z * 64., z0 = floor(z), f = z - z0, z
 vec4 nzc(vec3 p){ p = fract(p); float z0 = floor(p.z * 64.);
   return texture2D(N3, (vec2(mod(z0, 8.), floor(z0 / 8.)) + p.xy * (63. / 64.) + .5 / 64.) * .125); }
 // how much cloud there may be at a point: the shelf is a low wedge at the leading edge, the deck with its towers stands behind it
+const float SKW = .70;                                                      // how far askew the front comes at us: its right-hand end leads, so it sweeps across the sky
 float volCov(vec3 p, out float d, out float hf, out float sh, out float back){
-  float bow = min(.014 * p.x * p.x, 6.) + .30 * p.x * VOL.z;                // the front bows away at the sides, and comes at us a little askew
-  d = p.z - VOL.x - bow; back = VOL.y - p.z + bow * .4;
+  float bow = min(.012 * p.x * p.x, 6.) - SKW * p.x;                        // the front bows away at the sides
+  d = (p.z - VOL.x - bow) * .82; back = VOL.y - p.z + bow * .4;
   back += 5. * (nzc(vec3(p.x * .045, .12, SEED * .17)).a - .5) + 16. * (nzc(vec3(p.x * .011, .52, SEED * .11)).a - .5) + 1.6 * (nzc(vec3(p.x * .21, p.y * .12, SEED * .3)).r - .6);   // the back edge is torn
   hf = 0.; sh = 0.;
   if (d < -.6 || back < 0.) return 0.;
@@ -653,15 +654,15 @@ float volCov(vec3 p, out float d, out float hf, out float sh, out float back){
   // under a wall of cloud that goes straight up into the anvil
   float wav = nzc(vec3(p.x * .022, .61, SEED * .21)).a;
   float brk = nzc(vec3(p.x * .085, p.y * .22, SEED * .4 + .3)).a;
-  float ry = p.y * (3.6 + 1.6 * wav) + wav * 9. + brk * 4.;
-  float rolls = (abs(sin(ry)) - .45) * (.22 + .5 * brk) * smoothstep(.7, 1.3, p.y) * (1. - smoothstep(2.6, 5.5, p.y));
-  float lean = .16 * max(0., p.y - .8);                                    // the wall leans back as it rises
+  float ry = p.y * (2.3 + .9 * wav) + wav * 9. + brk * 3.;
+  float rolls = (abs(sin(ry)) - .45) * (.30 + .5 * brk) * smoothstep(1., 1.6, p.y) * (1. - smoothstep(3.6, 7., p.y));
+  float lean = .22 * max(0., p.y - .8);                                    // the wall leans back as it rises
   d += rolls - lean;
   sh = 1. - smoothstep(.9, 2.4, d);
   float nose = 1. - smoothstep(0., .5, d);
-  float base = mix(1.05 + .25 * (low - .5) + .5 * (nzc(vec3(p.x * .16, .2, (p.z - VOL.w) * .16) + vec3(0., T * .002, SEED * .5)).r - .6), .62, 1. - smoothstep(.6, 3.5, d)) + .40 * nose * nose + 1.1 * (1. - smoothstep(0., 7., back)) - .30 * smoothstep(9., 2., back) * smoothstep(.5, .9, nzc(vec3(p.x * .30, .4, (p.z - VOL.w) * .30) + SEED * .7).b);   // it lifts towards its back edge, where pouches hang from it
+  float base = mix(1.55 + .30 * (low - .5) + .5 * (nzc(vec3(p.x * .16, .2, (p.z - VOL.w) * .16) + vec3(0., T * .002, SEED * .5)).r - .6), .92, 1. - smoothstep(.6, 3.5, d)) - .34 * (1. - smoothstep(.5, 4., d)) * smoothstep(.45, .8, nzc(vec3(p.x * .45, .3, (p.z - VOL.w) * .45) + SEED * .9).r) + .40 * nose * nose + 1.1 * (1. - smoothstep(0., 7., back)) - .30 * smoothstep(9., 2., back) * smoothstep(.5, .9, nzc(vec3(p.x * .30, .4, (p.z - VOL.w) * .30) + SEED * .7).b);   // it lifts towards its back edge, where pouches hang from it
   float twr = nzc(vec3(p.x * .055, .83, (p.z - VOL.w) * .055) + SEED * .29).a;   // towers of different heights
-  float top = 6.5 + 9. * smoothstep(.25, .75, twr) * smoothstep(0., 4., d + 1.) + 2. * low;
+  float top = 10.5 + 5.5 * smoothstep(.25, .75, twr) * smoothstep(0., 4., d + 1.) + 2. * low;
   hf = (p.y - base) / (top - base);
   if (hf <= 0. || hf >= 1.) return 0.;
   float g = smoothstep(0., .012 + .02 * sh, hf) * smoothstep(1., .62, hf);
@@ -670,25 +671,27 @@ float volCov(vec3 p, out float d, out float hf, out float sh, out float back){
 float volDens(vec3 p, bool fine, out float hf){
   float d, sh, back; float cov = volCov(p, d, hf, sh, back); if (cov <= 0.) return 0.;
   vec3 w = vec3(p.x, p.y, p.z - VOL.w);
-  vec3 q = mix(w * .17, vec3(w.x * .035, w.y * .9, w.z * .30), sh * (1. - smoothstep(2.4, 5., p.y))) + vec3(T * .0012, -T * .0006, SEED * .37);
+  float al = (w.x - SKW * w.z) * .82, ac = (SKW * w.x + w.z) * .82;        // along the front, and across it (the way the storm is travelling)
+  vec3 q = mix(w * .11, vec3(al * .16, w.y * .4, ac * .034), (1. - sh) * (1. - smoothstep(1.5, 2.8, p.y)) * .8);   // the deck's underside is combed out along its travel
+  q = mix(q, vec3(al * .012, w.y * .16, ac * .10), sh * (1. - smoothstep(2.8, 5.5, p.y))) + vec3(T * .0012, -T * .0006, SEED * .37);   // the shelf is laid down in long smooth layers
   float n = fine ? nz(q).r : nzc(q).r;
   n = clamp((n - mix(.30, .42, sh)) / .45, 0., 1.);
   float dn = clamp((n - (1. - cov)) / max(cov, .01), 0., 1.);
-  if (fine) { float e = nz(w * .21 + vec3(0., T * .004, SEED)).g; float er = (1. - e) * .50 * (1. - dn * .8) / (1. + .03 * p.z); dn = clamp((dn - er) / (1. - er), 0., 1.); }
+  if (fine) { float e = nz(w * .13 + vec3(0., T * .004, SEED)).g; float er = (1. - e) * .26 * (1. - dn * .8) / (1. + .03 * p.z); dn = clamp((dn - er) / (1. - er), 0., 1.); }
   dn = smoothstep(0., .55, dn);
   return dn;
 }
 vec4 volSky(vec2 v, float day){
   float h = HZ - v.y; if (h <= 0. || VOL.z < .5) return vec4(0.);
   vec3 rd = normalize(vec3((v.x - .5) * A, h * F, 1.));
-  float s0 = max(max(0., (VOL.x - .6) / max(rd.z - .30 * rd.x, .05)), .45 / max(rd.y, 1e-3)), s1 = min((VOL.y + 4.) / rd.z, 17. / max(rd.y, 1e-3));
+  float s0 = max(max(0., (VOL.x - .8) / max(rd.z + SKW * rd.x, .05)), .45 / max(rd.y, 1e-3)), s1 = min((VOL.y + 13.) / max(rd.z + .28 * rd.x, .05), 17. / max(rd.y, 1e-3));
   s1 = min(s1, s0 + 34.);
-  if (s1 <= s0) return vec4(0.);
   vec3 L = normalize(vec3(.6 * (SDIR.x < 0. ? -1. : 1.), .72, -.25));
-  float jit = h21(v * vec2(1913., 1117.)), tr = 1., hf, hf2;
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), tr = 1., hf, hf2;
   vec3 col = vec3(0.);
   vec3 gapC = mix(HAZE, AMB, .5) * vec3(.74, .80, .90) * .34, skyC = mix(vec3(dot(AMB, vec3(.33))), mix(AMB, HAZE, .35), .55) * vec3(.80, .88, 1.) * .78;
   // long strides through clear air; on meeting cloud, step back and go on in short ones, so its surface is found exactly
+  vec3 glowC = HAZE * .80 + SUNC * .20 * (.3 + .7 * day);
   float s = s0 + .12 * jit, fine = 0.;
   for (int i = 0; i < 120; i++) {
     if (s > s1 || float(i) > 50. + 70. * LOD) break;
@@ -699,31 +702,38 @@ vec4 volSky(vec2 v, float day){
     if (dn <= .01) fine -= 1.; else fine = 6.;
     s += ds;
     if (dn > .01) {
-      float od = volDens(p + L * .3, false, hf2) * .5 + volDens(p + L * .9, false, hf2) * .8 + volDens(p + L * 2.2, false, hf2) * 1.6;
-      float nearF = (p.z - VOL.x) < (VOL.y - p.z) ? -1. : 1.;                       // the open sky is at whichever edge is nearer
-      vec3 U = normalize(vec3(0., .16, nearF)), G = normalize(vec3(0., -.34, nearF));
-      float ou = volDens(p + U * .16, false, hf2) * .25 + volDens(p + U * .5, false, hf2) * .5; ou += LOD > .75 ? volDens(p + U * 1.3, false, hf2) : ou * 1.3;
-      float og = volDens(p + G * .35, false, hf2) * .6 + volDens(p + G * 1.2, false, hf2) * 1.3;
-      float tsun = exp(-od * 2.4), tsky = exp(-ou * 3.2), tgap = exp(-og * 1.7);
-      // the anvil spreads far ahead of the shelf, high up: everything under it is in its shade
-      tsun *= max(max(smoothstep(3.5, 8.5, p.y) * .9, smoothstep(9., 30., VOL.x)), smoothstep(7., 1., VOL.y - p.z));
-      float deep = 1. - .6 * smoothstep(1.2, 7., p.y) * smoothstep(1., 7., VOL.y - p.z);                                 // under the anvil the wall darkens as it climbs
-      vec3 c = SUNC * tsun * (.70 + .45 * day) + (skyC * tsky * .62 + gapC * tgap) * deep + AMB * vec3(.035, .045, .07);
-      c = mix(c, HAZE * .92, 1. - exp(-s * .017));
-      float a = 1. - exp(-dn * ds * 3.6);
+      // under the anvil no sun reaches the shelf: its light is the open sky ahead of it (or behind it, once it has passed),
+      // coming in low, so each roll shades the one above it; and from below, the bright gap along the horizon
+      bool ahead = (p.z - VOL.x) < (VOL.y - p.z);
+      vec3 O = ahead ? vec3(-SKW, 0., -1.) * .82 : vec3(0., 0., 1.);
+      vec3 K = normalize(O + vec3(0., .18, 0.)), G = normalize(O + vec3(0., -.4, 0.));
+      float ok = volDens(p + K * .35, false, hf2) * .7 + volDens(p + K * 1.3, false, hf2) * 1.5;
+      float og = volDens(p + G * .9, false, hf2);
+      float tk = exp(-ok * 2.6), tg = exp(-og * 1.6), tsun = 0.;
+      float gate = max(.6 * smoothstep(26., 48., VOL.x), smoothstep(7., 1., VOL.y - p.z));   // the anvil's shade
+      if (gate > .02) tsun = gate * exp(-(volDens(p + L * .5, false, hf2) * .8 + volDens(p + L * 1.8, false, hf2) * 1.8) * 2.4);
+      float stk = nzc(vec3((p.x - SKW * (p.z - VOL.w)) * .016, p.y * .55, (SKW * p.x + p.z - VOL.w) * .13) + SEED * .3).a;   // long pale streaks along the front
+      float deep = 1. - .88 * smoothstep(2.2, 7., p.y) * (1. - gate);
+      vec3 c = skyC * vec3(.55, .74, 1.12) * .11 + skyC * vec3(.82, .92, 1.08) * tk * (.14 + .44 * stk) * deep + gapC * tg * .8 + SUNC * tsun * (.50 + .36 * day);
+      { float und = 1. - smoothstep(1.4, 3.2, p.y); c = mix(c, mix(HAZE * .92, glowC, und), 1. - exp(-s * mix(.012, .030, und))); }                           // far off, under the storm, the air is full of the light coming in beneath it
+      float a = 1. - exp(-dn * ds * 2.2);
       col += tr * a * c; tr *= 1. - a;
       if (tr < .02) break;
     }
   }
   // the anvil itself: a high, thin, fibrous sheet that reaches us long before the shelf does and dims the sky
-  { float sa = 12. / max(rd.y, 1e-3); vec3 pa = rd * sa; float da = pa.z - VOL.x - .02 * pa.x * pa.x, ba = VOL.y - pa.z;
-    float fib = nz(vec3(pa.x * .018, .5, (pa.z - VOL.w) * .045) + vec3(T * .0006, 0., SEED * .2)).a * .6 + nz(vec3(pa.x * .05, .2, (pa.z - VOL.w) * .16) + SEED * .3).g * .4;
-    da -= .30 * pa.x;
-    float an = smoothstep(-1.3, -.05, da / max(pa.z, 1.) + (fib - .5) * 1.1) * smoothstep(-2., 8., ba);
-    an = clamp(an * an * (.10 + 1.5 * fib * fib), 0., 1.) * .86;
-    vec3 ac = mix(AMB * .62 + SUNC * .34 * (.4 + .6 * day), skyC * .42, smoothstep(-22., 0., da));   // bright and milky at its thin edge, slate where it thickens
-    ac = mix(ac, HAZE * .92, 1. - exp(-sa * .022));
-    col += tr * an * ac; tr *= 1. - an; }
+  { float sa = 12. / max(rd.y, 1e-3); vec3 pa = rd * sa, wa = vec3(pa.x, 0., pa.z - VOL.w);
+    float dA = (pa.z - VOL.x + SKW * pa.x - min(.012 * pa.x * pa.x, 6.)) * .82, ba = VOL.y - pa.z - .28 * pa.x;
+    float al = (wa.x - SKW * wa.z) * .82, ac = (SKW * wa.x + wa.z) * .82;
+    float fib = nz(vec3(al * .06, .5, ac * .011) + vec3(T * .0006, 0., SEED * .2)).a * .6 + nz(vec3(al * .17, .2, ac * .035) + SEED * .3).g * .4;   // combed out along its travel
+    float an = smoothstep(-36., -8., dA + (fib - .5) * 30.) * smoothstep(-2., 8., ba);
+    an = clamp(an * (.30 + 1.1 * fib * fib), 0., 1.) * .82;
+    vec3 ac3 = mix(AMB * .62 + SUNC * .34 * (.4 + .6 * day), skyC * vec3(.8, .9, 1.1) * (.26 + .40 * fib * fib), smoothstep(-30., -6., dA));   // bright and milky at its thin edge, slate where it thickens
+    ac3 = mix(ac3, HAZE * .92, 1. - exp(-sa * .022));
+    col += tr * an * ac3; tr *= 1. - an; }
+  { float dg = (60. * rd.z - VOL.x + SKW * 60. * rd.x) * .82;                 // is the horizon that way under the storm yet?
+    float gl = smoothstep(-4., 8., dg) * smoothstep(-2., 10., VOL.y - 6.) * smoothstep(.10, .03, h);     // whatever the march did not reach, low down, is the far underside
+    col += tr * gl * mix(skyC * .2, glowC, 1. - exp(-.030 * 1.5 / max(rd.y, 1e-3))); tr *= 1. - gl; }
   float fl = length(vec2((v.x - FLASH.x) * A, v.y - FLASH.y));
   col += vec3(.62, .68, .95) * FLASH.z * exp(-fl * 3.5) * (1. - tr) * .5;
   return vec4(col, 1. - tr);
@@ -1425,7 +1435,7 @@ const stormSky = { ready: 0, amount: 0, near: .01 };
 // few milliseconds, the first time a storm needs it (building it in JavaScript held a phone up for seconds).
 const volNoise = { ready: 0 }; let volWas = false, volFrame = 0;
 // where the coded cloud is: its leading edge reaches us at t .46, its back edge at .94 (distances in cloud-base heights)
-function volZ(t) { return [t < .46 ? 205 * Math.pow(.46 - t, 1.6) - .03 : -.03 - (t - .46) * 60, t < .94 ? 205 * Math.pow(.94 - t, 1.6) : -(t - .94) * 60]; }
+function volZ(t) { return [t < .46 ? 320 * Math.pow(.46 - t, 2.2) - .03 : -.03 - (t - .46) * 60, t < .94 ? 205 * Math.pow(.94 - t, 1.6) : -(t - .94) * 60]; }
 const VOL_NOISE_FRAG = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -1475,7 +1485,7 @@ function stormCover(y, x) {
   if (codeSky) {   // the coded cloud is a slab in the world: the moon is hidden where its line of sight passes through the slab
     const t = stormSky.t || 0; if (t <= 0 || t >= 1) return 0;
     const r = Math.max(.001, (HZ - y) * F), [zF, zB] = volZ(t);
-    return 1.4 / r < zB - 3 && 6 / r > zF + .6 + .3 * ((x == null ? .5 : x) - .5) * A * 6 / r ? 1 : 0; }
+    return 1.4 / r < zB - 3 && 6 / r > zF + .6 - .7 * ((x == null ? .5 : x) - .5) * A * 6 / r ? 1 : 0; }
   if (!stormSky.ready || stormSky.amount < .5 || params.has("procstorm")) return storm.level;
   const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   const t = stormSky.t || 0, hm = HZ - y, backY = HZ + .28 - ss(.78, 1, t) * (HZ + .70);
@@ -1491,7 +1501,7 @@ function sizeCanvases() {
   const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A * (1 + EXT));
   if (worldCanvas.width !== wW || worldCanvas.height !== wH) { worldCanvas.width = wW; worldCanvas.height = wH; }
   worldCanvas.style.height = (100 * (1 + EXT)).toFixed(3) + "%";
-  const cW = Math.round(Math.min(px * cloudQuality, typeof codeSky !== "undefined" && codeSky && storm.t >= 0 ? (innerWidth < 820 ? 480 : 900) : 1600)),   // the marched storm cloud is soft, and dear: fewer pixels while it is up
+  const cW = Math.round(Math.min(px * cloudQuality, typeof codeSky !== "undefined" && codeSky && storm.t >= 0 ? (innerWidth < 820 ? 720 : 1280) : 1600)),   // the marched storm cloud is soft, and dear: fewer pixels while it is up
    cH = Math.round(cW / A * (1 + cloudExt));
   if (cloudCanvas.width !== cW || cloudCanvas.height !== cH) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
 }
