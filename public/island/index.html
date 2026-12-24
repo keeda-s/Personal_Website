@@ -656,7 +656,7 @@ float volCov(vec3 p, out float d, out float hf, out float sh, out float back){
   // under a wall of cloud that goes straight up into the anvil
   float wav = nzc(vec3(p.x * .022, .61, SEED * .21)).a;
   float brk = nzc(vec3(p.x * .085, p.y * .22, SEED * .4 + .3)).a;
-  float ry = p.y * (2.3 + .9 * wav) + wav * 9. + brk * 3.;
+  float ry = p.y * (2.3 + .9 * wav) + wav * 9. + brk * 5.5;
   float far = max(smoothstep(14., 42., p.z), smoothstep(7., 22., p.z) * smoothstep(4., 0., VOL.x));                                   // far off, shapes smaller than a stride only shimmer: smooth them away
   float rolls = (abs(sin(ry)) - .45) * (.30 + .5 * brk) * smoothstep(1., 1.6, p.y) * (1. - smoothstep(3.6, 7., p.y)) * (1. - .8 * far) * smoothstep(.35, .85, VOL.w);
   gRy = ry;
@@ -711,7 +711,7 @@ vec4 volSky(vec2 v, float day){
   float fgl; { vec2 fd = vec2((v.x - FLASH.x) * A, v.y - FLASH.y); fgl = FLASH.z * exp(-dot(fd, fd) * 9.); }
   // seen from beneath, the storm's far reaches are one soft gradient: slate above, glowing towards the horizon. Marched cloud melts into it with distance.
   vec3 farC = mix(skyC * .2, glowC, 1. - exp(-.045 / max(rd.y, 1e-3))); float farK = smoothstep(6., 0., VOL.x) * smoothstep(-2., 10., VOL.y - 6.);
-  float s = s0 + .04 * jit, fine = 0.;
+  float s = s0 + .04 * jit, fine = 0.; vec4 pS = vec4(0.); vec3 wS = vec3(0.);
   for (int i = 0; i < 120; i++) {
     if (s > s1 || float(i) > 50. + 70. * LOD) break;
     vec3 p = rd * s; float dn = volDens(p, true, hf), ryP = gRy;
@@ -735,31 +735,45 @@ vec4 volSky(vec2 v, float day){
       float deep = 1. - .88 * smoothstep(2.2, 7., p.y) * (1. - gate);
       float stD = nzc(vec3((p.x - SKW * (p.z - VOL.x)) * .11, (SKW * p.x + p.z - VOL.x) * .021, .3) + SEED * .6).a;   // and under the deck, streaks along its travel
       // each layer of the shelf is a lip: its upper side catches the open sky, its edge is the brightest line, and beneath it is shadow
-      float inR = smoothstep(1., 1.7, p.y) * (1. - smoothstep(3.8, 6.6, p.y)) * (ahead ? 1. : 0.) / (1. + s * .03);
+      float inR = smoothstep(1., 1.7, p.y) * (1. - smoothstep(3.8, 6.6, p.y)) * (ahead ? 1. : 0.) / (1. + s * .03) * smoothstep(.45, .9, VOL.w);   // (the young cloud has no layers yet)
       float sn = sin(ryP), lipUp = .5 - .5 * cos(ryP) * sign(sn), rim = pow(abs(sn), 10.) ;
-      float lay = mix(1., .30 + 1.1 * lipUp * lipUp + 1.6 * rim, inR);
+      // light does not fall evenly on the shelf: it gets in through breaks, in great patches, so some layers blaze and others sit in deep shade
+      float alS = (p.x - SKW * (p.z - VOL.x)) * .82, acS = (SKW * p.x + p.z - VOL.x) * .82;
+      float lit = smoothstep(.36, .70, nzc(vec3(alS * .024 + T * .0007, acS * .034 + p.y * .05, .64) + SEED * .71).a);
+      float keyL; { float k = (alS - (fract(SEED * 7.31) - .5) * 14.) / 10.; keyL = exp(-k * k); lit = clamp(lit * .65 + .95 * exp(-k * k) * smoothstep(1.3, 2.4, p.y) * (1. - smoothstep(4.2, 6.5, p.y)), 0., 1.); }   // and one broad reach of it takes the light full on
+      float lay = mix(1., .10 + 2.7 * lipUp * lipUp * (.14 + 1.7 * lit) + 2.0 * rim * (.22 + 1.5 * lit), inR);
       // and the skirt under the lowest layer is combed fine, across the front
       float skirt = (1. - smoothstep(1.5, 2.3, p.y)) * (ahead ? 1. : 0.) / (1. + s * .08);
       float comb = skirt > .01 ? nz(vec3((p.x - SKW * (p.z - VOL.x)) * 1.1, p.y * .35, (SKW * p.x + p.z - VOL.x) * .10) + SEED * .2).g : .5;
       lay *= mix(1., .55 + 1.0 * comb, skirt);
       vec3 c = skyC * vec3(.42, .70, 1.12) * .10
-        + skyC * mix(vec3(.60, .86, 1.06), vec3(.78, .98, 1.10), rim * inR) * tk * (.07 + .62 * stk * stk) * deep * lay
+        + skyC * mix(vec3(.50, .78, 1.08), mix(vec3(.58, .98, 1.10), vec3(1.0, 1.04, 1.0), lit * .4), max(rim, lit * lipUp) * inR) * tk * (.07 + .62 * stk * stk) * deep * lay
         + (mix(gapC, glowC * .5, .5) * (ahead ? 1. : 1.9) + (ahead ? 0. : .16 * day) * SUNC) * tg * (.35 + 1.5 * stD * stD) * mix(1., .6 + .9 * comb, skirt) + SUNC * tsun * (.50 + .36 * day) + vec3(.010, .013, .022)
         + (1. - day) * vec3(.030, .042, .075) * (tk * (.25 + 1.3 * stk * stk) * deep * lay + tg * stD * .8 + .22);   // at night it still shows, by what light the sky has
       { float al2 = (p.x - SKW * (p.z - VOL.x)) * .82, ac2 = (SKW * p.x + p.z - VOL.x) * .82;
         float thin = smoothstep(.52, .78, nzc(vec3(al2 * .034, ac2 * .026, .45) + SEED * .47).a) * (1. - smoothstep(1.6, 3., p.y)) * (1. - skirt);
         c += skyC * vec3(.74, .90, 1.06) * thin * (.22 + .5 * stD) * (.25 + .75 * day);                              // where the deck is thin, daylight filters down through it
         c += glowC * .30 * tg * (1. - dn) * skirt * (ahead ? 1. : 0.);
+        c += mix(glowC, skyC * vec3(.9, 1., 1.1), .4) * lit * (1. - dn) * (1. - dn) * tk * .55 * inR;
+        c += mix(skyC * vec3(.70, 1.0, 1.16), glowC, .22) * keyL * smoothstep(2.2, 4.4, p.y) * (1. - smoothstep(5.4, 8.5, p.y)) * (ahead ? 1. : 0.) * (.10 + .42 * stk) * (.3 + .7 * day);   // and above it the cloud is thinner: light filters down and that reach glows from within
+        c += glowC * vec3(1.08, .95, .82) * exp(-og * .5) * (1. - lipUp) * (1. - lipUp) * inR * (.16 + .40 * lit) * (1. - smoothstep(1.7, 4.2, p.y));   // the bellies of the lower layers face the bright horizon and take its warm light                 // and where a lit layer thins at its edge, the light comes through it
         c *= .70 + .62 * nzc(vec3(al2 * .018, ac2 * .018 + T * .0015, .2) + SEED * .31).a;                           // the cloud's darkness is never even, and it shifts
         }
       { float und = 1. - smoothstep(1.4, 3.2, p.y); c = mix(c, mix(HAZE * .92, glowC, und), 1. - exp(-s * mix(.012, .030, und))); }                           // far off, under the storm, the air is full of the light coming in beneath it
       c = mix(c, farC, smoothstep(9., 22., s) * farK);
       c += vec3(.70, .78, 1.) * fgl * (.2 + 1.5 * dn) * (.4 + 1.2 * stk);                                              // lightning inside it lights the cloud from within, near the stroke
       float a = 1. - exp(-dn * ds * 2.2);
-      col += tr * a * c; tr *= 1. - a;
+      col += tr * a * c; pS += vec4(p, ryP) * (tr * a); wS += vec3(inR, 1., ryP * ryP) * (tr * a); tr *= 1. - a;
       if (tr < .02) break;
     }
   }
+  // each layer of the shelf is itself laid down in many finer ones, wavering along it. The march blurs anything that fine,
+  // so they are drawn where the eye meets the cloud, from the same phase that shapes the layers.
+  if (wS.x > .002) { pS /= wS.y; float wk = wS.x / wS.y, aS = (pS.x - SKW * (pS.z - VOL.x)) * .82, cS = (SKW * pS.x + pS.z - VOL.x) * .82;
+    vec4 m = nz(vec3(aS * .05, cS * .06, pS.y * .25) + SEED * .5);
+    float ph = pS.w + 1.3 * m.a, f1 = .5 + .5 * sin(ph * 7. + 6. * m.g), f2 = .5 + .5 * sin(ph * 15. + 9. * m.a + aS * .4);
+    float nearK = (1. - smoothstep(.07, .30, wS.z / wS.y - pS.w * pS.w)) / (1. + dot(pS.xyz, pS.xyz) * .004);   // not where the eye passes one layer's edge to another behind it: there the phase is a blend, and would draw false lines
+    col *= mix(1., .66 + .46 * f1 + .26 * f1 * f2, wk * nearK); }
   // the anvil itself: a high, thin, fibrous sheet that reaches us long before the shelf does and dims the sky
   { float sa = 12. / max(rd.y, 1e-3); vec3 pa = rd * sa, wa = vec3(pa.x, 0., pa.z - VOL.x);
     float dA = (pa.z - VOL.x + SKW * pa.x - min(.012 * pa.x * pa.x, 6.)) * .82, ba = VOL.y - pa.z - .28 * pa.x;
