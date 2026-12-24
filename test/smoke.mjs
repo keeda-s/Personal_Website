@@ -78,6 +78,27 @@ async function walkAround(page, { width, height }) {
   if (home.z !== 1 || home.h !== 1 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
 }
 
+// The painting is a picture from the front, so a flick of any speed may only lean it, during the drag and while it glides on.
+async function flickPainting(page, { width, height }) {
+  const most = await page.evaluate(([w, h]) => {
+    const scene = document.getElementById("scene"), full = 2 * Math.PI
+    let most = 0
+    const step = () => { window.EXPLORE.step(1 / 60); const t = window.EXPLORE.turn; most = Math.max(most, Math.abs(t - Math.round(t / full) * full), Math.abs(t)) }
+    const send = (type, x) => scene.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77, pointerType: "touch", clientX: x, clientY: h * 0.72 }))
+    const wait = (ms) => { for (const t = performance.now(); performance.now() - t < ms; ); }
+    for (const way of [-1, 1, 1, -1]) {
+      const from = w / 2 - way * w * 0.4
+      send("pointerdown", from)
+      for (let i = 1; i <= 6; i++) { wait(8); send("pointermove", from + way * w * 0.8 * i / 6); step() }
+      send("pointerup", from + way * w * 0.8)
+      for (let i = 0; i < 60; i++) step()
+    }
+    return most
+  }, [width, height])
+  if (!(most > 0.01)) return `a flick does not lean the painting (${most})`
+  if (most > 0.066) return `a flick turns the painting ${(most * 180 / Math.PI).toFixed(0)} degrees`
+}
+
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
 const problems = []
 let browser
@@ -129,6 +150,7 @@ try {
       if (path === CODED_SEA && paintings) problems.push(`${where}: the painted sea is downloaded though it is not shown`)
       if (path === PAINTED_SEA && (!paintings || (await page.evaluate(() => window.SEACODE?.on)))) problems.push(`${where}: the painted sea is not the one shown`)
       if (path === CODED_SEA) await walkAround(page, viewport).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
+      if (path === PAINTED_SEA) await flickPainting(page, viewport).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
       if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
       await page.close()
       const probe = await browser.newPage()
