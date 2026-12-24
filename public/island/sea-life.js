@@ -6,7 +6,10 @@
 //            when your cursor ripples the water near them, at night and in a storm; a parrotfish or two going
 //            from head to head
 //   visitors a green turtle that grazes and comes up for a breath; a manta ray; moon jellies drifting at night
-//   school   a few bigger fish that come through the channel between the island's stones, turn in the shallows and go back
+//
+// The sea is not the same all round the island (SEALIFE.map, further down): a shallow reef flat in front, a dense coral
+// garden on its left edge, a drop-off into deep blue water round the left and the back, a bare sandbar on the right and
+// a seagrass meadow behind that. Each has its own life, and each animal keeps to the water it would keep to.
 //
 // It draws into the island page's own under-water layer, with the same camera as the water (one unit above the
 // surface; x across, y up, z away from us), so the page's refraction, caustics, night and storm light fall on it
@@ -14,7 +17,7 @@
 (function () {
   "use strict";
   const SL = (window.SEALIFE = { ready: false });
-  const FLOOR = -0.7;                       // the sand, below the surface
+  const FLAT = -0.7;                        // the sand of the reef flat, below the surface
   let HZ, F, A, small, ctx, prog, T = 0;
 
   // the same reef on every visit
@@ -26,6 +29,38 @@
   const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+  // ---------- the lie of the sea floor ----------
+  // One map for everybody: the coral and the animals here, the water's colour (sea-code.js) and the camera that goes
+  // under (explore.js). floor(x, z) is the height of the sand (negative: below the surface); growth(x, z) says how
+  // much coral grows there, 0 bare sand to 1 dense reef. The same two formulas again in GLSL, and they must stay the
+  // same. Seen from where the page opens: the island is at x -0.6, z 9.8.
+  //   in front        the reef flat, 0.7 deep, coral heads here and there
+  //   front left      the reef's edge: the coral garden
+  //   left and back   the drop-off, down to 3 deep: open blue water
+  //   right           a sandbar, 0.4 deep, nothing growing on it
+  //   right, behind   a seagrass meadow on the gentle slope
+  const ISLE = { x: -0.6, z: 9.8 }, BAR = { x: 6.4, z: 8.6 }, GARDEN = { x: -4.3, z: 4.9 }, BLUE = { x: -7.6, z: 13.4 }, MEADOW = { x: 6.0, z: 12.9 }, OUT = { x: -13.5, z: 9.5 };
+  // how far out over the drop-off: it runs behind the island and down its left side, swinging away from the reef flat in front
+  const edge = (x, z) => { const a = z - ISLE.z, b = -0.89 * (x - ISLE.x) + 0.45 * a - 2; return 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + 1)); };
+  const bar = (x, z) => { const ex = (x - BAR.x) / 2.6, ez = (z - BAR.z) / 2.2; return Math.exp(-ex * ex - ez * ez); };
+  const MAP = (SL.map = {
+    isle: ISLE, bar: BAR, garden: GARDEN, blue: BLUE, meadow: MEADOW, out: OUT,
+    floor: (x, z) => -(0.7 + 2.3 * ss(2.2, 6.5, edge(x, z)) - 0.32 * bar(x, z)),
+    growth(x, z) {
+      const gx = (x - GARDEN.x) / 2.6, gz = (z - GARDEN.z) / 1.9, m = edge(x, z);
+      const wall = 0.8 * ss(2.0, 3.0, m) * (1 - ss(3.8, 5.2, m)), front = 0.3 * (1 - ss(6, 8, z)) * (1 - ss(5.5, 7.5, Math.abs(x)));
+      return clamp(Math.max(Math.exp(-gx * gx - gz * gz), wall, front) * (1 - bar(x, z)), 0, 1);
+    },
+    GLSL: `float seaEdge(vec2 P){ float a = P.y - 9.8, b = -.89 * (P.x + .6) + .45 * a - 2.; return .5 * (a + b + sqrt((a - b) * (a - b) + 1.)); }
+float seaBar(vec2 P){ vec2 e = (P - vec2(6.4, 8.6)) / vec2(2.6, 2.2); return exp(-dot(e, e)); }
+float floorAt(vec2 P){ return -(.7 + 2.3 * smoothstep(2.2, 6.5, seaEdge(P)) - .32 * seaBar(P)); }
+float growthAt(vec2 P){ vec2 g = (P - vec2(-4.3, 4.9)) / vec2(2.6, 1.9); float m = seaEdge(P);
+  float wall = .8 * smoothstep(2., 3., m) * (1. - smoothstep(3.8, 5.2, m)), front = .3 * (1. - smoothstep(6., 8., P.y)) * (1. - smoothstep(5.5, 7.5, abs(P.x)));
+  return clamp(max(exp(-dot(g, g)), max(wall, front)) * (1. - seaBar(P)), 0., 1.); }
+`,
+  });
 
   // ---------- geometry ----------
   // A vertex: where it is, which way it faces, its colour and how see-through, how much it moves (sway for coral,
@@ -190,6 +225,13 @@
     }
   }
 
+  // a sea whip: one long thin rod, bowing with the surge; they stand in rows down the drop-off
+  function whip(g, R, c, h, col) {
+    const lx = (R() - 0.5) * 0.3, lz = (R() - 0.5) * 0.3, pts = [], rr = [];
+    for (let k = 0; k <= 5; k++) { const u = k / 5; pts.push([c[0] + lx * h * u * u, c[1] + h * u, c[2] + lz * h * u * u]); rr.push(h * 0.018 * (1 - 0.6 * u)); }
+    g.tube(pts, rr, 4, (u) => mix3([col[0] * 0.5, col[1] * 0.5, col[2] * 0.5], col, u), { w: (i) => [Math.pow(i / 5, 1.6) * 1.4, i * 0.5] });
+  }
+
   const STAG = [[[0.6, 0.42, 0.22], [0.95, 0.88, 0.7]], [[0.3, 0.33, 0.7], [0.75, 0.8, 1]], [[0.72, 0.32, 0.4], [1, 0.82, 0.84]], [[0.36, 0.5, 0.28], [0.85, 0.92, 0.6]]];
   const DOME = [[0.62, 0.45, 0.14], [0.36, 0.46, 0.2], [0.66, 0.36, 0.3], [0.48, 0.38, 0.56], [0.7, 0.56, 0.3]];
   const TABLE = [[0.4, 0.3, 0.16], [0.34, 0.3, 0.2], [0.42, 0.26, 0.26], [0.36, 0.34, 0.16]];
@@ -200,7 +242,12 @@
 
   // one coral head (a "bommie"): a mound of old reef rock, crusted over, with living coral crowding every part of it.
   // `rich` 0..1 says how much grows there.
+  // kind: "reef" all of it; "lite" a small one of the garden, quick to build; "deep" one on the drop-off, where it
+  // is fans, whips and sponges that reach out into the current
   function buildHead(h, seed) {
+    const lite = h.kind === "lite", deep = h.kind === "deep";
+    // it stands on the sand under it; on a slope, dug in on the uphill side
+    const FLOOR = h.fy = Math.min(MAP.floor(h.x, h.z), MAP.floor(h.x - h.r, h.z), MAP.floor(h.x + h.r, h.z), MAP.floor(h.x, h.z - h.r), MAP.floor(h.x, h.z + h.r));
     const R = rng(seed), g = new Geo(), r = h.r, c = [h.x, FLOOR, h.z], pick = (a) => a[(R() * a.length) | 0];
     const a1 = R() * 6.28, a2 = R() * 6.28, H = r * (0.34 + 0.2 * h.rich);
     // the mound's height at a point on it
@@ -214,41 +261,46 @@
     g.grid(3, 20, (u, v) => { const th = v * 6.2832, rr = r * 1.5 * u; return { p: [c[0] + Math.cos(th) * rr, FLOOR + 0.004, c[2] + Math.sin(th) * rr * 0.8], col: [0.04, 0.12, 0.14], a: [0.6, 0.5, 0.26, 0][Math.round(u * 3)] }; }, { n: [0, 1, 0] });
     const a0 = R() * 6.28;
     // table coral: tiers of plates, highest at the back, the lower ones reaching out over the sand
-    const nt = h.rich > 0.8 ? 4 : h.rich > 0.5 ? 3 : h.rich > 0.3 ? 1 : 0;
+    const nt = deep ? 2 : lite ? (h.rich > 0.5 ? 1 : 0) : h.rich > 0.8 ? 4 : h.rich > 0.5 ? 3 : h.rich > 0.3 ? 1 : 0;
     for (let k = 0; k < nt; k++) {
       const p = on(0.25 + 0.2 * k + R() * 0.1, a0 + 3.2 + k * 1.9 + R() * 0.6, 0.03), tr = r * (0.42 - 0.07 * k + R() * 0.08);
       table(g, R, p, tr, r * (0.2 + R() * 0.1), pick(TABLE));
     }
     // boulder coral, big and small
-    const nb = 2 + Math.round(h.rich * 3);
+    const nb = deep ? 1 : lite ? 1 + Math.round(h.rich * 2) : 2 + Math.round(h.rich * 3);
     for (let k = 0; k < nb; k++) {
       const p = on(k ? 0.35 + R() * 0.5 : 0.25, a0 + 0.4 + k * 2.4 + R(), 0.02), br = r * (k ? 0.1 + R() * 0.12 : 0.26 + R() * 0.08);
       boulder(g, R, p, br, br * 0.85, pick(DOME));
     }
     // staghorn thickets
-    const ns = small ? 2 : 2 + Math.round(h.rich * 3);   // the costly part, so fewer on a phone
+    const ns = deep ? 0 : lite ? 1 : small ? 2 : 2 + Math.round(h.rich * 3);   // the costly part, so fewer on a phone
     for (let k = 0; k < ns; k++) {
       const p = on(0.3 + R() * 0.45, a0 + 1.7 + k * 2.05 + R() * 0.5, 0.03), sh = r * (0.34 + R() * 0.22), [col, tip] = pick(STAG);
       staghorn(g, R, p, sh, col, tip);
       if (k === 0) h.stag = [p[0], p[1] + sh, p[2]];
     }
-    for (let k = 0; k < 1 + Math.round(h.rich * 3); k++) fingers(g, R, on(0.3 + R() * 0.55, R() * 6.28, 0.02), r * (0.14 + R() * 0.08), pick(R() < 0.5 ? DOME : SPONGE));
+    for (let k = 0; k < (lite || deep ? 1 : 1 + Math.round(h.rich * 3)); k++) fingers(g, R, on(0.3 + R() * 0.55, R() * 6.28, 0.02), r * (0.14 + R() * 0.08), pick(R() < 0.5 ? DOME : SPONGE));
     // sea fans standing off the flanks, where the surge runs past
-    if (h.rich > 0.3) for (let k = 0; k < (h.rich > 0.8 ? 3 : 2); k++) fan(g, R, on(0.55 + R() * 0.3, a0 + 4.3 + k * 2.3, 0.02), r * (0.55 + R() * 0.3), pick(FAN), (R() - 0.5) * 0.8);
-    if (h.rich > 0.5) for (let k = 0; k < 2; k++) { const p = on(0.6 + R() * 0.25, a0 + 5.6 + k * 2.9, 0.02), col = pick(SPONGE); sponge(g, R, p, r * 0.085, r * 0.3, col); sponge(g, R, [p[0] + r * 0.12, p[1] - 0.01, p[2] + 0.02], r * 0.065, r * 0.2, col); }
-    for (let k = 0; k < 2; k++) { const an = a0 + k * 3 + R(); grass(g, R, [c[0] + Math.cos(an) * r * 1.15, FLOOR, c[2] + Math.sin(an) * r * 0.9], r * (0.2 + R() * 0.1), small ? 5 : 9); }
+    if (h.rich > 0.3) for (let k = 0; k < (deep ? (small ? 3 : 4) : lite ? 1 : h.rich > 0.8 ? 3 : 2); k++) fan(g, R, on(0.55 + R() * 0.3, a0 + 4.3 + k * (deep ? 1.6 : 2.3), 0.02), r * (deep ? 0.8 + R() * 0.5 : 0.55 + R() * 0.3), pick(FAN), (R() - 0.5) * 0.8);
+    if (deep) for (let k = 0; k < (small ? 4 : 7); k++) whip(g, R, on(0.3 + R() * 0.7, R() * 6.28, 0.02), r * (0.9 + R() * 0.9), pick(R() < 0.5 ? FAN : STAG[1]));
+    if (h.rich > 0.5 && !lite) for (let k = 0; k < (deep ? 3 : 2); k++) { const p = on(0.6 + R() * 0.25, a0 + 5.6 + k * 2.9, 0.02), col = pick(SPONGE); sponge(g, R, p, r * 0.085, r * 0.3, col); sponge(g, R, [p[0] + r * 0.12, p[1] - 0.01, p[2] + 0.02], r * 0.065, r * 0.2, col); }
+    for (let k = 0; k < (deep ? 0 : lite ? 1 : 2); k++) { const an = a0 + k * 3 + R(); grass(g, R, [c[0] + Math.cos(an) * r * 1.15, FLOOR, c[2] + Math.sin(an) * r * 0.9], r * (0.2 + R() * 0.1), small ? 5 : 9); }
     const body = g.n;
-    g.grid(11, 40, (u, v) => {
+    g.grid(lite ? 8 : 11, lite ? 28 : 40, (u, v) => {
       const th = v * 6.2832, d = u * 1.12 * r, dx = Math.cos(th) * d, dz = Math.sin(th) * d * 0.8, [y, lump] = hill(dx, dz);
       const k = Math.sin(dx * 11 / r + a2) + Math.sin(dz * 14 / r + a1) + Math.sin((dx + dz) * 23 / r);
       let col = CRUST[((k + 3) * 0.83) | 0] || CRUST[0];
+      if (deep) col = mix3(col, [0.24, 0.27, 0.36], 0.45);
       col = mix3(col, [0.14, 0.14, 0.13], clamp(0.25 - lump * 0.8, 0, 0.7));
             return { p: [c[0] + dx, FLOOR + y + (u > 0.99 ? 0.006 : 0), c[2] + dz], col, a: clamp((1 - u) * 3.2, 0, 1) };   // its foot fades into the sand
     }, { wrap: true, out: [c[0], FLOOR - r, c[2]] });
     // down in among it everything is in shade
     let top = 0; for (let k = 1; k < g.f.length; k += 8) top = Math.max(top, g.f[k] - FLOOR);
+    // nothing grows to the surface: there is always water over it for a turtle to pass in
+    const most = Math.min(deep ? 1.2 : 0.46, -FLOOR - 0.24);
+    if (top > most) { const q = most / top; for (let k = 1; k < g.f.length; k += 8) g.f[k] = FLOOR + (g.f[k] - FLOOR) * q; if (h.stag) h.stag[1] = FLOOR + (h.stag[1] - FLOOR) * q; top = most; }
     for (let k = 0; k < g.n; k++) { if (k < body && g.c[k * 4 + 3] < 255) continue; const t = clamp((g.f[k * 8 + 1] - FLOOR) / (top * 0.7), 0, 1), s = 0.62 + 0.44 * t; for (let q = 0; q < 3; q++) g.c[k * 4 + q] = Math.min(255, g.c[k * 4 + q] * s); }
-    h.top = FLOOR + Math.min(top, H + r * 0.25);
+    h.top = FLOOR + Math.min(top, H + r * 0.25); h.peak = FLOOR + top;
     return g;
   }
 
@@ -275,9 +327,27 @@
     tang: { len: 0.14, bend: 0.14, speed: 0.08, h: [0.02, 0.18], range: 1.0, mesh: { h: 0.3, thick: 0.24, fork: 0.03, tail: 0.15, dorsal: 0.07, blunt: 0.6, col: (s, up) => shade([1, 0.84, 0.16], up * 0.5) } },
     butterfly: { len: 0.12, bend: 0.14, speed: 0.07, h: [0.0, 0.14], range: 0.9, mesh: { h: 0.32, thick: 0.22, fork: 0.0, tail: 0.13, dorsal: 0.06, blunt: 0.55,
       col: (s, up, part) => (s > 0.09 && s < 0.17 && !part) ? [0.08, 0.08, 0.1] : s > 0.55 ? [1, 0.8, 0.18] : shade([0.97, 0.96, 0.9], up * 0.3) } },
+    // the garden's own: blue damsels in the branches, a pair of bannerfish with their long pennants
+    damsel: { len: 0.07, bend: 0.2, speed: 0.1, h: [0.02, 0.2], range: 0.7, mesh: { h: 0.22, thick: 0.4, fork: 0.08, tail: 0.17, dorsal: 0.08, col: (s, up, part) => part === 1 || s > 0.62 ? [1, 0.82, 0.12] : shade([0.1, 0.3, 0.95], up * 0.6) } },
+    banner: { len: 0.15, bend: 0.12, speed: 0.07, h: [0.05, 0.3], range: 1.1, mesh: { h: 0.34, thick: 0.2, fork: 0.0, tail: 0.13, dorsal: 0.5, blunt: 0.55,
+      col: (s, up, part) => part === 1 || s > 0.6 ? [1, 0.84, 0.15] : (s > 0.1 && s < 0.24) || (s > 0.38 && s < 0.54) ? [0.07, 0.07, 0.09] : [0.97, 0.97, 0.94] } },
+    // along the drop-off: fusiliers, slim and fast, blue above a yellow stripe, streaming past in a ribbon
+    fusilier: { len: 0.17, bend: 0.16, speed: 0.36, mesh: { h: 0.12, thick: 0.5, fork: 0.14, tail: 0.14, dorsal: 0.04, col: (s, up, part) => part ? [0.95, 0.8, 0.2] : up > 0.45 ? [0.1, 0.42, 0.85] : up > 0.1 ? [1, 0.85, 0.2] : [0.82, 0.9, 0.96] } },
+    // out in the blue: barracuda, long and silver with dark bars, turning together in a slow wheel
+    barracuda: { len: 0.5, bend: 0.1, speed: 0.2, mesh: { h: 0.07, thick: 0.6, fork: 0.12, tail: 0.09, dorsal: 0.03, blunt: 0.5,
+      col: (s, up, part) => part ? [0.2, 0.24, 0.26] : mix3(shade([0.6, 0.68, 0.72], up), [0.16, 0.2, 0.24], up > -0.2 && Math.sin(s * 46) > 0.55 ? 0.6 : 0) } },
+    // pilot fish: banded, and never far from the whale shark's chin
+    pilot: { len: 0.24, bend: 0.14, speed: 0.4, mesh: { h: 0.12, thick: 0.5, fork: 0.12, tail: 0.13, dorsal: 0.04, col: (s, up, part) => Math.sin(s * 30 + 0.6) > 0.1 ? [0.08, 0.1, 0.16] : [0.78, 0.84, 0.9] } },
     parrot: { len: 0.34, bend: 0.12, speed: 0.13, mesh: { h: 0.2, thick: 0.5, fork: 0.02, tail: 0.15, dorsal: 0.05, blunt: 0.6,
       col: (s, up, part) => part ? [0.2, 0.5, 0.86] : mix3(shade([0.16, 0.66, 0.62], up), [0.95, 0.5, 0.6], (s < 0.2 ? 0.5 : 0) + (up < -0.3 ? 0.4 : 0) + 0.25 * (Math.sin(s * 40) * Math.sin(up * 9) > 0.3 ? 1 : 0)) } },
   };
+  // how far below its middle a fish reaches, in body lengths: belly, the fin under it, the tail's lower tip
+  for (const k in KINDS) { const m = KINDS[k].mesh; KINDS[k].below = Math.max(1.1 * m.h, m.h + 0.7 * m.dorsal, m.tail); }
+  // the lowest a fish may be so that all of it, nose to tail, is clear of the sand, whichever way the ground slopes
+  function aboveSand(f, K) {
+    const half = 0.5 * f.len, lo = Math.max(MAP.floor(f.x, f.z), MAP.floor(f.x + f.hx * half, f.z + f.hz * half), MAP.floor(f.x - f.hx * half, f.z - f.hz * half));
+    return lo + K.below * f.len + 0.012 + 0.3 * K.bend * f.len;     // and a little for the sway of its body
+  }
   function turtleMesh() {
     const g = new Geo(), A0 = { animal: true };
     const W = (u) => 0.3 * Math.pow(Math.sin(Math.PI * clamp(u * 0.94 + 0.04, 0, 1)), 0.55) * (1 - 0.25 * u);
@@ -321,6 +391,30 @@
     g.tube(pts, rr, 4, [0.1, 0.12, 0.15], { animal: true });
     return g;
   }
+  // a blue-spotted ray: a round disc that ripples along its edge, and a thin tail
+  function rayMesh() {
+    const g = new Geo();
+    const disc = (top) => (u, v) => {
+      const an = v * 6.2832, c = Math.cos(an), sn = Math.sin(an), k = Math.pow(1 - u * u, 0.6);
+      const x = 0.31 - c * 0.31 * u * (c > 0 ? 1.05 : 0.9), y = sn * 0.34 * u;
+      const spot = Math.sin(x * 47 + 1) * Math.sin(y * 43 + 2) > 0.55 && u < 0.92 ? 1 : 0;
+      const col = top ? mix3(mix3([0.56, 0.47, 0.27], [0.42, 0.36, 0.22], u), [0.12, 0.42, 0.95], spot) : [0.9, 0.88, 0.8];
+      return { p: [x, y, (top ? 0.05 * k + 0.035 * Math.exp(-(sn * u) * (sn * u) * 18) * k : -0.012 * k)], col, w: Math.pow(u, 2.5) * Math.abs(sn), lag: x * 9 };
+    };
+    g.grid(7, 20, disc(true), { wrap: true, animal: true, out: [0.3, 0, -1] });
+    g.grid(4, 20, disc(false), { wrap: true, animal: true, out: [0.3, 0, 1] });
+    const pts = [], rr = []; for (let k = 0; k <= 5; k++) { pts.push([0.56 + k * 0.088, 0, 0.012]); rr.push(0.016 * (1 - k / 5.6)); }
+    g.tube(pts, rr, 4, (u) => mix3([0.42, 0.36, 0.22], [0.2, 0.4, 0.8], u > 0.5 ? 0.6 : 0), { animal: true });
+    return g;
+  }
+  // a garden eel: it stands in its hole in the sand like a question mark, facing the current. Built standing up
+  // (its height is its "length"), so sinking it into the sand is just lowering it.
+  function eelMesh() {
+    const g = new Geo(), pts = [], rr = [];
+    for (let k = 0; k <= 8; k++) { const u = k / 8, hook = Math.pow(u, 3); pts.push([0.5 + 0.2 * hook - 0.05 * Math.sin(u * 3.1), 0, u * (1 - 0.1 * hook)]); rr.push(0.028 * (u > 0.86 ? 1.25 - (u - 0.86) * 4 : 1)); }
+    g.tube(pts, rr, 5, (u, v) => (Math.sin(u * 60) * Math.sin(v * 12.6) > 0.6 ? [0.3, 0.26, 0.2] : mix3([0.8, 0.76, 0.62], [0.96, 0.94, 0.84], u)), { animal: true });
+    return g;
+  }
   function jellyMesh() {
     const g = new Geo(), milk = [0.8, 0.9, 1];
     g.grid(16, 7, (u, v) => { const th = u * 6.2832, ph = v * 1.72, r = 0.5 * Math.sin(ph);
@@ -343,7 +437,7 @@ uniform float MODE, T;  // 0: coral, fixed in the world; 1: an animal
 uniform vec4 POS;       // x, z, heading x, heading z
 uniform vec4 BODY;      // length, swim phase, bend, depth below the surface
 uniform vec4 ANIM;      // flap height, its phase, squeeze (a jelly's bell), pitch (nose down or up)
-uniform vec4 SHAD;      // shadow on the sand: offset x, z, 1 = shadow pass
+uniform vec4 SHAD;      // shadow on the sand: offset x, z, 1 = shadow pass, how high the sand is there
 uniform vec3 LIGHT;
 varying vec4 c; varying float lit, wy;
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
@@ -365,7 +459,7 @@ void main(){
     vec2 fwd = normalize(h - n * slope), side = vec2(-fwd.y, fwd.x);
     vec2 p = POS.xy + h * (.5 - s) * len + n * bend + side * b.y * len;
     float y = (aP.z + aW.x * sin(ANIM.y - aW.y) * ANIM.x + (.5 - s) * ANIM.w) * len + BODY.w;
-    if (SHAD.z > .5) { p += SHAD.xy * (y + ${(-FLOOR).toFixed(2)}); y = ${(FLOOR + 0.01).toFixed(2)}; }
+    if (SHAD.z > .5) { p += SHAD.xy * (y - SHAD.w); y = SHAD.w + .01; }
     w = vec3(p.x, y, p.y);
     N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   }
@@ -377,9 +471,9 @@ void main(){
   c = aC;
 }`;
   const FRAG = `precision mediump float; varying vec4 c; varying float lit, wy;
-uniform vec4 K, WCOL; uniform float GLOW, FADE;
+uniform vec4 K, WCOL; uniform float GLOW, FADE, CLIP;
 void main(){
-  if (wy > 0.) discard;
+  if (wy > 0. || wy < CLIP) discard;      // nothing above the water; nothing of an eel that is down its hole
   if (K.a > 0.) { float a = K.a * c.a * FADE; gl_FragColor = vec4(K.rgb * a, a); return; }
   vec3 col = c.rgb * (.34 + .72 * lit);
   col = max(mix(vec3(dot(col, vec3(.3, .5, .2))), col, 1.3), 0.);   // the page lays water over all this; keep the colour from washing out
@@ -391,8 +485,12 @@ void main(){
   // the dark patches on the painted sea floor, in the frame (u across, v down); r in world units; rich: how much grows there
   const SPOTS = [[0.259, 0.876, 0.44, 1], [0.512, 0.866, 0.38, 0.9], [0.745, 0.838, 0.46, 1], [0.419, 0.875, 0.3, 0.55], [0.2, 0.806, 0.4, 0.7],
     [0.125, 0.815, 0.3, 0.45], [0.385, 0.8, 0.24, 0.35], [0.906, 0.868, 0.36, 0.7], [0.835, 0.8, 0.34, 0.45], [0.18, 0.757, 0.36, 0.35], [0.39, 0.765, 0.22, 0.2], [0.38, 0.955, 0.3, 0.5]];
-  const heads = [], locals = [], jellies = [], meshes = {}; let far = [];
-  let turtle = null, manta = null, nextTurtle = 0, nextManta = 0, school = null, nextSchool = 0, gl = null, U = null, born = 0, fade = 0;
+  // the drop-off's own coral heads, on the slope behind the island and down its left side: x, z, r
+  const WALL = [[-2.6, 13.3, 0.46], [-0.4, 13.6, 0.52], [1.8, 13.4, 0.42], [3.8, 13.2, 0.4], [-4.6, 12.6, 0.5], [-6.4, 10.4, 0.48], [-7.2, 8.0, 0.44], [-8.3, 6.0, 0.4]];
+  // where the fusiliers run: round and round along the drop-off, out along its lip and back a little deeper
+  const STREAM = [[4.4, 13.7], [1, 13.9], [-2, 13.8], [-4.6, 13.3], [-6.9, 10.6], [-7.7, 8], [-8.7, 5.9], [-10.1, 6.6], [-9.2, 9.6], [-7.4, 12.8], [-3.4, 15.4], [1, 15.6], [5, 15]];
+  const heads = [], locals = [], jellies = [], meshes = {}, lawns = [], tufts = [], eels = [], rays = [], stream = [], wheel = [], pilots = [];
+  let turtle = null, manta = null, nextTurtle = 0, nextManta = 0, station = null, gl = null, U = null, born = 0, fade = 0;
 
   function resident(h, kind) {
     const K = KINDS[kind], an = Math.random() * 6.28, d = Math.random() * h.r * 0.5;
@@ -408,21 +506,46 @@ void main(){
     prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT())); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     U = {}; ["aP", "aN", "aC", "aW"].forEach((k) => (U[k] = gl.getAttribLocation(prog, k)));
-    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "EYE", "TURN", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
+    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "EYE", "TURN", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
 
     // Growing the reef takes a moment of work, so it is done a piece at a time once the page is up and drawing,
     // never in the way of the first paint; when all of it is there it fades in.
-    const jobs = SPOTS.map(([u, v, r, rich], i) => () => {
-      const z = (1 - FLOOR) / (F * (v - HZ)), h = { x: (u - 0.5) * A * F * z, z, r, rich, cur: i % 2 ? 1 : -1, scareAt: rand(30, 90) };
+    // What you see when the page opens comes first (the reef flat, then the garden beside it); the sides you only
+    // see by walking round the island are grown after that.
+    const plan = SPOTS.map(([u, v, r, rich]) => { const z = (1 - FLAT) / (F * (v - HZ)); return { x: (u - 0.5) * A * F * z, z, r, rich, kind: "reef" }; });
+    const more = [], R = rng(4242);
+    for (let tries = 0, n = small ? 8 : 15; more.length < n && tries < 500; tries++) {
+      const an = R() * 6.28, d = Math.sqrt(R()), x = GARDEN.x + Math.cos(an) * d * 2.5, z = GARDEN.z + Math.sin(an) * d * 1.8, r = 0.2 + R() * 0.2, big = more.length < 3;
+      if (plan.concat(more).some((q) => Math.hypot(q.x - x, q.z - z) < (q.r + r) * 1.05)) continue;
+      more.push({ x, z, r: big ? r + 0.14 : r, rich: big ? 0.9 : 0.3 + R() * 0.4, kind: big ? "reef" : "lite" });
+    }
+    WALL.forEach(([x, z, r]) => more.push({ x, z, r, rich: 0.8, kind: "deep" }));
+    const grow = (h, i) => () => {
+      Object.assign(h, { cur: i % 2 ? 1 : -1, scareAt: rand(30, 90), t0: 0 });
       h.buf = buildHead(h, 7919 * (i + 3)).upload(gl);
       heads.push(h);
-    });
-    jobs.push(() => { far = heads.slice().sort((p, q) => q.z - p.z); });
+      if (SL.ready) settle(h, i);
+    };
+    const jobs = plan.map(grow);
     Object.keys(KINDS).forEach((k) => jobs.push(() => (meshes[k] = fishMesh(KINDS[k].mesh).upload(gl))));
-    jobs.push(() => { meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl); });
+    jobs.push(() => { meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl); meshes.ray = rayMesh().upload(gl); meshes.eel = eelMesh().upload(gl); });
     jobs.push(() => populate(o));
+    more.forEach((h, i) => jobs.push(grow(h, plan.length + i)));
+    jobs.push(() => { station = heads[plan.length] || heads[0]; });
+    // the meadow: a few hundred blades of seagrass, in three lawns so each is one draw
+    for (let k = 0; k < (small ? 2 : 3); k++) jobs.push(() => {
+      const g = new Geo(), Rm = rng(911 + k);
+      for (let i = 0; i < (small ? 16 : 24); i++) {
+        const an = Rm() * 6.28, d = Math.sqrt(Rm()), x = MEADOW.x + Math.cos(an) * d * 2.7, z = MEADOW.z + Math.sin(an) * d * 1.9, y = MAP.floor(x, z);
+        grass(g, Rm, [x, y, z], 0.16 + Rm() * 0.12, small ? 7 : 10);
+        if (i < 5) tufts.push({ x, z, r: 0.3, top: y + 0.06, fy: y });
+      }
+      lawns.push({ x: MEADOW.x, z: MEADOW.z, r: 3, buf: g.upload(gl), t0: 0 });
+    });
+    jobs.push(() => wider());
     const idle = (f) => setTimeout(f, 50);
     const next = () => { const j = jobs.shift(); if (!j) return; try { j(); } catch (e) { console.warn("reef", e); return; } idle(next); };
+    SL.rush = () => { while (jobs.length) jobs.shift()(); };          // all of it at once: for tests
     const begin = () => setTimeout(next, 900);
     if (document.readyState === "complete") begin(); else window.addEventListener("load", begin, { once: true });
   };
@@ -433,29 +556,120 @@ void main(){
     for (let k = 0; k < 2; k++) locals.push(resident(heads[1], "butterfly"));
     for (let k = 0; k < (small ? 1 : 2); k++) {
       const h = heads[k * 2];
-      locals.push({ kind: "parrot", roam: true, len: KINDS.parrot.len * rand(0.85, 1.1), x: h.x + (k ? 6 : -6), y: FLOOR + 0.35, z: h.z, vx: 0, vy: 0, vz: 0, hx: 1, hz: 0, h, ph: 0, until: 0, vis: 1, pitch: 0 });
+      locals.push({ kind: "parrot", roam: true, len: KINDS.parrot.len * rand(0.85, 1.1), x: h.x + (k ? 6 : -6), y: FLAT + 0.35, z: h.z, vx: 0, vy: 0, vz: 0, hx: 1, hz: 0, h, ph: 0, until: 0, vis: 1, pitch: 0 });
     }
     SL.ready = true;
   }
+  // who moves in when a head of the garden or the drop-off has grown
+  function settle(h, i) {
+    const n = (k) => (small ? Math.ceil(k * 0.6) : k);
+    if (h.kind === "deep") { if (i % 3 === 0) for (let k = 0; k < 2; k++) locals.push(resident(h, "banner")); for (let k = 0; k < n(3); k++) locals.push(resident(h, "anthias")); return; }
+    const kind = ["damsel", "chromis", "anthias"][i % 3];
+    for (let k = 0; k < n(h.kind === "reef" ? 7 : 3); k++) locals.push(resident(h, kind));
+    if (h.kind === "reef") for (let k = 0; k < n(4); k++) locals.push(resident(h, "damsel"));
+  }
+  // the life of the other sides: eels and rays on the sandbar, fusiliers along the drop-off, barracuda out in the blue,
+  // pilot fish waiting for their whale shark
+  function wider() {
+    for (let k = 0; k < (small ? 12 : 22); k++) {
+      const an = rand(0, 6.28), d = Math.sqrt(Math.random()), x = BAR.x + 0.3 + Math.cos(an) * d * 1.5, z = BAR.z - 0.2 + Math.sin(an) * d * 1.1;
+      eels.push({ x, z, fy: MAP.floor(x, z), len: rand(0.17, 0.26), up: 1, wait: 0, ph: rand(0, 6.28), y: 0, hx: 1, hz: 0 });
+    }
+    for (let k = 0; k < (small ? 1 : 2); k++) {
+      const x = BAR.x + (k ? 1.4 : -1.3), z = BAR.z + (k ? 0.9 : -0.6);
+      rays.push({ x, z, tx: x, tz: z, y: MAP.floor(x, z) + 0.012, hx: k ? -1 : 1, hz: 0.3, len: rand(0.5, 0.62), ph: 0, flap: 0, speed: 0, state: "rest", until: T + rand(8, 25) });
+    }
+    for (let k = 0, n = small ? 10 : 18; k < n; k++) stream.push({ kind: "fusilier", len: KINDS.fusilier.len * rand(0.85, 1.15), lag: (k / n) * 0.5 + rand(0, 0.03), side: rand(-1, 1), dy: rand(-0.3, 0.1), ph: rand(0, 6.28), x: STREAM[0][0], z: STREAM[0][1], y: -0.6, hx: -1, hz: 0, vis: 0 });
+    for (let k = 0, n = small ? 12 : 22; k < n; k++) wheel.push({ kind: "barracuda", len: KINDS.barracuda.len * rand(0.8, 1.2), a: rand(0, 6.28), r: rand(0.8, 1.7), y0: rand(-1.8, -0.45), y: -1, rate: rand(0.9, 1.1), ph: rand(0, 6.28), x: BLUE.x, z: BLUE.z, hx: 1, hz: 0, vis: 1 });
+    for (let k = 0; k < 5; k++) pilots.push({ kind: "pilot", len: KINDS.pilot.len * rand(0.8, 1.1), f: rand(0.36, 0.5), s: (k - 2) * 0.05 + rand(-0.01, 0.01), d: rand(0.1, 0.2), ph: rand(0, 6.28), x: 0, z: 0, y: -1, hx: 1, hz: 0, vis: 0 });
+  }
+  // the highest thing growing near a point: what a swimmer there has to clear (`but`: the head it has come to, if any)
+  SL.over = function (x, z, but, reach) {
+    let y = MAP.floor(x, z);
+    for (const h of heads) if (h !== but && Math.hypot(h.x - x, h.z - z) < h.r * 1.15 + (reach === undefined ? 0.5 : reach)) y = Math.max(y, h.peak);
+    return y;
+  };
+  // the lowest an animal may swim here and for the next stretch of its way, so that it rises in time to pass over
+  // coral and up a slope instead of through them. `half`: half its width; `under`: how far its belly hangs below it.
+  function clearOf(a, half, under, lead, but) {
+    let y = -9;
+    for (let k = 0; k <= 3; k++) y = Math.max(y, SL.over(a.x + a.hx * lead * k / 3, a.z + a.hz * lead * k / 3, but, half));
+    return Math.min(y + under, -0.09);
+  }
 
-  const halfWidth = (Z) => 0.5 * A * F * Z;
+  // turning towards a point, no faster than the animal can
+  function steer(a, tx, tz, turn, dt) {
+    const want = Math.atan2(tz - a.z, tx - a.x), at = Math.atan2(a.hz, a.hx);
+    let d = want - at; d -= Math.round(d / 6.2832) * 6.2832;
+    const an = at + clamp(d, -turn * dt, turn * dt); a.hx = Math.cos(an); a.hz = Math.sin(an);
+  }
+  // A green turtle eats seagrass and the weed on coral: it comes in from deep water, grazes at the meadow or on a
+  // head of the reef flat, goes up for a breath, and leaves the way it came.
   function startTurtle(now, inView) {
-    const side = Math.random() < 0.5 ? -1 : 1, h = heads[(Math.random() * 3) | 0];
-    turtle = { x: inView ? h.x + side * 2.2 : side * (halfWidth(h.z) + 1.2), z: h.z + rand(-0.3, 0.5), y: -0.38, hx: -side, hz: 0, vx: 0, vz: 0, len: rand(0.8, 0.95), ph: 0, side, h,
+    const grassy = tufts.length && (ctx.params.get("turtle") === "grass" || (!ctx.params.has("turtle") && Math.random() < 0.5));
+    const h = grassy ? tufts[(Math.random() * tufts.length) | 0] : heads[(Math.random() * 3) | 0], from = grassy ? [13, 20] : [OUT.x, OUT.z - 3.5], side = Math.sign(from[0] - h.x) || 1;
+    turtle = { x: inView ? h.x + side * 2.2 : from[0], z: inView ? h.z + rand(-0.3, 0.5) : from[1], y: inView ? -0.38 : -0.7, hx: -side, hz: 0, vx: 0, vz: 0, len: rand(0.8, 0.95), ph: 0, side, h, from,
       state: "in", t: 0, pitch: 0, flap: 0.2, speed: 0 };
+    turtle.y = Math.max(turtle.y, clearOf(turtle, 0.3 * turtle.len, 0.1, 1.4, null));
   }
+  // A manta ray comes up out of the blue to be cleaned: it circles low and slow over one coral head of the garden
+  // while the small fish there see to it, then slides back down the drop-off.
   function startManta(now, inView) {
-    const side = Math.random() < 0.5 ? -1 : 1, z = rand(4.4, 6);
-    manta = { x: inView ? side * halfWidth(z) * 0.55 : side * (halfWidth(z) + 2.6), z, z0: z, y: -0.42, hx: -side, hz: 0, vx: -side * 0.42, vz: 0, len: rand(1.0, 1.2), ph: rand(0, 6), t: rand(0, 6), side };
+    const st = station || heads[0];
+    manta = { x: inView ? st.x - 3.2 : OUT.x, z: inView ? st.z + 1.6 : OUT.z + rand(-2, 2), y: inView ? -0.6 : -1.3, hx: 1, hz: 0, vx: 0, vz: 0, len: rand(1.0, 1.2), ph: rand(0, 6), t: 0,
+      st, state: "in", dir: Math.random() < 0.5 ? -1 : 1, a: 0, left: 0, speed: 0.4 };
+    manta.y = Math.max(manta.y, clearOf(manta, 0.8 * manta.len, 0.12, 1.8, null));
   }
+
+  // ---------- the big animals' ways (the page owns the whale shark and the dolphins; here is where they go) ----------
+  // A whale shark is a slow filter feeder of open water: it keeps to the deep side, just under the surface, comes
+  // along the drop-off, swims wide circles where the plankton is thick, and goes on. It never crosses the reef.
+  SL.spawn = function (kind, a, inView) {
+    if (kind === "whale") {
+      const pts = [[15, 25], [7, 19.5], [-1, 17.6]];
+      for (let k = 0; k <= 13; k++) { const an = 0.6 + k * 0.785; pts.push([BLUE.x - 0.3 + Math.cos(an) * 2.3, BLUE.z + 0.3 + Math.sin(an) * 2.3]); }
+      pts.push([-12.5, 9], [-17, 2], [-26, -9]);
+      if (Math.random() < 0.5) pts.reverse();
+      let wi = 1;
+      if (inView) { wi = pts.findIndex((q) => Math.hypot(q[0] - BLUE.x, q[1] - BLUE.z) < 3); }
+      a.route = pts; a.wi = wi; a.x = pts[wi - 1][0]; a.z = pts[wi - 1][1]; a.speed = 0.42; a.turn = 0.3;
+      const dx = pts[wi][0] - a.x, dz = pts[wi][1] - a.z, d = Math.hypot(dx, dz); a.hx = dx / d; a.hz = dz / d; a.vx = a.hx * a.speed; a.vz = a.hz * a.speed;
+    }
+    // Dolphins travel as a pod: in from the open sea, a turn round the island outside the stones, wide of the sandbar,
+    // and away again.
+    if (kind === "dolphins") {
+      const dir = Math.random() < 0.5 ? -1 : 1, from = inView ? -dir * 0.9 : rand(0, 6.28), span = rand(3.2, 5.6);
+      a.forEach((d, i) => { d.orbit = { dir, from, span, u: (inView ? 0 : -1.3) - i * 0.3, lane: 6.5 + (i === 0 ? 0 : (i % 2 ? 1 : -1) * (0.45 + 0.2 * Math.ceil(i / 2))) }; orbitAt(d, 0); orbitAt(d, 1e-3); });
+    }
+  };
+  function orbitAt(d, dt) {
+    const o = d.orbit, sp = Math.hypot(d.vx, d.vz) || 1;
+    const R = (u) => { const an = o.from + o.dir * u, e0 = Math.max(0, -u), e1 = Math.max(0, u - o.span), sx = Math.max(0, Math.sin(an)); return o.lane + 3.2 * sx * sx + 8.5 * (e0 * e0 + e1 * e1); };
+    o.u += sp * dt / R(o.u);
+    const an = o.from + o.dir * o.u, r = R(o.u), x = ISLE.x + Math.sin(an) * r, z = ISLE.z - Math.cos(an) * r;
+    if (dt > 0 && d.x !== undefined) { const l = Math.hypot(x - d.x, z - d.z) || 1; d.vx = (x - d.x) / l * sp; d.vz = (z - d.z) / l * sp; }
+    d.x = x; d.z = z;
+    return o.u < o.span + 1.3;
+  }
+  // moves it on; false when it has gone
+  SL.drive = function (a, dt) {
+    if (a.orbit) return orbitAt(a, dt);
+    const p = a.route[a.wi]; if (!p) return false;
+    steer(a, p[0], p[1], a.turn, dt);
+    a.vx = a.hx * a.speed; a.vz = a.hz * a.speed; a.x += a.vx * dt; a.z += a.vz * dt;
+    if (Math.hypot(p[0] - a.x, p[1] - a.z) < 1.3) a.wi++;
+    return a.wi < a.route.length;
+  };
 
   SL.step = function (dt, now, env) {
     T = now;
-    if (!born) { born = now; nextTurtle = now + (ctx.params.has("turtle") ? 0.5 : rand(25, 60)); nextManta = now + (ctx.params.has("manta") ? 0.5 : rand(140, 300)); nextSchool = now + (ctx.params.has("school") ? 0.1 : rand(6, 12)); }
+    if (!born) { born = now; nextTurtle = now + (ctx.params.has("turtle") ? 0.5 : rand(25, 60)); nextManta = now + (ctx.params.has("manta") ? 0.5 : rand(140, 300)); }
     fade = Math.min(1, (now - born) / 2.5);
     const quiet = Math.max(env.night > 0.62 ? 1 : 0, env.storm > 0.35 ? 1 : 0);   // night and storms send the small fish into the coral
     // coral heads notice trouble: a ripple from the cursor, or something big swimming close
+    const big = env.threats.slice(); if (turtle) big.push(turtle); if (manta) big.push(manta);
     for (const h of heads) {
+      if (!h.t0) h.t0 = now;
       let scare = 0;
       const f = ctx.fear(h.x, h.z, now); if (Math.hypot(f[0], f[1]) > 0.12) scare = 1;
       for (const t of env.threats) if (Math.hypot(t.x - h.x, (t.z - h.z) * 1.4) < (t.reach || 1.3)) scare = 1;
@@ -471,11 +685,12 @@ void main(){
         if (d < 0.25) {
           if (!f.until) f.until = now + rand(6, 14);
           sp = 0.015; f.pitch += (0.35 * (0.6 + 0.4 * Math.sin(now * 5)) - f.pitch) * Math.min(1, dt * 3);
-          if (now > f.until) { f.until = 0; let n; do { n = heads[(Math.random() * Math.min(heads.length, 9)) | 0]; } while (n === h); f.h = n; f.ox = rand(-0.2, 0.2); }
+          if (now > f.until) { f.until = 0; let n; do { n = heads[(Math.random() * heads.length) | 0]; } while (n === h || n.kind === "deep"); f.h = n; f.ox = rand(-0.2, 0.2); }
         } else f.pitch += (0 - f.pitch) * Math.min(1, dt * 2);
-        const ty = d < 0.5 ? h.top + 0.1 : FLOOR + 0.36;
+        const ty = d < 0.5 ? h.top + 0.1 : FLAT + 0.36;
         f.vx += (dx / (d || 1) * sp - f.vx) * Math.min(1, dt * 1.5); f.vz += (dz / (d || 1) * sp - f.vz) * Math.min(1, dt * 1.5);
         f.x += f.vx * dt; f.z += f.vz * dt; f.y += (ty - f.y) * Math.min(1, dt * 0.6);
+        f.y = Math.max(f.y, clearOf(f, 0.06, 0.07, 0.3, d < 0.6 ? h : null), aboveSand(f, K));
         const v = Math.hypot(f.vx, f.vz); if (v > 0.02) { f.hx += (f.vx / v - f.hx) * Math.min(1, dt * 3); f.hz += (f.vz / v - f.hz) * Math.min(1, dt * 3); }
         f.ph += dt * (2.5 + v * 30);
         continue;
@@ -493,6 +708,7 @@ void main(){
       const dx = f.tx - f.x, dy = f.ty - f.y, dz = f.tz - f.z, d = Math.hypot(dx, dy, dz) || 1e-3, want = Math.min(sp, d * 1.5), k = Math.min(1, dt * (hiding ? 8 : 2.5));
       f.vx += (dx / d * want - f.vx) * k; f.vy += (dy / d * want - f.vy) * k; f.vz += (dz / d * want - f.vz) * k;
       f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+      { const low = aboveSand(f, K); if (f.y < low) { f.y = low; f.vy = Math.max(f.vy, 0); } }      // the sand rises under them on a slope
       const v = Math.hypot(f.vx, f.vz);
       // moving: nose first. hanging in the water: nose into the current, like the rest of the cloud
       const gx = v > 0.045 ? f.vx / v : h.cur, gz = v > 0.045 ? f.vz / v : 0, t = Math.min(1, dt * (v > 0.045 ? 6 : 1.5));
@@ -502,28 +718,7 @@ void main(){
     }
 
     const calm = env.storm < 0.25;
-    // the channel between the island's stones: every minute or so a school threads it, from the far side out into the
-    // shallows, turns there, and goes back through
-    const swim = calm && !quiet;      // calm daylight only: when night or a storm comes, a school already out fades away
-    if (SL.channel && !school && swim && now > nextSchool) {
-      const kind = Math.random() < 0.5 ? "anthias" : "tang", n = small ? 7 : 11;
-      school = { t: 0, fish: Array.from({ length: n }, (_, i) => ({ kind, len: rand(0.27, 0.36), lag: i * 0.34 + rand(0, 0.25), side: rand(-1, 1), y: rand(-0.4, -0.16), ph: rand(0, 6), hx: 0, hz: -1, vis: 0, pitch: 0 })) };
-    }
-    if (school) {
-      const C = SL.channel, way = [[C.x + 2.2, C.z1 + 5], [C.x + 0.3, C.z1 + 1], [C.x, (C.z0 + C.z1) / 2], [C.x + 0.1, C.z0 - 0.8], [C.x + 1, C.z0 - 2.6], [C.x + 2.6, C.z0 - 3.4], [C.x + 3.2, C.z0 - 2.4], [C.x + 1.8, C.z0 - 1.4], [C.x + 0.1, C.z0 - 0.3], [C.x, C.z1], [C.x - 1.8, C.z1 + 5]];
-      const at = (s) => { s = clamp(s, 0, way.length - 1.001); const i = s | 0, u = s - i, p = (k) => way[clamp(i + k, 0, way.length - 1)], cr = (j) => 0.5 * (2 * p(0)[j] + (p(1)[j] - p(-1)[j]) * u + (2 * p(-1)[j] - 5 * p(0)[j] + 4 * p(1)[j] - p(2)[j]) * u * u + (3 * p(0)[j] - p(-1)[j] - 3 * p(1)[j] + p(2)[j]) * u * u * u); return [cr(0), cr(1)]; };
-      school.t += dt;
-      let gone = true;
-      for (const f of school.fish) {
-        const s = (school.t - f.lag * 1.6) * 0.3; if (swim ? s < way.length - 1.1 : f.vis > 0.02) gone = false;
-        const a = at(s), b = at(s + 0.06), dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1e-3;
-        const wide = 0.18 + 0.4 * clamp(Math.max(C.z0 - a[1], a[1] - C.z1), 0, 1);                      // they close up to go through
-        f.x = a[0] - dz / d * f.side * wide + 0.04 * Math.sin(now * 1.7 + f.ph); f.z = a[1] + dx / d * f.side * wide;
-        f.hx += (dx / d - f.hx) * Math.min(1, dt * 4); f.hz += (dz / d - f.hz) * Math.min(1, dt * 4);
-        f.ph += dt * 9; f.vis += ((swim && s > 0.1 && s < way.length - 1.3 ? 1 : 0) - f.vis) * Math.min(1, dt * 2);
-      }
-      if (gone) { school = null; nextSchool = now + rand(45, 90); }
-    }
+    const swim = calm && !quiet;
     if (!turtle && now > nextTurtle && calm) { startTurtle(now, ctx.params.has("turtle")); nextTurtle = 1e9; }
     if (turtle) {
       const t = turtle, h = t.h; t.t += dt;
@@ -532,36 +727,109 @@ void main(){
       if (t.state === "graze") { tx = t.x; tz = t.z; ty = h.top + 0.12; sp = 0; pitch = 0.3 + 0.06 * Math.sin(now * 2.2); flap = 0.05; if (t.t > t.len0 || !calm) { t.state = "up"; t.t = 0; } }
       if (t.state === "up") { tx = t.x - t.side * 1.6; tz = t.z - 0.3; ty = -0.06; sp = 0.2; pitch = -0.4; if (t.y > -0.085) { t.state = "breath"; t.t = 0; ctx.ring(t.x + t.hx * t.len * 0.45, t.z + t.hz * t.len * 0.45, 0.5); } }
       if (t.state === "breath") { tx = t.x - t.side; tz = t.z; ty = -0.06; sp = 0.08; pitch = -0.25; flap = 0.06; if (t.t > 2.4) { t.state = "out"; ctx.ring(t.x + t.hx * t.len * 0.45, t.z + t.hz * t.len * 0.45, 0.3); } }
-      if (t.state === "out") { tx = -t.side * (halfWidth(t.z) + 3); tz = t.z + 0.4; ty = -0.4; sp = 0.32; pitch = t.y > -0.3 ? 0.25 : 0; }
+      if (t.state === "out") { tx = t.from[0]; tz = t.from[1]; ty = -0.7; sp = 0.32; pitch = t.y > -0.3 ? 0.25 : 0; }
       const dx = tx - t.x, dz = tz - t.z, d = Math.hypot(dx, dz) || 1e-3;
       t.speed += (sp - t.speed) * Math.min(1, dt * 0.8);
       if (d > 0.05) { const k = Math.min(1, dt * 0.9); t.hx += (dx / d - t.hx) * k; t.hz += (dz / d - t.hz) * k; const l = Math.hypot(t.hx, t.hz) || 1; t.hx /= l; t.hz /= l; }
       t.vx = t.hx * t.speed; t.vz = t.hz * t.speed; t.x += t.vx * dt; t.z += t.vz * dt;
-      t.y += clamp(ty - t.y, -0.11 * dt, 0.11 * dt);
+      // over whatever grows in its way, in good time; down onto the one head it has come to graze
+      const mine = (t.state === "in" && d < 0.6) || t.state === "graze" ? h : null, low = clearOf(t, 0.3 * t.len, 0.1, 1.4, mine);
+      t.y += clamp(Math.max(ty, low) - t.y, -0.11 * dt, (t.y < low ? 0.3 : 0.11) * dt);
       t.pitch += (pitch - t.pitch) * Math.min(1, dt * 1.2); t.flap += (flap - t.flap) * Math.min(1, dt * 1.5);
       t.ph += dt * (1.1 + t.speed * 4.2);
-      if (t.state === "out" && Math.abs(t.x) > halfWidth(t.z) + 1.5) { turtle = null; nextTurtle = now + rand(200, 420); }
+      if (t.state === "out" && Math.hypot(t.from[0] - t.x, t.from[1] - t.z) < 1.2) { turtle = null; nextTurtle = now + rand(200, 420); }
     }
     if (!manta && now > nextManta && calm && !env.busy) { startManta(now, ctx.params.has("manta")); nextManta = 1e9; }
     if (manta) {
-      const m = manta; m.t += dt;
-      // a long lazy S: it swings towards us and away again, so its whole shape shows as it turns
-      const an = Math.sin(m.t * 0.21) * 0.6; m.vx = -m.side * Math.cos(an) * 0.4; m.vz = Math.sin(an) * 0.4 * (m.z < 3.6 ? Math.min(1, Math.max(-1, m.z - 2.6)) : 1);
-      m.x += m.vx * dt; m.z += m.vz * dt;
-      const l = Math.hypot(m.vx, m.vz); m.hx = m.vx / l; m.hz = m.vz / l;
-      m.ph += dt * 1.25; m.y = -0.44 + 0.05 * Math.sin(m.t * 0.3);
-      if (Math.abs(m.x) > halfWidth(m.z) + 3.2) { manta = null; nextManta = now + rand(480, 900); }
+      const m = manta, st = m.st, R = st.r + 0.8; m.t += dt;
+      let tx = st.x, tz = st.z, ty = -0.6, sp = 0.4;
+      if (m.state === "in") { if (Math.hypot(st.x - m.x, st.z - m.z) < R + 0.5) { m.state = "clean"; m.a = Math.atan2(m.z - st.z, m.x - st.x); m.left = rand(9, 15); } }
+      if (m.state === "clean") {
+        // as low over the coral as it can go (see lowM below)
+        sp = 0.2; ty = -0.5; m.a += m.dir * (sp / R) * dt; m.left -= (sp / R) * dt;
+        tx = st.x + Math.cos(m.a + m.dir * 0.6) * R; tz = st.z + Math.sin(m.a + m.dir * 0.6) * R;
+        if (m.left < 0 || !calm) m.state = "out";
+      }
+      if (m.state === "out") { tx = OUT.x - 1; tz = OUT.z; ty = -1.4; }
+      steer(m, tx, tz, m.state === "clean" ? 1.2 : 0.6, dt);
+      m.speed += (sp - m.speed) * Math.min(1, dt * 0.6);
+      m.vx = m.hx * m.speed; m.vz = m.hz * m.speed; m.x += m.vx * dt; m.z += m.vz * dt;
+      const lowM = clearOf(m, 0.8 * m.len, 0.12, 1.8, null);
+      m.y += clamp(Math.max(ty, lowM) - m.y, -0.1 * dt, (m.y < lowM ? 0.3 : 0.1) * dt); m.y = Math.max(m.y, MAP.floor(m.x, m.z) + 0.25);
+      m.ph += dt * (0.7 + m.speed * 1.4);
+      if (m.state === "out" && m.x < OUT.x) { manta = null; nextManta = now + rand(480, 900); }
+    }
+    // garden eels: up out of the sand, all facing the current and swaying; anything big coming near and they are
+    // gone down their holes, the nearest first, and they take their time coming back up
+    if (window.EXPLORE && EXPLORE.h < 0) big.push({ x: EXPLORE.x, z: EXPLORE.z, reach: 2.2 });
+    for (const r of rays) if (r.state !== "rest") big.push({ x: r.x, z: r.z, reach: 0.8 });
+    for (const e of eels) {
+      let near = 9; for (const b of big) near = Math.min(near, Math.hypot(b.x - e.x, b.z - e.z) / (b.reach || 1.3));
+      const f = ctx.fear(e.x, e.z, now); if (Math.hypot(f[0], f[1]) > 0.1) near = 0;
+      if (near < 1 || quiet) e.wait = now + 2 + near * 2 + rand(2, 6);
+      e.up = clamp(e.up + (now < e.wait ? -3.5 : 0.12) * dt, 0, 1);
+      const sway = 0.35 * Math.sin(now * 0.9 + e.ph) + 0.15 * Math.sin(now * 2.3 + e.ph * 2);
+      e.hx = Math.cos(sway); e.hz = Math.sin(sway); e.y = e.fy - e.len * (1 - e.up);
+    }
+    // the rays: flat on the sand most of the time; now and then one lifts, ripples a little way over the bottom
+    // and settles again
+    for (const r of rays) {
+      const fy = MAP.floor(r.x, r.z);
+      if (r.state === "rest" && now > r.until && swim) { const an = rand(0, 6.28), d = rand(0.6, 1.8); r.tx = BAR.x + Math.cos(an) * d; r.tz = BAR.z + Math.sin(an) * d * 0.8; r.state = "glide"; }
+      if (r.state === "glide") {
+        steer(r, r.tx, r.tz, 1.1, dt);
+        if (Math.hypot(r.tx - r.x, r.tz - r.z) < 0.25) { r.state = "rest"; r.until = now + rand(25, 70); }
+      }
+      const go = r.state === "glide" ? 1 : 0;
+      r.speed += (go * 0.2 - r.speed) * Math.min(1, dt * 0.9); r.flap += (go * 0.05 - r.flap) * Math.min(1, dt * 1.2);
+      r.x += r.hx * r.speed * dt; r.z += r.hz * r.speed * dt; r.ph += dt * (1 + r.speed * 22);
+      r.y += clamp(fy + 0.012 + go * 0.07 - r.y, -0.06 * dt, 0.06 * dt);
+    }
+    // fusiliers: the ribbon runs the drop-off all day; each fish keeps its own place in it, more or less
+    if (stream.length) {
+      const N = STREAM.length, at = (q) => { q = ((q % N) + N) % N; const i = q | 0, u = q - i, P = (k) => STREAM[(i + k + N) % N], cr = (j) => 0.5 * (2 * P(0)[j] + (P(1)[j] - P(-1)[j]) * u + (2 * P(-1)[j] - 5 * P(0)[j] + 4 * P(1)[j] - P(2)[j]) * u * u + (3 * P(0)[j] - P(-1)[j] - 3 * P(1)[j] + P(2)[j]) * u * u * u); return [cr(0), cr(1)]; };
+      SL.streamAt = (SL.streamAt || 0);
+      const a0 = at(SL.streamAt), a1 = at(SL.streamAt + 0.02), per = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]) / 0.02 || 1;
+      SL.streamAt += KINDS.fusilier.speed * dt / per;                                    // the same pace on long legs and short
+      for (const f of stream) {
+        const q = SL.streamAt - f.lag + 0.03 * Math.sin(now * 0.23 + f.ph), a = at(q), b = at(q + 0.03), dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1e-3;
+        const off = f.side * 0.3 + 0.08 * Math.sin(now * 0.6 + f.ph * 3), tx = a[0] - dz / d * off, tz = a[1] + dx / d * off;
+        const ty = Math.max(Math.min(SL.over(tx, tz, null, 0.1) + 0.12, -0.1), MAP.floor(tx, tz) + 0.3, -0.75 + f.dy + 0.06 * Math.sin(now * 0.4 + f.ph)), k = Math.min(1, dt * 2.2);
+        const ox = f.x, oz = f.z; f.x += (tx - f.x) * k; f.z += (tz - f.z) * k; f.y = Math.max(f.y + (ty - f.y) * k, aboveSand(f, KINDS.fusilier));
+        const v = Math.hypot(f.x - ox, f.z - oz) || 1e-4; if (v > 1e-4) { f.hx += ((f.x - ox) / v - f.hx) * Math.min(1, dt * 5); f.hz += ((f.z - oz) / v - f.hz) * Math.min(1, dt * 5); }
+        f.ph += dt * 11; f.vis += ((quiet ? 0 : 1) - f.vis) * Math.min(1, dt * 0.7);
+      }
+    }
+    // barracuda: one slow wheel in the blue, every fish the same way round. Something big coming through opens it.
+    let open = 0; for (const b of env.threats) open = Math.max(open, 1 - Math.hypot(b.x - BLUE.x, b.z - BLUE.z) / 4.5);
+    SL.wheelOpen = (SL.wheelOpen || 0) + (clamp(open, 0, 1) - (SL.wheelOpen || 0)) * Math.min(1, dt * 0.5);
+    for (const f of wheel) {
+      const r = f.r * (1 + 0.9 * SL.wheelOpen) + 0.12 * Math.sin(now * 0.2 + f.ph);
+      f.a += (KINDS.barracuda.speed * f.rate / r) * dt;
+      f.x = BLUE.x + Math.cos(f.a) * r; f.z = BLUE.z + Math.sin(f.a) * r * 0.85; f.hx = -Math.sin(f.a); f.hz = Math.cos(f.a) * 0.85;
+      const l = Math.hypot(f.hx, f.hz); f.hx /= l; f.hz /= l; f.ph += dt * 3.2; f.y = Math.max(f.y0, aboveSand(f, KINDS.barracuda), MAP.floor(f.x, f.z) + 0.3, Math.min(SL.over(f.x, f.z, null, 0.25) + 0.1, -0.1));
+    }
+    // pilot fish keep station under the whale shark's head for as long as it is here
+    const w = env.whale;
+    for (const f of pilots) {
+      if (w) {
+        const sp = Math.hypot(w.vx, w.vz) || 1, hx = w.vx / sp, hz = w.vz / sp, fw = f.f + 0.012 * Math.sin(now * 0.7 + f.ph), sd = f.s + 0.01 * Math.sin(now * 1.1 + f.ph * 2);
+        f.x = w.x + (hx * fw - hz * sd) * w.len; f.z = w.z + (hz * fw + hx * sd) * w.len; f.y = (w.depth || -0.445) - f.d * w.len * 0.55 - 0.1;
+        f.hx = hx; f.hz = hz; f.ph += dt * 8;
+      }
+      f.vis += ((w ? 1 : 0) - f.vis) * Math.min(1, dt * 1.5);
     }
     // moon jellies: only at night, a loose drift of them just under the surface
     const wantJ = env.night > 0.55 && calm ? (small ? 4 : 6) : 0;
-    while (jellies.length < wantJ) { const z = rand(2.3, 5), a = rand(0, 6.28);
-      jellies.push({ x: rand(-1, 1) * halfWidth(z) * 0.85, z, y: rand(-0.42, -0.2), len: rand(0.28, 0.44), ph: rand(0, 6.28), rate: rand(1.5, 2.1), hx: Math.cos(a), hz: Math.sin(a), vis: 0, dx: rand(-0.02, 0.02) }); }
+    const wantJ2 = wantJ * 2;                                                         // as many again out over the deep water
+    while (jellies.length < wantJ2) { const out = jellies.length >= wantJ, z = out ? BLUE.z + rand(-4, 4) : rand(2.3, 5), a = rand(0, 6.28), lo = out ? -1.3 : -0.5;
+      jellies.push({ x: out ? BLUE.x + rand(-3.5, 2.5) : rand(-1, 1) * 0.5 * A * F * z * 0.85, z, lo, y: rand(lo + 0.08, -0.2), len: rand(0.28, 0.44), ph: rand(0, 6.28), rate: rand(1.5, 2.1), hx: Math.cos(a), hz: Math.sin(a), vis: 0, dx: rand(-0.02, 0.02) }); }
     for (let i = jellies.length - 1; i >= 0; i--) {
       const j = jellies[i]; j.ph += dt * j.rate;
       const push = Math.pow(0.5 + 0.5 * Math.sin(j.ph - 0.6), 3);                   // each squeeze lifts it a little; then it sinks back
-      j.y = clamp(j.y + (push * 0.03 - 0.0095) * dt, -0.5, -0.16); j.x += j.dx * dt;
-      j.vis += ((wantJ ? 1 : 0) - j.vis) * Math.min(1, dt * 0.4);
-      if (!wantJ && j.vis < 0.02) jellies.splice(i, 1);
+      j.y = clamp(j.y + (push * 0.03 - 0.0095) * dt, j.lo, -0.16); j.x += j.dx * dt;
+      j.vis += ((wantJ2 ? 1 : 0) - j.vis) * Math.min(1, dt * 0.4);
+      if (!wantJ2 && j.vis < 0.02) jellies.splice(i, 1);
     }
     SL.night = env.night;
   };
@@ -577,46 +845,64 @@ void main(){
     gl.useProgram(prog);
     [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.enableVertexAttribArray(a));
     EXPLORE.set(gl, U); gl.uniform1f(U.T, T); gl.uniform3fv(U.LIGHT, light); gl.uniform4f(U.WCOL, 0.13, 0.33, 0.37, 1.25);
-    gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0); gl.uniform1f(U.FADE, fade);
+    gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0); gl.uniform1f(U.FADE, fade); gl.uniform1f(U.CLIP, -99);
   }
   function end() { [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.disableVertexAttribArray(a)); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); }
+  // how far ahead of the eye something is, or -1 when it is out of the picture (behind us, off to a side, too far to see)
+  function ahead(a, r, far) {
+    const e = EXPLORE.toEye(a.x, a.z);
+    return e[1] < -r || e[1] > far || Math.abs(e[0]) > (Math.max(e[1], 0) + r) * 0.5 * A * F + r ? -1 : Math.max(e[1], 0);
+  }
   function body(a, name, bend, anim, shadow, look) {
     const m = meshes[name], len = a.len * (a.vis === undefined ? 1 : a.vis);
     if (len < 0.01) return;
     bind(m);
     gl.uniform4f(U.POS, a.x, a.z, a.hx, a.hz); gl.uniform4f(U.BODY, len, a.ph, bend, a.y); gl.uniform4f(U.ANIM, anim[0], anim[1], anim[2], anim[3]);
-    if (shadow) { gl.uniform4f(U.SHAD, look[0] * 0.35, look[1] * 0.35, 1, 0); gl.uniform4f(U.K, 0.02, 0.07, 0.09, look[2] * shadow); }
-    else { gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform4f(U.K, 0, 0, 0, 0); }
+    if (shadow) {
+      // a shadow only from something near the bottom; from higher up it is lost in the water
+      const fy = MAP.floor(a.x, a.z), k = shadow * clamp(1.6 - (a.y - fy) * 1.6, 0, 1); if (k < 0.02) return;
+      gl.uniform4f(U.SHAD, look[0] * 0.35, look[1] * 0.35, 1, fy); gl.uniform4f(U.K, 0.02, 0.07, 0.09, look[2] * k);
+    } else { gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform4f(U.K, 0, 0, 0, 0); }
     gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
   }
-  // the coral: first, so everything that swims is in front of it or behind it as it should be
+  // the coral: first, so everything that swims is in front of it or behind it as it should be. Furthest first, since
+  // each head's foot fades into the sand; and only what is in the picture.
   SL.drawReef = function (light) {
     if (!SL.ready) return;
     begin(light); gl.uniform1f(U.MODE, 0);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
-    for (const h of far) { bind(h.buf); gl.drawElements(gl.TRIANGLES, h.buf.n, gl.UNSIGNED_SHORT, 0); }
+    const seen = [];
+    for (const h of heads.concat(lawns)) { h.ez = ahead(h, h.r * 2, 30); if (h.ez >= 0) seen.push(h); }
+    seen.sort((p, q) => q.ez - p.ez);
+    for (const h of seen) { if (!h.t0) h.t0 = T; gl.uniform1f(U.FADE, fade * clamp((T - h.t0) / 2.5, 0, 1)); bind(h.buf); gl.drawElements(gl.TRIANGLES, h.buf.n, gl.UNSIGNED_SHORT, 0); }
     end();
   };
   SL.drawLife = function (light, look) {
     if (!SL.ready) return;
     begin(light); gl.uniform1f(U.MODE, 1);
-    const all = [];
-    for (const f of locals) all.push([f, f.kind, KINDS[f.kind].bend, [0, 0, 0, f.pitch || 0], f.roam ? 0.7 : 0]);
-    if (school) for (const f of school.fish) all.push([f, f.kind, KINDS[f.kind].bend, [0, 0, 0, 0], 0.7]);
-    if (turtle) all.push([turtle, "turtle", 0, [turtle.flap, turtle.ph, 0, turtle.pitch], 1]);
-    if (manta) all.push([manta, "manta", 0, [0.17, manta.ph, 0, 0], 1]);
+    const all = [], add = (a, name, bend, anim, sh, far) => { if (ahead(a, a.len, far) >= 0) all.push([a, name, bend, anim, sh]); };
+    for (const f of locals) add(f, f.kind, KINDS[f.kind].bend, [0, 0, 0, f.pitch || 0], f.roam ? 0.7 : 0, f.roam ? 22 : 14);   // a small fish far off is less than a dot
+    for (const f of stream) add(f, f.kind, KINDS.fusilier.bend, [0, 0, 0, 0], 0, 18);
+    for (const f of wheel) add(f, f.kind, KINDS.barracuda.bend, [0, 0, 0, 0], 0, 26);
+    for (const f of pilots) add(f, f.kind, KINDS.pilot.bend, [0, 0, 0, 0], 0, 22);
+    for (const r of rays) add(r, "ray", 0, [r.flap, r.ph, 0, 0], 1, 26);
+    if (turtle) add(turtle, "turtle", 0, [turtle.flap, turtle.ph, 0, turtle.pitch], 1, 30);
+    if (manta) add(manta, "manta", 0, [0.17, manta.ph, 0, 0], 1, 30);
     if (look[2] > 0.01) for (const [a, name, bend, anim, sh] of all) if (sh) body(a, name, bend, anim, sh, look);
     gl.enable(gl.DEPTH_TEST);
     for (const [a, name, bend, anim] of all) body(a, name, bend, anim, 0, look);
+    for (const e of eels) if (e.up > 0.01 && ahead(e, 0.3, 16) >= 0) { gl.uniform1f(U.CLIP, e.fy); body(e, "eel", 0, [0, 0, 0, 0], 0, look); }
+    gl.uniform1f(U.CLIP, -99);
     // jellies last: you can see through them
     if (jellies.length) {
       gl.depthMask(false); gl.uniform1f(U.GLOW, 1.1);
-      for (const j of jellies.slice().sort((p, q) => q.z - p.z)) body({ x: j.x, z: j.z, y: j.y, hx: j.hx, hz: j.hz, len: j.len, vis: j.vis, ph: 0 }, "jelly", 0, [0, j.ph, 0.34, 0], 0, look);
+      for (const j of jellies) j.ez = ahead(j, j.len, 26);
+      for (const j of jellies.filter((q) => q.ez >= 0).sort((p, q) => q.ez - p.ez)) body({ x: j.x, z: j.z, y: j.y, hx: j.hx, hz: j.hz, len: j.len, vis: j.vis, ph: 0 }, "jelly", 0, [0, j.ph, 0.34, 0], 0, look);
     }
     end();
   };
   // the soft light each jelly gives off, for the page's phosphorescence layer: [x, z, size, brightness]
   SL.lights = function () { return jellies.map((j) => [j.x, j.z, j.len, j.vis * (0.55 + 0.25 * Math.sin(j.ph))]); };
   SL.show = function (what, now) { if (what === "turtle" && !turtle) startTurtle(now, true); if (what === "manta" && !manta) startManta(now, true); };
-  SL.debug = () => ({ get school() { return school; }, heads, locals, jellies, turtle, manta });
+  SL.debug = () => ({ kinds: KINDS, heads, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();

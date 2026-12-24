@@ -1456,6 +1456,7 @@ function startWhale(now, inView) {
   const side = Math.random() < 0.5 ? -1 : 1;
   const z = rand(3.3, 4.3);
   whale = { x: inView ? side * halfWidth(z) * 0.2 : side * (halfWidth(z) + 4), z, vx: -side * 0.42, vz: rand(-.02, .02), ph: 0, len: 4.6 };
+  if (REEF && REEF.spawn) REEF.spawn("whale", whale, inView);     // the reef knows the deep water it keeps to (sea-life.js)
 }
 const dolphins = [];
 function startDolphins(now, inView) {
@@ -1469,6 +1470,7 @@ function startDolphins(now, inView) {
     dolphins.push({ x: (inView ? side * halfWidth(z) * 0.5 : side * (halfWidth(z) + 2.5)) + side * back, z, lane: z,
       vx: -side * speed * rand(.97, 1.03), vz: 0, ph: rand(0, 6.28), len: rand(1.6, 1.9) });
   }
+  if (REEF && REEF.spawn) REEF.spawn("dolphins", dolphins, inView);   // and the pod's way round the island
 }
 let nextSchool = 4, nextShark = 0, nextWhale = 45, nextDolphins = 120;
 const schedule = (now) => {
@@ -1574,12 +1576,23 @@ function stepSea(dt, now) {
     if (s.mode === "leave" && Math.abs(s.x) > halfWidth(s.z) + 2.5) shark = null;
   }
   if (whale) {
-    whale.x += whale.vx * dt; whale.z += whale.vz * dt; whale.ph += dt * 0.9;
+    whale.ph += dt * 0.9;
     whale.depth = -0.445 + 0.015 * Math.sin(now * .25);               // its big first dorsal fin cuts the surface
-    if (Math.abs(whale.x) > halfWidth(whale.z) + 5 && Math.sign(whale.x) === Math.sign(whale.vx)) whale = null;
+    if (whale.route) { if (!REEF.drive(whale, dt)) whale = null; }
+    else {
+      whale.x += whale.vx * dt; whale.z += whale.vz * dt;
+      if (Math.abs(whale.x) > halfWidth(whale.z) + 5 && Math.sign(whale.x) === Math.sign(whale.vx)) whale = null;
+    }
   }
   for (let i = dolphins.length - 1; i >= 0; i--) {
     const d = dolphins[i];
+    if (d.orbit) {
+      if (!REEF.drive(d, dt)) { dolphins.splice(i, 1); continue; }
+      d.ph += dt * 1.6;
+      const br = Math.max(0, Math.sin(now * .55 + i * 1.9));          // up to breathe now and then, the fin showing; and always clear of the coral
+      d.depth = Math.max(-0.46 + 0.16 * br * br * br, Math.min(-.2, REEF.over(d.x, d.z) + .24));
+      continue;
+    }
     const [sx, sz] = splashFear(d.x, d.z, now); d.vz += sz * 2 * dt;
     d.vz += Math.sin(now * .3 + i * 2.1) * .015 * dt + (d.lane - d.z) * .25 * dt;   // drift a little, keep to its own lane
     for (const o of dolphins) {                                       // never swim through a podmate
@@ -2963,7 +2976,7 @@ function frame(t) {
     shadowLook = [-sunDir[0] / len * reach, -sunDir[1] / len * reach, 0.32 * w[2] + 0.2 * low + 0.04 * w[0]];
   }
   if (controls.fish > 0) stepSea(dt, clock);
-  if (reefOn()) REEF.step(dt, clock, { night, storm: storm.level || 0, busy: !!whale || dolphins.length > 0,
+  if (reefOn()) REEF.step(dt, clock, { night, storm: storm.level || 0, busy: !!whale || dolphins.length > 0, whale,
     threats: [shark, whale && { x: whale.x, z: whale.z, reach: 2.6 }, ...dolphins].filter(Boolean) });
   stepSparks(dt, night * controls.glow);
   drawSeaLayer();
@@ -3077,7 +3090,7 @@ if (params.has("fish")) setTimeout(() => startSchool(clock, true), 300);
 if (params.has("shark")) setTimeout(() => startShark(clock), 300);
 if (params.has("catch")) setTimeout(() => startShark(clock, true), 300);
 if (params.has("controls")) document.getElementById("controls").open = true;
-if (params.has("debug")) window.__island = { get frames() { return frameN; }, get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
+if (params.has("debug")) window.__island = { ahead(sec) { for (let t = 0; t < sec; t += .05) { clock += .05; if (controls.fish > 0) stepSea(.05, clock); if (reefOn()) REEF.step(.05, clock, { night: nightNow, storm: storm.level || 0, busy: !!whale || dolphins.length > 0, whale, threats: [shark, whale && { x: whale.x, z: whale.z, reach: 2.6 }, ...dolphins].filter(Boolean) }); } }, get frames() { return frameN; }, get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
 
 // header options for keeda to choose between: ?header=a (name and a line), b (ideas, in italic glass), c (a quiet mark)
 { const h = params.get("header") || "c", wm = document.querySelector(".wordmark"), mw = document.querySelector(".mywork");
