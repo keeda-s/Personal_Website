@@ -105,9 +105,8 @@ try {
       // the coded sea falls back to the painting when it can't be built, which would look fine and hide the fault
       if (path === CODED_SEA && !(await page.evaluate(() => window.SEACODE?.on))) problems.push(`${where}: the coded sea fell back to the painting`)
       if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
-      await page.close()
       const probe = await browser.newPage()
-      const colours = await probe.evaluate(async (data) => {
+      const count = (data) => probe.evaluate(async (data) => {
         const img = new Image()
         img.src = `data:image/png;base64,${data}`
         await img.decode()
@@ -119,8 +118,15 @@ try {
         const seen = new Set()
         for (let i = 0; i < px.length; i += 4) seen.add(`${px[i] >> 3},${px[i + 1] >> 3},${px[i + 2] >> 3}`)
         return seen.size
-      }, shot)
+      }, data)
+      let colours = await count(shot)
+      // Pages that fade their content in can still be empty after 2.5 seconds on a busy runner: blank means it stays blank.
+      for (let i = 0; colours < 8 && i < 10; i++) {
+        await page.waitForTimeout(2000)
+        colours = await count((await page.screenshot({ timeout: 45_000 })).toString("base64"))
+      }
       await probe.close()
+      await page.close()
       if (colours < 8) problems.push(`${where}: the screen is blank (${colours} colours)`)
       console.log(`${where}: ${colours} colours`)
     }
