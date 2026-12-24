@@ -76,13 +76,11 @@ async function walkAround(page, { width, height }) {
   if (!(near.z > 1.5) || Math.abs(point - (x - 120)) > 1) return `the wheel does not zoom towards the pointer (${JSON.stringify(near)})`
   // Down through the surface: the water has to be drawn from below (a graphics card that can't stops the visitor above it),
   // and the eye stays between the floor and the surface.
-  await page.mouse.move(x, height * 0.9)
-  for (let i = 0; i < 12 && (await goal()).h > -0.3; i++) {
-    await page.mouse.down()
-    await page.mouse.move(x, height * 0.25, { steps: 2 })
-    await page.mouse.up()
-    await page.mouse.move(x, height * 0.9)
-  }
+  // Sent from inside the page: through the browser every move waits for a frame, and without a graphics card this took half a minute.
+  await page.evaluate(([x, from, to]) => {
+    const send = (type, y) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77, pointerType: "touch", clientX: x, clientY: y }))
+    for (let i = 0; i < 12 && window.EXPLORE.goal.h > -0.3; i++) { send("pointerdown", from); send("pointermove", (from + to) / 2); send("pointermove", to); send("pointerup", to) }
+  }, [x, height * 0.75, height * 0.25])
   const under = await page.waitForFunction(() => window.EXPLORE.under, null, { timeout: 30_000 }).catch(() => null)
   if (!under) return `dragging up does not go under water (${JSON.stringify(await goal())})`
   const depth = await page.evaluate(() => ({ h: window.EXPLORE.h, floor: window.SEACODE.floor(window.EXPLORE.x, window.EXPLORE.z) }))
