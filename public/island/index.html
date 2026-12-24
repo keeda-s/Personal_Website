@@ -472,7 +472,7 @@ const layout = () => {
 };
 // the view: normally the layout above; during the tree's first-visit intro it starts close on the sprout and eases back
 const BASE = { scale: 1, OX: 0, OY: 0 };
-let viewBlur = "", cloudFade = "none";
+let viewBlur = "", cloudFade = "none", cloudExt = 0;
 function applyView() {
   const w = innerWidth, h = innerHeight, Z = window.ISLAND_ZOOM;
   scale = BASE.scale; OX = BASE.OX; OY = BASE.OY;
@@ -489,8 +489,12 @@ function applyView() {
   st.setProperty("--sw", STAGE_W * scale + "px"); st.setProperty("--sh", STAGE_H * scale + "px");
   st.setProperty("--ext-h", (ext > 0 ? ext + 2 : 0) + "px");
   // clouds, rain and the storm deck fade out at the painting's top edge instead of stopping there
-  const fade = cloudFade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
-  for (const id of ["clouds", "rain"]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = fade; c.style.maskImage = fade; } }
+  // where the screen is taller than the painting (a phone held upright) the cloud layer reaches up past the painting's top
+  // to the top of the screen, so a storm fills the whole sky; only the rain still fades out at the painting's top edge
+  const fade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
+  cloudFade = "none"; cloudExt = Math.min(2.5, Math.max(0, ext / (STAGE_H * scale)));
+  { const c = document.getElementById("clouds"); if (c) { c.style.top = (-cloudExt * 100).toFixed(3) + "%"; c.style.height = ((1 + cloudExt) * 100).toFixed(3) + "%"; c.style.bottom = "auto"; } }
+  for (const id of ["rain"]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = fade; c.style.maskImage = fade; } }
 }
 // the person on the rock: a hit area over them, and where their words appear
 function placePerson() {
@@ -609,18 +613,197 @@ uniform vec4 DECK;  // the storm's dark base on the cloud plane: x, z, radius, h
 uniform vec3 FLASH; // lightning: x, y, brightness
 uniform vec4 CELL;  // the storm cloud: x in the frame, size, boiling time, how much of it there is
 uniform sampler2D SKYS;  // a painted storm sky (a shelf cloud rolling over), from the top of the frame to just below the horizon
-uniform vec4 RV;         // rain: how much hangs between us and the horizon, how much is falling on us, the wind
-uniform vec4 SKYP;       // x: how much of it has formed, y: how close it has come (zoom), z: loaded
+uniform vec4 RV;         // rain: how much hangs between us and the horizon, how much is falling on us, the wind, how heavy a cloud this kind of storm is
+uniform sampler2D SKYX;   // the painted back of the storm: its trailing edge, with clear sky cut out (alpha)
+uniform vec4 EXITP;      // x: how near the back edge has come (as SKYP.y), y: loaded
+uniform vec4 MOONP;      // the moon: x, y in the frame, how bright
+uniform vec4 SKYP;       // x: how much of it is there, y: how near it has come (1 = it fills the sky), z: loaded
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
 ${NOISE}
 float fbm2(vec2 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*n2(p); p=p*2.02+vec2(3.1,1.7); a*=.5; } return s; }
 float fbm3(vec3 p, float detail){ float s=0., a=.5;
   for(int i=0;i<6;i++){ float k = i < 3 ? 1. : detail; s+=a*(n3(p)*k + .5*(1.-k)); p=p*2.03+vec3(1.7,9.2,3.1); a*=.5; } return s; }
+float billow(vec2 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*abs(2.*n2(p)-1.); p=p*2.1+vec2(1.3,-T*.007); a*=.5; } return s; }
+float smin(float a, float b, float k){ float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
+// a cumulus tower: a lumpy column of rounded heads, melted into each other, that pushes up as the storm builds
+float towerD(vec2 p, float grow, float lean, float sd){
+  float d = 1e3;
+  for (int i = 0; i < 6; i++) { float fi = float(i);
+    vec2 c = vec2(.30 * sin(fi * 2.3 + sd) + lean * fi * fi * .018, .45 + fi * .27 * grow);
+    float r = (.82 - .075 * fi + .10 * sin(fi * 1.7 + sd * 2.) + (i == 5 ? .10 : 0.)) * (.45 + .55 * grow);
+    d = smin(d, length(p - c) - r, .22); }
+  return d;
+}
+float billow2(vec2 p){ return .62 * abs(2.*n2(p)-1.) + .38 * abs(2.*n2(p*2.1+vec2(1.3,-T*.007))-1.); }
 float density(vec2 P, vec2 w, float detail){
   float n = fbm3(vec3(P + w, T*.010 + SEED), detail);
   float c = mix(.66, .40, mix(COV, 1.02, STORM));
   return smoothstep(c, c + .17, n + .05*n2(P*7.));
 }
+#ifdef VOLSKY
+// ---- the storm as a real cloud (?stormsky=code): a slab of cloud in the world, moving over the camera, marched through
+// along each line of sight. Its shape comes from a small block of 3D noise (N3, 64 slices laid out 8 x 8); its light from
+// marching again towards the sun and towards the open sky at its nearer edge, so it shadows itself.
+uniform float CODE;
+uniform sampler2D N3;
+float gRy, gVolA;        // the phase of the shelf's layers at the last point asked about; how solid the coded cloud is at this pixel
+uniform vec4 VOL;      // the cloud's leading edge and back edge (distance in front of the camera, in cloud-base heights), noise ready, how grown the storm is (0 a line of young towers, 1 full anvil and shelf)
+vec4 nz(vec3 p){ p = fract(p); float z = p.z * 64., z0 = floor(z), f = z - z0, z1 = mod(z0 + 1., 64.);
+  vec2 uv = p.xy * (63. / 64.) + .5 / 64.;
+  return mix(texture2D(N3, (vec2(mod(z0, 8.), floor(z0 / 8.)) + uv) * .125), texture2D(N3, (vec2(mod(z1, 8.), floor(z1 / 8.)) + uv) * .125), f); }
+vec4 nzc(vec3 p){ p = fract(p); float z0 = floor(p.z * 64.);
+  return texture2D(N3, (vec2(mod(z0, 8.), floor(z0 / 8.)) + p.xy * (63. / 64.) + .5 / 64.) * .125); }
+// how much cloud there may be at a point: the shelf is a low wedge at the leading edge, the deck with its towers stands behind it
+const float SKW = .70;                                                      // how far askew the front comes at us: its right-hand end leads, so it sweeps across the sky
+float volCov(vec3 p, out float d, out float hf, out float sh, out float back){
+  float bow = min(.012 * p.x * p.x, 6.) - SKW * p.x;                        // the front bows away at the sides
+  d = (p.z - VOL.x - bow) * .82; back = VOL.y - p.z + bow * .4;
+  back += 5. * (nzc(vec3(p.x * .045, .12, SEED * .17)).a - .5) + 16. * (nzc(vec3(p.x * .011, .52, SEED * .11)).a - .5) + 1.6 * (nzc(vec3(p.x * .21, p.y * .12, SEED * .3)).r - .6);   // the back edge is torn
+  hf = 0.; sh = 0.;
+  if (d < -.6 || back < 0.) return 0.;
+  float low = nzc(vec3(p.x * .031, (p.z - VOL.x) * .031, .37) + SEED * .13).a;
+  // seen from in front, a shelf cloud is a stack of long smooth rolls, each standing a little proud of the one above,
+  // under a wall of cloud that goes straight up into the anvil
+  float wav = nzc(vec3(p.x * .022, .61, SEED * .21)).a;
+  float brk = nzc(vec3(p.x * .085, p.y * .22, SEED * .4 + .3)).a;
+  float ry = p.y * (2.3 + .9 * wav) + wav * 9. + brk * 5.5;
+  float far = max(smoothstep(14., 42., p.z), smoothstep(7., 22., p.z) * smoothstep(4., 0., VOL.x));                                   // far off, shapes smaller than a stride only shimmer: smooth them away
+  float rolls = (abs(sin(ry)) - .45) * (.30 + .5 * brk) * smoothstep(1., 1.6, p.y) * (1. - smoothstep(3.6, 7., p.y)) * (1. - .8 * far) * smoothstep(.35, .85, VOL.w);
+  gRy = ry;
+  float lean = .22 * max(0., p.y - .8);                                    // the wall leans back as it rises
+  d += rolls - lean;
+  sh = 1. - smoothstep(.9, 2.4, d);
+  float nose = 1. - smoothstep(0., .5, d);
+  float base = mix(1.55 + .30 * (low - .5) + .5 * (nzc(vec3(p.x * .16, (p.z - VOL.x) * .16, .2) + vec3(T * .002, 0., SEED * .5)).r - .6), .92, 1. - smoothstep(.6, 3.5, d)) - (1. - far) * (1. - smoothstep(.5, 4., d)) * (.30 * smoothstep(.45, .8, nzc(vec3(p.x * .45, .3, (p.z - VOL.x) * .45) + SEED * .9).r) + .16 * smoothstep(.4, .7, nzc(vec3(p.x * 1.3, .7, (p.z - VOL.x) * 1.3) + SEED * .4).g)) + .40 * nose * nose + 1.1 * (1. - smoothstep(0., 7., back)) - .30 * smoothstep(9., 2., back) * smoothstep(.5, .9, nzc(vec3(p.x * .30, .4, (p.z - VOL.x) * .30) + SEED * .7).b);   // it lifts towards its back edge, where pouches hang from it
+  { float al = (p.x - SKW * (p.z - VOL.x)) * .82, ac = (SKW * p.x + p.z - VOL.x) * .82;        // behind the shelf the base rolls in long swells that lie along the front
+    base += .30 * sin(ac * 1.05 + 6. * nzc(vec3(al * .045, ac * .018, .9) + SEED * .23).a) * smoothstep(2., 6., d) * smoothstep(1., 6., back) * (1. - far); }
+  float twr = nzc(vec3(p.x * .055, (p.z - VOL.x) * .055, .83) + SEED * .29).a;   // towers of different heights
+  // a storm is born as a line of separate towers that bubble up one after another; grown, they join into one wall under the anvil
+  float up = smoothstep(0., 1., VOL.w * 1.8 - (1. - twr) * .8);
+  float top = mix(2.6 + 6.5 * smoothstep(.3, .8, twr), 10.5 + 5.5 * smoothstep(.25, .75, twr) * smoothstep(0., 4., d + 1.) + 2. * low, up);
+  hf = (p.y - base) / (top - base);
+  if (hf <= 0. || hf >= 1.) return 0.;
+  float g = smoothstep(0., .012 + .02 * sh, hf) * smoothstep(1., .62, hf);
+  return g * smoothstep(-.25, .45, d) * smoothstep(0., 3.5, back) * mix(smoothstep(.30, .48, twr), 1., smoothstep(.25, .7, VOL.w));
+}
+float volDens(vec3 p, bool fine, out float hf){
+  float d, sh, back; float cov = volCov(p, d, hf, sh, back);
+  vec3 w = vec3(p.x, p.y, p.z - VOL.x);
+  float al = (w.x - SKW * w.z) * .82, ac = (SKW * w.x + w.z) * .82;        // along the front, and across it (the way the storm is travelling)
+  float scud = 0.;                                                         // loose rags of low cloud, torn off and drifting under the deck faster than it
+  if (p.y > .62 && p.y < 1.34 && d > 1.2 && back > 3. && p.z < 30.) {
+    float sn = nz(vec3(al * .19, w.y * .55, ac * .19) + vec3(T * .0035, 0., SEED * .8 + T * .0012)).r;
+    scud = smoothstep(.66, .86, sn) * smoothstep(.62, .82, p.y) * smoothstep(1.34, 1.08, p.y) * smoothstep(1.2, 3., d) * smoothstep(3., 6., back) * .8; }
+  if (cov <= 0.) return scud;
+  float grown = smoothstep(.35, .85, VOL.w);
+  vec3 q = mix(w * mix(.16, .11, grown), vec3(al * .16, w.y * .4, ac * .034), (1. - sh) * (1. - smoothstep(1.5, 2.8, p.y)) * .8 * grown);   // the deck's underside is combed out along its travel
+  q = mix(q, vec3(al * .012, w.y * .16, ac * .10), sh * (1. - smoothstep(2.8, 5.5, p.y)) * grown) + vec3(T * .0012, -T * .0006, SEED * .37);   // the shelf is laid down in long smooth layers
+  float n = fine ? nz(q).r : nzc(q).r;
+  n = clamp((n - mix(.30, .42, sh)) / .45, 0., 1.);
+  float dn = clamp((n - (1. - cov)) / max(cov, .01), 0., 1.);
+  if (fine) { float e = nz(w * .13 + vec3(0., T * .004, SEED)).g; float er = (1. - e) * .26 * (1. - dn * .8) / (1. + .03 * p.z); dn = clamp((dn - er) / (1. - er), 0., 1.);
+    float fr = sh * (1. - smoothstep(1.2, 2.0, p.y)) / (1. + .07 * p.z);                                   // the skirt under the lowest layer hangs in tatters
+    if (fr > .02) { float e2 = nz(vec3(al * .55, w.y * .9, ac * .55) + vec3(0., T * .006, SEED * .6)).g; float er2 = (1. - e2) * .62 * fr; dn = clamp((dn - er2) / (1. - er2), 0., 1.); } }
+  dn = smoothstep(0., mix(.95, .55, grown), dn);                              // young cumulus has soft edges; the grown storm is solid
+  return max(dn, scud);
+}
+vec4 volSky(vec2 v, float day){
+  gVolA = 0.; float h = HZ - v.y; if (h <= 0. || VOL.z < .5) return vec4(0.);
+  vec3 rd = normalize(vec3((v.x - .5) * A, h * F, 1.));
+  float s0 = max(max(0., (VOL.x - .8) / max(rd.z + SKW * rd.x, .05)), .45 / max(rd.y, 1e-3)), s1 = min((VOL.y + 13.) / max(rd.z + .28 * rd.x, .05), 17. / max(rd.y, 1e-3));
+  s1 = min(s1, s0 + 34.);
+  vec3 L = normalize(vec3(.6 * (SDIR.x < 0. ? -1. : 1.), .72, -.25));
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), tr = 1., hf, hf2;
+  vec3 col = vec3(0.);
+  vec3 gapC = mix(HAZE, AMB, .5) * vec3(.74, .80, .90) * .34, skyC = mix(vec3(dot(AMB, vec3(.33))), mix(AMB, HAZE, .35), .55) * vec3(.80, .88, 1.) * .78;
+  // long strides through clear air; on meeting cloud, step back and go on in short ones, so its surface is found exactly
+  vec3 glowC = (HAZE * .78 + SUNC * .24 * (.3 + .7 * day)) * vec3(1.07, .99, .90);   // the light under the base is the warmest thing in the sky
+  float fgl; { vec2 fd = vec2((v.x - FLASH.x) * A, v.y - FLASH.y); fgl = FLASH.z * exp(-dot(fd, fd) * 9.); }
+  // seen from beneath, the storm's far reaches are one soft gradient: slate above, glowing towards the horizon. Marched cloud melts into it with distance.
+  vec3 farC = mix(skyC * .2, glowC, 1. - exp(-.045 / max(rd.y, 1e-3))); float farK = smoothstep(6., 0., VOL.x) * smoothstep(-2., 10., VOL.y - 6.);
+  float s = s0 + .04 * jit, fine = 0.; vec4 pS = vec4(0.); vec3 wS = vec3(0.);
+  for (int i = 0; i < 120; i++) {
+    if (s > s1 || float(i) > 50. + 70. * LOD) break;
+    vec3 p = rd * s; float dn = volDens(p, true, hf), ryP = gRy;
+    float big = max(.13, s * .019), small = max(.035, s * .008);
+    if (dn > .01 && fine < .5) { fine = 6.; s -= big; continue; }
+    float ds = fine > .5 ? small : big;
+    if (dn <= .01) fine -= 1.; else fine = 6.;
+    s += ds;
+    if (dn > .01) {
+      // under the anvil no sun reaches the shelf: its light is the open sky ahead of it (or behind it, once it has passed),
+      // coming in low, so each roll shades the one above it; and from below, the bright gap along the horizon
+      bool ahead = (p.z - VOL.x) < (VOL.y - p.z);
+      vec3 O = ahead ? vec3(-SKW, 0., -1.) * .82 : vec3(0., 0., 1.);
+      vec3 K = normalize(O + vec3(0., .18, 0.)), G = normalize(O + vec3(0., -.17, 0.));
+      float ok = volDens(p + K * .35, false, hf2) * .7 + volDens(p + K * 1.3, false, hf2) * 1.5;
+      float og = volDens(p + G * .5, false, hf2) * .8 + volDens(p + G * 1.7, false, hf2) * 1.4;   // low, from the bright horizon: every pouch under the deck shades the one behind it
+      float tk = exp(-ok * 2.6), tg = exp(-og * 1.6), tsun = 0.;
+      float gate = max(max(.6 * smoothstep(26., 48., VOL.x), .85 * (1. - smoothstep(.45, .95, VOL.w))), .55 * dn * smoothstep(7., 1., VOL.y - p.z));   // only far off, and on the solid part of the back edge as it leaves   // the anvil's shade
+      if (gate > .02) tsun = gate * exp(-(volDens(p + L * .5, false, hf2) * .8 + volDens(p + L * 1.8, false, hf2) * 1.8) * 2.4);
+      float stk = nzc(vec3((SKW * p.x + p.z - VOL.x) * .13, p.y * .55, (p.x - SKW * (p.z - VOL.x)) * .016) + SEED * .3).a;   // long pale streaks along the front
+      float deep = 1. - .88 * smoothstep(2.2, 7., p.y) * (1. - gate);
+      float stD = nzc(vec3((p.x - SKW * (p.z - VOL.x)) * .11, (SKW * p.x + p.z - VOL.x) * .021, .3) + SEED * .6).a;   // and under the deck, streaks along its travel
+      // each layer of the shelf is a lip: its upper side catches the open sky, its edge is the brightest line, and beneath it is shadow
+      float inR = smoothstep(1., 1.7, p.y) * (1. - smoothstep(3.8, 6.6, p.y)) * (ahead ? 1. : 0.) / (1. + s * .03) * smoothstep(.45, .9, VOL.w);   // (the young cloud has no layers yet)
+      float sn = sin(ryP), lipUp = .5 - .5 * cos(ryP) * sign(sn), rim = pow(abs(sn), 10.) ;
+      // light does not fall evenly on the shelf: it gets in through breaks, in great patches, so some layers blaze and others sit in deep shade
+      float alS = (p.x - SKW * (p.z - VOL.x)) * .82, acS = (SKW * p.x + p.z - VOL.x) * .82;
+      float lit = smoothstep(.36, .70, nzc(vec3(alS * .024 + T * .0007, acS * .034 + p.y * .05, .64) + SEED * .71).a);
+      float keyL; { float k = (alS - (fract(SEED * 7.31) - .5) * 14.) / 10.; keyL = exp(-k * k); lit = clamp(lit * .65 + .95 * exp(-k * k) * smoothstep(1.3, 2.4, p.y) * (1. - smoothstep(4.2, 6.5, p.y)), 0., 1.); }   // and one broad reach of it takes the light full on
+      float lay = mix(1., .10 + 2.7 * lipUp * lipUp * (.14 + 1.7 * lit) + 2.0 * rim * (.22 + 1.5 * lit), inR);
+      // and the skirt under the lowest layer is combed fine, across the front
+      float skirt = (1. - smoothstep(1.5, 2.3, p.y)) * (ahead ? 1. : 0.) / (1. + s * .08);
+      float comb = skirt > .01 ? nz(vec3((p.x - SKW * (p.z - VOL.x)) * 1.1, p.y * .35, (SKW * p.x + p.z - VOL.x) * .10) + SEED * .2).g : .5;
+      lay *= mix(1., .55 + 1.0 * comb, skirt);
+      vec3 c = skyC * vec3(.42, .70, 1.12) * .10
+        + skyC * mix(vec3(.50, .78, 1.08), mix(vec3(.58, .98, 1.10), vec3(1.0, 1.04, 1.0), lit * .4), max(rim, lit * lipUp) * inR) * tk * (.07 + .62 * stk * stk) * deep * lay
+        + (mix(gapC, glowC * .5, .5) * (ahead ? 1. : 1.9) + (ahead ? 0. : .16 * day) * SUNC) * tg * (.35 + 1.5 * stD * stD) * mix(1., .6 + .9 * comb, skirt) + SUNC * tsun * (.50 + .36 * day) + vec3(.010, .013, .022)
+        + (1. - day) * vec3(.030, .042, .075) * (tk * (.25 + 1.3 * stk * stk) * deep * lay + tg * stD * .8 + .22);   // at night it still shows, by what light the sky has
+      { float al2 = (p.x - SKW * (p.z - VOL.x)) * .82, ac2 = (SKW * p.x + p.z - VOL.x) * .82;
+        float thin = smoothstep(.52, .78, nzc(vec3(al2 * .034, ac2 * .026, .45) + SEED * .47).a) * (1. - smoothstep(1.6, 3., p.y)) * (1. - skirt);
+        c += skyC * vec3(.74, .90, 1.06) * thin * (.22 + .5 * stD) * (.25 + .75 * day);                              // where the deck is thin, daylight filters down through it
+        c += glowC * .30 * tg * (1. - dn) * skirt * (ahead ? 1. : 0.);
+        c += mix(glowC, skyC * vec3(.9, 1., 1.1), .4) * lit * (1. - dn) * (1. - dn) * tk * .55 * inR;
+        c += mix(skyC * vec3(.70, 1.0, 1.16), glowC, .22) * keyL * smoothstep(2.2, 4.4, p.y) * (1. - smoothstep(5.4, 8.5, p.y)) * (ahead ? 1. : 0.) * (.10 + .42 * stk) * (.3 + .7 * day);   // and above it the cloud is thinner: light filters down and that reach glows from within
+        c += glowC * vec3(1.08, .95, .82) * exp(-og * .5) * (1. - lipUp) * (1. - lipUp) * inR * (.16 + .40 * lit) * (1. - smoothstep(1.7, 4.2, p.y));   // the bellies of the lower layers face the bright horizon and take its warm light                 // and where a lit layer thins at its edge, the light comes through it
+        c *= .70 + .62 * nzc(vec3(al2 * .018, ac2 * .018 + T * .0015, .2) + SEED * .31).a;                           // the cloud's darkness is never even, and it shifts
+        }
+      { float und = 1. - smoothstep(1.4, 3.2, p.y); c = mix(c, mix(HAZE * .92, glowC, und), 1. - exp(-s * mix(.012, .030, und))); }                           // far off, under the storm, the air is full of the light coming in beneath it
+      c = mix(c, farC, smoothstep(9., 22., s) * farK);
+      c += vec3(.70, .78, 1.) * fgl * (.2 + 1.5 * dn) * (.4 + 1.2 * stk);                                              // lightning inside it lights the cloud from within, near the stroke
+      float a = 1. - exp(-dn * ds * 2.2);
+      col += tr * a * c; pS += vec4(p, ryP) * (tr * a); wS += vec3(inR, 1., ryP * ryP) * (tr * a); tr *= 1. - a;
+      if (tr < .02) break;
+    }
+  }
+  // each layer of the shelf is itself laid down in many finer ones, wavering along it. The march blurs anything that fine,
+  // so they are drawn where the eye meets the cloud, from the same phase that shapes the layers.
+  if (wS.x > .002) { pS /= wS.y; float wk = wS.x / wS.y, aS = (pS.x - SKW * (pS.z - VOL.x)) * .82, cS = (SKW * pS.x + pS.z - VOL.x) * .82;
+    vec4 m = nz(vec3(aS * .05, cS * .06, pS.y * .25) + SEED * .5);
+    float ph = pS.w + 1.3 * m.a, f1 = .5 + .5 * sin(ph * 7. + 6. * m.g), f2 = .5 + .5 * sin(ph * 15. + 9. * m.a + aS * .4);
+    float nearK = (1. - smoothstep(.07, .30, wS.z / wS.y - pS.w * pS.w)) / (1. + dot(pS.xyz, pS.xyz) * .004);   // not where the eye passes one layer's edge to another behind it: there the phase is a blend, and would draw false lines
+    col *= mix(1., .66 + .46 * f1 + .26 * f1 * f2, wk * nearK); }
+  // the anvil itself: a high, thin, fibrous sheet that reaches us long before the shelf does and dims the sky
+  { float sa = 12. / max(rd.y, 1e-3); vec3 pa = rd * sa, wa = vec3(pa.x, 0., pa.z - VOL.x);
+    float dA = (pa.z - VOL.x + SKW * pa.x - min(.012 * pa.x * pa.x, 6.)) * .82, ba = VOL.y - pa.z - .28 * pa.x;
+    float al = (wa.x - SKW * wa.z) * .82, ac = (SKW * wa.x + wa.z) * .82;
+    float fib = nz(vec3(al * .06, .5, ac * .011) + vec3(T * .0006, 0., SEED * .2)).a * .6 + nz(vec3(al * .17, .2, ac * .035) + SEED * .3).g * .4;   // combed out along its travel
+    float an = smoothstep(-36., -8., dA + (fib - .5) * 30.) * smoothstep(-2., 8., ba);
+    an = clamp(an * (.30 + 1.1 * fib * fib), 0., 1.) * .82 * smoothstep(.4, .95, VOL.w);        // the anvil spreads only once the towers have reached the top
+    vec3 ac3 = mix(AMB * .62 + SUNC * .34 * (.4 + .6 * day), skyC * vec3(.8, .9, 1.1) * (.26 + .40 * fib * fib), smoothstep(-30., -6., dA));   // bright and milky at its thin edge, slate where it thickens
+    ac3 = mix(ac3, HAZE * .92, 1. - exp(-sa * .022));
+    col += tr * an * ac3; tr *= 1. - an; }
+  gVolA = 1. - tr;
+  { float dg = (60. * rd.z - VOL.x + SKW * 60. * rd.x) * .82;                 // is the horizon that way under the storm yet?
+    float gl = smoothstep(-4., 8., dg) * smoothstep(-2., 10., VOL.y - 6.) * smoothstep(.12, .05, h) * smoothstep(30., 12., VOL.x);     // whatever the march did not reach, low down, is the far underside
+    col += tr * gl * farC; tr *= 1. - gl; }
+  float fl = length(vec2((v.x - FLASH.x) * A, v.y - FLASH.y));
+  col += vec3(.62, .68, .95) * FLASH.z * exp(-fl * 5.) * (1. - tr) * .2;
+  return vec4(col, 1. - tr);
+}
+#endif
+// ----
 void main(){
   float h = HZ - v.y;
   if (h <= 0.) { gl_FragColor = vec4(0.); return; }
@@ -734,65 +917,185 @@ void main(){
       outc = mix(outc, mix(deep * 1.8, HAZE * .7, .45), rc * .6); outa = max(outa, rc * .6);
     }
   }
-  // the painted storm moves through: its top climbs out of the horizon, the shelf lip rises over us and the sky becomes
-  // the dark rain base, then the clear sky behind it opens at the horizon and the trailing edge lifts away overhead
+  // the painted storm comes at us the way a real one does. Far off it is a low, pale band on the horizon with towers
+  // boiling up out of it. It grows as it nears (slowly, then fast), gaining weight: it darkens, its folds churn, ragged
+  // scud races under the lip. Then the lip sweeps overhead and the sky is the dark rain base, until the back edge
+  // opens at the horizon. It is solid all the way: nothing behind it (moon, stars) shows through.
+  float cleared = 0.;
+#ifdef VOLSKY
+  if (CODE > .5) {
+    vec4 cs = volSky(v, day2);
+    outc = outc * (1. - cs.a) + cs.rgb; outa = outa + cs.a * (1. - outa);
+  } else
+#endif
   if (SKYP.z > .5 && SKYP.x > .001) {
-    float t = SKYP.w;
-    float rise = 1. - smoothstep(.0, .34, t);                     // arrive: the painting starts sunk below the horizon
-    float over = smoothstep(.30, .70, t);                         // overhead: the painting keeps climbing past the top
-    float o = rise * (HZ + .02) - over * .5;
-    vec2 c0 = vec2(.5, HZ);
-    vec2 sv = c0 + (v - c0) / SKYP.y;
-    vec2 su = vec2(sv.x, (sv.y - o) / .5928);
-    vec2 wv = vec2(fbm2(su * vec2(A * .6, .6) * 5. + vec2(T * .018, 0.)), fbm2(su * vec2(A * .6, .6) * 5. + vec2(4.1, 1.3) - T * .015)) - .5;
-    su += wv * .012;
-    su.x += .02 * sin(T * .006) + t * .06;
-    vec3 sc = texture2D(SKYS, vec2(su.x, clamp(su.y, .002, .998))).rgb;
+    float t = SKYP.w, g = SKYP.y;                                // g: how near it is (1 = the shelf fills the sky)
+    float heavy = smoothstep(.15, 1.1, g), over = smoothstep(1., 5., g);
+    float gx = max(1., pow(g, .55));                             // once it fills the sky it widens too, looming over us
+    float wdir = sign(RV.z + 1e-4), xs = v.x * A, topH = HZ * g;
+    vec2 su = vec2(.5 + (v.x - .5) / gx + .012 * sin(T * .006), 1. - h / topH);
+    // the cloud churns: its folds flow along the shelf and curl, blended between two moments so it never jumps
+    vec2 cur = vec2(fbm2(su * vec2(9., 3.) + vec2(T * .004, 0.)), fbm2(su * vec2(9., 3.) + vec2(7.3, 2.1) - T * .004)) - .5;
+    vec2 fv = (vec2(wdir, -.16) * (.3 + .7 * smoothstep(.25, .9, su.y)) * .022 + cur * .04) * (.5 + .5 * heavy);
+    float ph = fract(T * .022), ph2 = fract(T * .022 + .5);
+    vec2 u0 = su - fv * (ph - .5), u1 = su - fv * (ph2 - .5);
+    vec3 sc = mix(texture2D(SKYS, clamp(u1, vec2(.002), vec2(.998))).rgb, texture2D(SKYS, clamp(u0, vec2(.002), vec2(.998))).rgb, 1. - abs(2. * ph - 1.));
     float n = fbm2(v * vec2(A, 1.) * 3.2 + vec2(T * .01, 0.));
-    // the top of the cloud mass: a billowing edge, not the painting's border
-    float topE = smoothstep(-.02, .16, su.y + (n - .5) * .16);
+    // the top of the mass: turrets of different heights, with billows that swell and rise (round tops, creased valleys)
+    float tur = fbm2(vec2(xs * 1.6 + SEED, T * .003 + 3.));
+    // towers stand above the band: stacks of rounded heads that push up as it builds, leaning a little downwind
+    float grow = smoothstep(.0, .22, t), g2 = smoothstep(.06, .3, t);
+    vec2 tp = vec2((xs - A * CELL.x) / max(topH, .02), h / max(topH, .02)), tp2 = (tp + vec2(2.6, .12)) / .72;
+    float tw = min(towerD(tp, grow, wdir, SEED), towerD(tp2, g2, wdir, SEED + 4.) * .72);
+    float twx = min(towerD(tp + vec2(.08, 0.), grow, wdir, SEED), towerD(tp2 + vec2(.08, 0.) / .72, g2, wdir, SEED + 4.) * .72);
+    float twy = min(towerD(tp + vec2(0., .08), grow, wdir, SEED), towerD(tp2 + vec2(0., .08) / .72, g2, wdir, SEED + 4.) * .72);
+    vec2 tn = normalize(vec2(twx - tw, twy - tw) + 1e-5);
+    float crownH = topH * (.78 + .6 * tur);
+    float bsz = clamp(topH, .03, .26);                            // billows stay cloud-sized: as it nears there are more of them, not bigger ones
+    vec2 bq = vec2(xs, h) / bsz;
+    vec2 bqp = bq * 2.6 + vec2(SEED, -T * .010);
+    float bil = billow(bqp);
+    float inside = max(crownH - h + (bil - .42) * bsz * .34, -tw * topH + (bil - .42) * .30 * bsz);
+    float topE = smoothstep(0., .011, inside);
+    // above the painted shelf the towers are drawn: shaded by their own billows, lighter towards the top
+    float cz = smoothstep(.12, -.04, su.y);
+    float upk = clamp((h - topH) / max(topH * 1.4, .02), 0., 1.);
+    vec2 ldir = normalize(day2 > .3 || MOONP.z < .01 ? SDIR * vec2(1., -1.) : (MOONP.xy - v) * vec2(A, 1.) + vec2(0., -.2));
+    float bilS = billow2(bqp); float bsh = clamp(.5 + (billow2(bqp + ldir * .12) - bilS) * 2.0, 0., 1.);            // each billow is lit on the side that faces the light
+    float round = mix(.5, clamp(.5 + .5 * dot(tn, ldir * vec2(1., -1.)), 0., 1.), 1. - smoothstep(.05, .55, -tw));   // round at its edges, even in its middle                // and each head of a tower is round
+    float lit = mix(bsh, round * .7 + bsh * .3, step(crownH - h, -tw * topH));
+    lit = clamp(lit + upk * .22, 0., 1.) * (.82 + .18 * smoothstep(.0, .25, bil)) * (.55 + .45 * smoothstep(.9, 1.9, h / max(topH, .02)));   // its foot is in the shelf's shadow
+    vec3 pcd = mix(vec3(.13, .18, .29), vec3(.70, .75, .84), lit);
+    pcd = mix(pcd, vec3(.96, .94, .90), lit * lit * .55 * day2);
+    pcd *= mix(vec3(1.), vec3(.56, .60, .68), smoothstep(.45, 1.3, g));   // as the storm closes in the towers lose the sun too
+    sc = mix(sc, pcd, cz);
     // under the lip, once it is over us: the low dark base, churning and streaked with rain
-    float base = smoothstep(.74, 1.06, su.y + (n - .5) * .22) * smoothstep(.25, .6, t) * mix(smoothstep(.1, .55, RV.x + RV.y), 1., smoothstep(.45, .55, t));   // only once the rain is on us
+    float base = smoothstep(.74, 1.06, su.y + (n - .5) * .22 + .45 * smoothstep(1.6, 5., g)) * smoothstep(.7, 1.8, g) * mix(smoothstep(.1, .55, RV.x + RV.y), 1., smoothstep(2., 4., g));   // only once the rain is on us
+    base = max(base, smoothstep(3., 7., g));
     // the low base overhead, dark and churning, and under it, out to the horizon, the rain: paler with distance, in shafts that drift with the wind
     float hzk = smoothstep(HZ - .42, HZ, v.y);
-    float shafts = smoothstep(.25, .8, fbm2(vec2(v.x * A * 3. - T * .03 * sign(RV.z + 1e-4) + (HZ - v.y) * RV.z * 4., T * .025)));
-    vec3 bTop = mix(vec3(.16, .18, .23), vec3(.30, .35, .40), day2) * (.8 + .4 * fbm2(v * vec2(A, 1.) * 5. + vec2(T * .05, T * .02)));
-    vec3 bFar = mix(vec3(.24, .27, .32), vec3(.55, .60, .65), day2) * (.92 + .16 * shafts);
-    vec3 bc = mix(bTop, bFar, hzk * (.65 + .35 * shafts));
+    float shafts = smoothstep(.25, .8, fbm2(vec2(v.x * A * 3. - T * .03 * wdir + (HZ - v.y) * RV.z * 4., T * .025)));
+    // the base is a real ceiling seen from below: big bellies that roll and drift, crowding together towards the horizon,
+    // lit a little on the side that faces the pale gap under the cloud's far edge
+    vec2 Bp = vec2((v.x - .5) * A / q, 1. / q);
+    vec2 bfl = vec2(T * .030 * wdir, -T * .014);
+    vec2 bwr = vec2(fbm2(Bp * .45 + bfl * .5 + vec2(1.7, 9.2)), fbm2(Bp * .45 + bfl * .5 + vec2(8.3, 2.8) - T * .004)) - .5;
+    vec3 b3 = vec3(Bp * .62 + bwr * 1.5 + bfl + SEED, T * .022);
+    float roll = fbm3(b3, detail), rollL = fbm3(b3 + vec3(0., .12, 0.), detail * .6);
+    float bsd = clamp(.5 + (rollL - roll) * 4.5, 0., 1.);
+    vec3 bDeep = mix(vec3(.062, .072, .104), vec3(.14, .165, .205), day2), bLite = mix(vec3(.19, .215, .285), vec3(.39, .44, .50), day2);
+    vec3 bTop = mix(bDeep, bLite, clamp(bsd * .55 + (roll - .5) * 2.6 + .15, 0., 1.));
+    if (EXITP.y > .5) {
+      // the ceiling is made of the same cloud that will leave: its painted underside, pouches and folds, laid on the
+      // cloud plane so it crowds towards the horizon, drifting over us with the wind and slowly working
+      vec2 cq = Bp * vec2(.15, .21) + bwr * .22 + bfl * .30 + SEED;
+      vec2 cm = abs(fract(cq * .5) * 2. - 1.);
+      vec2 cq2 = Bp * vec2(.26, .34) - bwr * .18 + bfl * .42 + SEED + 3.7;
+      vec2 cm2 = abs(fract(cq2 * .5) * 2. - 1.);
+      vec3 ct = mix(texture2D(SKYX, vec2(cm.x * .96 + .02, cm.y * .34 + .02)).rgb, texture2D(SKYX, vec2(cm2.x * .96 + .02, cm2.y * .34 + .02)).rgb, .35 + .3 * (roll - .5));
+      ct = mix(ct * 1.15 + vec3(.012, .016, .030), ct * 1.3, day2);   // by night the moonlit pouches still read
+      ct *= .78 + .5 * clamp(bsd * .5 + (roll - .5) * 1.8 + .25, 0., 1.);                  // the rolling masses still shade it
+      // here and there it thins and a cold light comes through: never one flat grey
+      float thinp = smoothstep(.56, .80, fbm2(Bp * .28 + bfl * .2 + vec2(SEED, 5.3)));
+      ct = mix(ct, ct * 1.35 + mix(vec3(.02, .025, .04), vec3(.10, .13, .17), day2), thinp * .7);
+      bTop = mix(bTop, ct, .86);
+    }
+    bTop *= 1. - .22 * smoothstep(3., 8., g) * (1. - smoothstep(.60, .76, t));   // at its heaviest, right overhead, it is darkest
+    // rain: under the far part of the base it falls in separate shafts, dark columns with paler air between them,
+    // and a thin strip of lighter sky shows along the horizon where there is none
+    float cols = smoothstep(.34, .80, fbm2(vec2(xs * 2.1 - T * .02 * wdir + h * RV.z * 3.5, T * .012 + SEED)));
+    vec3 bFar = mix(vec3(.15, .17, .21), vec3(.55, .60, .65), day2) * (.92 + .16 * shafts);
+    vec3 bc = mix(bTop, bFar, smoothstep(HZ - .20, HZ, v.y) * (.45 + .40 * shafts));
+    bc = mix(bc, bc * vec3(.60, .63, .68), cols * smoothstep(HZ - .34, HZ - .05, v.y) * (.35 + .65 * min(1., RV.x + RV.y)));
+    bc += (HAZE * .20 + vec3(.03)) * (1. - cols) * smoothstep(.07, .0, h) * (.6 + .4 * day2);
     bc *= .97 + .06 * n2(vec2((v.x * A + (HZ - v.y) * RV.z) * 300., v.y * 6. + T * 4.));
     sc = mix(sc, bc, base);
     // the trailing edge: clear sky opens at the horizon and climbs, with the cloud's underside lit where it ends
-    float backY = HZ + .02 - smoothstep(.70, .98, t) * (HZ + .28);
-    float d = v.y - backY + (n - .5) * .07;
-    float clearing = smoothstep(-.03, .06, d + (fbm2(v * vec2(A, 1.) * 9. + T * .02) - .5) * .05);
+    // (ragged and tilted, one side clearing first, never a straight line)
+    float backY = HZ + .28 - smoothstep(.78, 1., t) * (HZ + .70);
+    float rag = fbm2(vec2(xs * 1.1 + SEED, T * .004 + 7.)) - .5;
+    float lobes = abs(2. * n2(vec2(xs * 3.1 + SEED, T * .006)) - 1.) * .07 + abs(2. * n2(vec2(xs * 7.3 + 4., v.y * 5. + T * .01)) - 1.) * .035;   // its underside hangs in rounded lobes
+    float d = v.y - backY + rag * .12 + (v.x - .5) * wdir * .24 + (n - .5) * .04 - lobes;
+    float clearing = smoothstep(-.022, .022, d + (fbm2(v * vec2(A, 1.) * 6. + T * .02) - .5) * .035);
     sc = mix(sc, sc * 1.35 + vec3(.05, .06, .07), day2 * over * .6);   // by day the storm is dim, not night
-    sc = mix(sc, sc * 1.25 + vec3(.10, .09, .08) * day2, exp(-abs(d) * 30.) * smoothstep(.70, .8, t));
+    float pe = EXITP.y > .5 ? 0. : 1.;                                  // (all this only until the painted edge has loaded)
+    float thin = smoothstep(-.30, .0, d) * smoothstep(.78, .86, t) * pe;    // the cloud thins and lightens towards its back edge
+    sc = mix(sc, sc * 1.18 + HAZE * .16, thin * (.4 + .6 * day2));
+    float tk = smoothstep(.78, .84, t) * pe;
+    sc *= 1. - .30 * exp(d / .05) * step(d, 0.) * tk * smoothstep(-.02, -.10, d) - .22 * smoothstep(-.14, -.03, d) * tk;   // a darker belly along the edge
+    sc += (SUNC * (.10 * day2 + .35 * SUN.z) + vec3(.30, .36, .50) * MOONP.z * .25) * exp(d / .018) * step(d, 0.) * tk;   // and the low light catches the very lip
+    // scraps of cloud torn off the edge, trailing just under it
+    float scrap = smoothstep(.60, .64, fbm2(vec2(xs * 5. - T * .05 * wdir, v.y * 13. + T * .008) + SEED)) * smoothstep(.13, .02, d) * step(0., d);
+    clearing *= 1. - scrap;
+    if (EXITP.y > .5) {
+      // the painted back edge comes the same way the front did: a strip of open sky along the horizon that widens,
+      // slowly and then fast, as the ragged underside of the departing cloud sweeps up and over
+      float ge = EXITP.x, gxe = max(1., pow(ge, .5));
+      vec2 eu = vec2(.5 + (v.x - .5) / gxe + .010 * sin(T * .005 + 2.), 1. - h / (HZ * ge));
+      vec2 ew = (vec2(fbm2(eu * vec2(9., 3.) + vec2(T * .005, 0.)), fbm2(eu * vec2(9., 3.) + vec2(4.7, 1.9) - T * .004)) - .5) * .012;
+      vec4 ex = texture2D(SKYX, clamp(eu + ew, vec2(.002), vec2(.998)));
+      float inPic = step(0., eu.y);
+      clearing = (1. - ex.a) * inPic * smoothstep(.60, .64, t);
+      vec3 exc = ex.rgb * mix(.62, 1.3, day2 * .5 + .5 * step(.5, day2) * day2);           // at night it is darker than the sky it uncovers
+      // the open sky lights the cloud from below: its lower edges and the undersides of its pouches catch the sun or the moon
+      float under = clamp((ex.a - texture2D(SKYX, clamp(eu + ew + vec2(0., .035), vec2(.002), vec2(.998))).a) * 1.6, 0., 1.);
+      float nearEdge = smoothstep(.30, .95, eu.y);
+      vec3 lowLight = mix(SUNC, vec3(1., .62, .36), .55 * SUN.z) * (SUN.z * .55 + .03 * day2) + vec3(.42, .50, .70) * MOONP.z * (.10 + .5 * exp(-length((v - MOONP.xy) * vec2(A, 1.)) * 4.));
+      exc += lowLight * (under * .42 + nearEdge * .16 * SUN.z) * (.35 + .65 * dot(ex.rgb, vec3(.33)) * 2.);
+      sc = mix(sc, exc, smoothstep(-.10, .50, eu.y) * smoothstep(.60, .66, t));
+    }
+    cleared = clearing;
     float form = topE * (1. - clearing) * SKYP.x;
     vec3 tint = mix(vec3(.10, .12, .18), vec3(1.), day2) * mix(vec3(1.), normalize(SUNC + .001) * 1.73, .25 * (1. - day2) * step(.05, day2));
     sc *= tint;
+    // far off it is pale and soft in the haze; as it nears it gains contrast, and at its heaviest it is darkest
+    sc = mix(mix(sc * 1.2, HAZE * 1.08, .5), mix(sc, vec3(dot(sc, vec3(.33))) * vec3(.94, .98, 1.08), .25 * smoothstep(.5, 2., g)) * (1. - .30 * smoothstep(.6, 2.5, g) * (1. - base)), heavy);
+    sc = mix(sc, sc * 1.3 + HAZE * .12, 1. - RV.w);                     // a passing shower is a lighter cloud
+    // scud: ragged, dark scraps of low cloud racing under the lip ahead of the rain
+    float sk = smoothstep(.4, 1.1, g) * (1. - smoothstep(3.5, 6.5, g));
+    if (sk > .001) {
+      float band = smoothstep(.66, .82, su.y + (n - .5) * .1) * (1. - smoothstep(.92, 1., su.y));
+      float sn = fbm2(vec2(xs * 4.5 - T * .07 * wdir, su.y * 9. + T * .012) + SEED);
+      float scud = smoothstep(.52, .66, sn + .16 * n2(vec2(xs * 22. - T * .2 * wdir, su.y * 40.))) * band * sk;
+      sc = mix(sc, sc * vec3(.42, .46, .56), scud * .8 * (1. - base));
+    }
+    // light on the crown: the sun by day; at night the moon silvers the edge it is about to go behind
+    float rim = exp(-max(inside, 0.) / (.02 + .05 * topH)) * (1. - over);
+    sc += SUNC * rim * .22 * day2 * (1. - .5 * heavy);
+    if (MOONP.z > .01) sc += vec3(.50, .58, .78) * rim * MOONP.z * (.05 + .7 * exp(-length((v - MOONP.xy) * vec2(A, 1.)) * 7.));
     if (FLASH.z > .001) {
       float fr = length(vec2((v.x - FLASH.x) * A, v.y - FLASH.y));
       float l = dot(sc, vec3(.33));
       sc += vec3(.62, .68, .95) * FLASH.z * exp(-fr * 3.5) * (.25 + l * l * 4.);
     }
     outc = mix(outc, sc, form); outa = max(outa, form);
+    // light breaks under the lifting edge: the strip of open sky along the horizon is the brightest thing in the scene
+    float brk = clearing * topE * SKYP.x * smoothstep(.30, .0, h) * smoothstep(.68, .76, t) * (1. - smoothstep(.88, .96, t));
+    outc += (HAZE * .55 + SUNC * (.10 + .25 * SUN.z)) * brk * .5 * (.25 + .75 * day2); outa = clamp(outa + brk * .3 * (.25 + .75 * day2), 0., 1.);
   }
   // rain hanging under the cloud between us and the horizon: curtains that drift with the wind, streaked, never a flat wall
   if (RV.x > .001) {
     float e = HZ - v.y;
     float top = .10 + .55 * RV.y + (fbm2(vec2(v.x * A * 4. + T * .01, 3.)) - .5) * .12;   // the ragged cloud base the rain hangs from
-    float reach = 1. - smoothstep(top - .08, top + .04, e);
+    float reach = 1. - smoothstep(top - .22, top + .10, e);   // it fades upward into the base; it has no outline of its own
     float shaft = .25 + 1.1 * smoothstep(.3, .72, fbm2(vec2(v.x * A * 3.4 - T * .025 * sign(RV.z + 1e-4) + e * RV.z * 3., T * .02)));
     float streak = .9 + .1 * n2(vec2((v.x * A + e * RV.z * 1.2) * 420., e * 9. + T * 5.)) + .08 * (n2(vec2((v.x * A + e * RV.z) * 30., e * 4. + T * .8)) - .5);
     vec3 rc = mix(vec3(.20, .23, .28), vec3(.60, .64, .69), day2) * streak;
     rc += vec3(.6, .66, .9) * FLASH.z * .25;
-    float ra = clamp(RV.x * reach * shaft, 0., .92);
+    float ra = clamp(RV.x * reach * shaft, 0., .92) * (1. - cleared);
+    ra *= 1. - .5 * RV.y * smoothstep(.10, .30, e);
+#ifdef VOLSKY
+    if (CODE > .5) ra *= 1. - gVolA * mix(1., .4, RV.y);                 // the coded cloud is a real thing in the sky: its rain hangs under it, not across its face
+#endif   // overhead, the rain greys only the low sky: the ceiling stays a ceiling
     outc = mix(outc, rc, ra); outa = max(outa, ra);
   }
   // lightning brightens the rest of the sky a little
   if (FLASH.z > .001) {
     float fr = length((v - FLASH.xy) * vec2(A, 1.));
     float glow = FLASH.z * (.08 + .6 * exp(-fr * 7.));
+#ifdef VOLSKY
+    if (CODE > .5) glow *= .35;                                 // the coded cloud is lit from inside, where the stroke is: the rest of the sky only flickers
+#endif
     outc += vec3(.70, .76, .95) * glow * (.2 + .8 * outa) * .5;
     outa = clamp(outa + glow * .12 * (1. - outa), 0., 1.);
   }
@@ -1193,8 +1496,72 @@ const cloudCanvas = document.getElementById("clouds");
 const worldCanvas = document.getElementById("world");
 const cgl = makeGL(cloudCanvas), wgl = makeGL(worldCanvas);
 if (!cgl || !wgl) { document.body.classList.remove("veiled", "unnamed"); document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:40%;width:100%;text-align:center'>This preview needs WebGL.</p>"); return; }
-const cu = program(cgl, CLOUD_FRAG);
-const stormSky = { ready: 0, amount: 0, zoom: 1.16 };
+const codeSky = params.get("stormsky") === "code";
+// the coded storm's part of the shader is only compiled when it is asked for, so the ordinary page loads as it always did
+const cu = program(cgl, (codeSky ? "#define VOLSKY\n" : "") + CLOUD_FRAG, `attribute vec2 p; varying vec2 v; uniform float VEXT; void main(){ v = vec2(p.x*.5+.5, (.5-p.y*.5) * (1. + VEXT) - VEXT); gl_Position = vec4(p,0.,1.); }`);   // VEXT: how far the layer reaches above the painting's top, in painting heights
+const stormSky = { ready: 0, amount: 0, near: .01 };
+// a block of 3D noise that repeats in every direction, for the coded storm: r billows (smooth noise carved by cells),
+// g finer cells, b coarse cells, a smooth. 64 slices of 64 x 64 laid out 8 x 8. Drawn once by the graphics chip, in a
+// few milliseconds, the first time a storm needs it (building it in JavaScript held a phone up for seconds).
+const volNoise = { ready: 0 }; let volWas = false, volFrame = 0;
+// where the coded cloud is: its leading edge reaches us at t .46, its back edge at .94 (distances in cloud-base heights)
+function volZ(t) { const u = (.44 - t) / .39, zF = t < .44 ? 46 * (.51 * u + .49 * u * u) - .03 : -.03 - 60 * (t - .44); return [zF, zF + 24]; }   // one body of cloud, 24 deep, that keeps travelling: over us at t .44, its back edge past us at .84
+const VOL_NOISE_FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+vec3 h33(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+float perlin(vec3 x, float P){ x *= P; vec3 i = floor(x), f = x - i, u = f * f * f * (f * (f * 6. - 15.) + 10.); float r = 0.;
+  for (int k = 0; k < 8; k++) { vec3 o = vec3(mod(float(k), 2.), mod(floor(float(k) / 2.), 2.), floor(float(k) / 4.));
+    vec3 g = normalize(h33(mod(i + o, P) + P * 7.13) * 2. - 1.), w = mix(1. - u, u, o);
+    r += dot(g, f - o) * w.x * w.y * w.z; }
+  return r * .87 + .5; }
+float worley(vec3 x, float P){ x *= P; vec3 i = floor(x), f = x - i; float m = 9.;
+  for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) { vec3 o = vec3(float(a), float(b), float(c));
+    vec3 q = o + h33(mod(i + o, P) + P * 3.7) - f; m = min(m, dot(q, q)); }
+  return 1. - min(1., sqrt(m)); }
+void main(){
+  vec2 st = gl_FragCoord.xy / 512., cell = floor(st * 8.), l = fract(st * 8.);
+  vec3 p = vec3((l * 64. - .5) / 63., (cell.x + cell.y * 8.) / 64.);            // the last texel of a slice repeats the first, so the block tiles
+  float pf = clamp(perlin(p, 4.) * .55 + perlin(p, 8.) * .30 + perlin(p, 16.) * .15, 0., 1.);
+  float w4 = worley(p, 4.), w8 = worley(p, 8.), w16 = worley(p, 16.), w32 = worley(p, 32.);
+  float wf = (w4 * .625 + w8 * .25 + w16 * .125) * .55;
+  gl_FragColor = vec4(clamp(wf + pf * (1. - wf), 0., 1.), w8 * .625 + w16 * .25 + w32 * .125, w4,
+    clamp(perlin(p, 2.) * .6 + perlin(p, 4.) * .28 + perlin(p, 8.) * .12, 0., 1.));
+}`;
+function makeVolNoise() {
+  const gl = cgl, gen = program(gl, VOL_NOISE_FRAG), blend = gl.isEnabled(gl.BLEND);
+  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + 3); gl.bindTexture(gl.TEXTURE_2D, t);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  if (ok) { gl.disable(gl.BLEND); gl.viewport(0, 0, 512, 512); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); if (blend) gl.enable(gl.BLEND); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteProgram(gen.__prog);
+  gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+  gl.useProgram(cu.__prog); gl.enableVertexAttribArray(cu.__loc); gl.vertexAttribPointer(cu.__loc, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform1i(cu.N3, 3); volNoise.ready = ok ? 1 : -1;
+}
+// how near the storm has come: it grows out of the horizon, creeps for a long while, then rushes overhead
+// (anything coming straight at you does that: its size goes as one over its distance). 1 = the shelf fills the sky.
+function stormNear(t) { const k = Math.min(1, Math.max(0, t / .06)), u = Math.min(1, Math.max(0, t / .46)); return Math.min(9, .16 * k * k * (3 - 2 * k) * Math.exp(4.03 * Math.pow(u, 1.6))); }   // it gathers pace, but never whips past
+// is the storm cloud between us and this point of the sky? (the cloud layer hides whatever is behind it by itself;
+// this is for what is drawn elsewhere: the moon above the painting on a phone, its path on the water)
+function stormExit(t) { const u = Math.min(1, Math.max(0, (t - .60) / .32)); return Math.min(14, .12 * Math.exp(4.76 * Math.pow(u, 1.6))); }   // the back edge: the same law as the front
+function stormCover(y, x) {
+  if (codeSky) {   // the coded cloud is a slab in the world: the moon is hidden where its line of sight passes through the slab
+    const t = stormSky.t || 0; if (t <= 0 || t >= 1) return 0;
+    const r = Math.max(.001, (HZ - y) * F), [zF, zB] = volZ(t);
+    return 1.4 / r < zB - 3 && 6 / r > zF + .6 - .7 * ((x == null ? .5 : x) - .5) * A * 6 / r ? 1 : 0; }
+  if (!stormSky.ready || stormSky.amount < .5 || params.has("procstorm")) return storm.level;
+  const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  const t = stormSky.t || 0, hm = HZ - y, backY = HZ + .28 - ss(.78, 1, t) * (HZ + .70);
+  if (stormSky.exitReady) return ss(hm, hm + .04, .95 * HZ * (stormSky.near || 0)) * (1 - ss(.62, .66, t) * ss(.85, 1.15, (.11 + .43 * Math.min(1, Math.max(0, x == null ? .5 : x))) * HZ * stormExit(t) / Math.max(hm, .01)));
+  return ss(hm, hm + .04, .95 * HZ * (stormSky.near || 0)) * (1 - ss(.80, .84, t) * ss(.05, .12, y - backY + ((x == null ? .5 : x) - .5) * Math.sign(storm.rain ? storm.rain.wind : storm.windK || 1) * .24 - .05));
+}
 const wuPaint = program(wgl, WORLD_FRAG, WVERT);
 let wu = wuPaint;                // the sea on show: the painting's program, or the coded sea's (sea-code.js)
 const SEAC = WORLD3D && window.SEACODE && SEACODE.asked ? SEACODE : null;
@@ -1212,8 +1579,9 @@ function sizeCanvases() {
   const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A * (1 + EXT));
   if (worldCanvas.width !== wW || worldCanvas.height !== wH) { worldCanvas.width = wW; worldCanvas.height = wH; }
   worldCanvas.style.height = (100 * (1 + EXT)).toFixed(3) + "%";
-  const cW = Math.round(Math.min(px * cloudQuality, 1600)), cH = Math.round(cW / A);
-  if (cloudCanvas.width !== cW) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
+  const cW = Math.round(Math.min(px * cloudQuality, typeof codeSky !== "undefined" && codeSky && storm.t >= 0 ? (innerWidth < 820 ? 720 : 1280) : 1600)),   // the marched storm cloud is soft, and dear: fewer pixels while it is up
+   cH = Math.round(cW / A * (1 + cloudExt));
+  if (cloudCanvas.width !== cW || cloudCanvas.height !== cH) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
 }
 
 const small = innerWidth < 820;
@@ -1233,6 +1601,7 @@ Promise.all([sized(PLATE), load(MASKS + ".png"), load("boat-mask4.png")]).then((
   layout();
   ARRIVED.sea = "loaded";
   requestAnimationFrame(frame);
+  load(small ? "storm-exit-s.webp" : "storm-exit.webp").then((img) => { texture(cgl, 2, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYX, 2); stormSky.exitReady = 1; }).catch(() => {});
   load(small ? "storm-sky-s.webp" : "storm-sky.webp").then((img) => { texture(cgl, 1, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYS, 1); stormSky.ready = 1; }).catch(() => {});
   if (LIT) {
     const sfx = small ? "-s" : "";
@@ -2028,15 +2397,15 @@ function beginStorm(at, dur, t0, kind) {
   const K = STORM_KINDS[storm.kind];
   storm.t = t0 || 0; storm.dur = dur || rand(...K.dur); storm.x0 = rand(.38, .62); storm.dir = Math.random() < .5 ? -1 : 1;
   storm.startAt = at; storm.nextFlash = 0;
-  storm.I0 = rand(...K.I); storm.windK = rand(...K.wind) * storm.dir; storm.tEnd = rand(...K.end); storm.seed = Math.random() * 100;
+  storm.I0 = rand(...K.I); storm.windK = rand(...K.wind) * storm.dir; storm.tEnd = rand(...K.end) - .12; /* the rain is over sooner: the middle is the short part */ storm.seed = Math.random() * 100;
   storm.P = K.P.map((x, i) => i === 2 ? x + rand(-.04, .06) : x * rand(.85, 1.15));
 }
 if (stormyDay) beginStorm(rand(60, 240), 0, 0, KIND_NAMES[Math.floor(rnd(dayNumber * 3.1 + 7) * KIND_NAMES.length)]);
 if (params.has("storm")) { const st0 = parseFloat(params.get("storm")); beginStorm(0.3, isNaN(st0) ? 200 : 1e6, isNaN(st0) ? 0.42 : st0, params.get("kind") || "thunder"); }   // ?storm=0.6 holds that moment of a storm
 let previewKind = Math.floor(Math.random() * 4);
 function toggleStorm() {
-  if (storm.t >= 0 && storm.t < 1) { storm.t = Math.max(storm.t, .8); }      // hurry it on its way
-  else { const k = KIND_NAMES[previewKind++ % KIND_NAMES.length]; beginStorm(clock, { squall: 95, downpour: 140, shower: 90, thunder: 120 }[k], .05, k); }   // the preview runs quicker than a real one, and a different kind each time
+  if (storm.t >= 0 && storm.t < 1 && clock >= (storm.startAt || 0)) { storm.t = Math.max(storm.t, .8); }      // hurry it on its way (a storm that is only booked for later today is not one to hurry: play this one from its start)
+  else { const k = KIND_NAMES[previewKind++ % KIND_NAMES.length]; beginStorm(clock, { squall: 180, downpour: 250, shower: 170, thunder: 220 }[k], .05, k); }   // the preview still runs quicker than a real one, but slowly enough to watch the cloud work, and a different kind each time
 }
 // the rain band at time t, as distances from us: front, back, how hard it rains now, the wind
 const rainBand = (t) => {
@@ -2119,7 +2488,7 @@ function stepStorm(dt) {
   const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   storm.build = t < 0 ? Math.max(0, storm.build - dt / 20) : ss(0, .32, t) * (1 - ss(.86, 1, t));
   const skyK = STORM_KINDS[storm.kind].sky;
-  storm.level = t < 0 ? Math.max(0, storm.level - dt / 20) : ss(.15, .38, t) * (1 - ss(.74, .95, t)) * skyK;   // overhead: rain, dim light
+  storm.level = t < 0 ? Math.max(0, storm.level - dt / 20) : ss(.15, .38, t) * (1 - ss(.76, .94, t)) * skyK;   // overhead: rain, dim light
   storm.rain = t >= 0 ? rainBand(t) : null;
   { const R = storm.rain, atIsland = rainAt(R, 10);
     storm.wet = Math.min(1, Math.max(0, storm.wet + (atIsland > .05 ? dt * atIsland * .2 : -dt / 120)));
@@ -2163,7 +2532,7 @@ function stepStorm(dt) {
     }
   }
   // rain falling in front of everything
-  const rain = Math.max(0, (storm.level - 0.25) / 0.75);
+  const rain = Math.max(0, (storm.level - 0.25) / 0.75) * (storm.t >= 0 && storm.t < .6 ? Math.min(1, Math.max(0, (storm.t - .37) / .08)) : 1) * (storm.rain && storm.t > .6 ? Math.min(1, rainAt(storm.rain, .8) / Math.max(storm.rain.I * .25, .01)) : 1);   // none once the band has passed, though the cloud is still overhead
   const RW = Math.min(worldCanvas.width, 1600), RH = Math.round(RW / A);
   if (rainCanvas.width !== RW) { rainCanvas.width = RW; rainCanvas.height = RH; }
   rainCtx.clearRect(0, 0, RW, RH);
@@ -2361,7 +2730,7 @@ function showMoonlight(vis) {
   M.glow.style.transform = at(0); M.rays.style.transform = at(T * .012);
   // it shines through a cloud that drifts across it: the cloud thins there, in the clouds' own (stage) pixels (over the planet as well, evenly)
   M.thin = true;
-  const hx = moonPos.x * STAGE_W + meeting.dx * moonR * .34 * meeting.k, hy = moonPos.y * STAGE_H + meeting.dy * moonR * .34 * meeting.k;
+  const hx = moonPos.x * STAGE_W + meeting.dx * moonR * .34 * meeting.k, hy = (moonPos.y + cloudExt) * STAGE_H + meeting.dy * moonR * .34 * meeting.k;
   const hole = `radial-gradient(circle at ${hx.toFixed(1)}px ${hy.toFixed(1)}px, rgba(0,0,0,${(1 - .72 * show).toFixed(3)}) ${(moonR * (1 + 1.1 * meeting.k)).toFixed(1)}px, #000 ${(moonR * (3.6 + .9 * meeting.k)).toFixed(1)}px)`;
   cl.webkitMaskImage = cl.maskImage = cloudFade === "none" ? hole : `${hole}, ${cloudFade}`;
   cl.webkitMaskComposite = "source-in"; cl.maskComposite = "intersect";
@@ -2381,6 +2750,7 @@ function placeMoon(weightsNow, stormLevel) {
   if (placeMoon.t == null) placeMoon.t = tGoal; else { let dd = tGoal - placeMoon.t; dd -= Math.round(dd); placeMoon.t = ((placeMoon.t + dd * Math.min(1, dtm * 1.6)) % 1 + 1) % 1; }
   const t = placeMoon.t * 2, up = t > 0 && t < 1 ? 1 : 0;
   moonPos = { x: 0.12 + 0.76 * t, y: HZ - 0.03 - 0.40 * Math.sin(Math.PI * Math.min(1, Math.max(0, t))), up };
+  const cover = stormCover(moonPos.y, moonPos.x);   // a storm cloud hides it only where the cloud is
   if (document.documentElement.dataset.layout && document.documentElement.dataset.layout !== "wide") {
     // a phone sees only the middle of the frame: its arc runs across the screen as it is unzoomed, then zooms with the scene
     const S0 = STAGE_W * BASE.scale;
@@ -2390,7 +2760,7 @@ function placeMoon(weightsNow, stormLevel) {
   // the planet keeps to the moon's lower, inner side: right of it as they rise, under it at the top, left of it as they set
   { const a = (20 + 140 * Math.min(1, Math.max(0, t))) * Math.PI / 180; meeting.dx = PLANET_D * Math.cos(a); meeting.dy = PLANET_D * Math.sin(a); }
   if (superMoon.k > 0 || meeting.k > 0) clearOfNames();
-  const vis = up * (0.25 + 0.75 * Math.min(1, weightsNow[0] * 1.3 + 0.35 * (weightsNow[1] + weightsNow[3]))) * (1 - stormLevel);
+  const vis = up * (0.25 + 0.75 * Math.min(1, weightsNow[0] * 1.3 + 0.35 * (weightsNow[1] + weightsNow[3]))) * (1 - cover);
   const ox = OX, oy = OY;
   moonCanvas.style.transform = `translate(${ox + (moonPos.x * STAGE_W - moonR * 2) * scale}px, ${oy + (moonPos.y * STAGE_H - moonR * 2) * scale}px) scale(${scale * moonR / MOON_R})`;
   moonCanvas.style.opacity = vis.toFixed(3);
@@ -2406,7 +2776,7 @@ function placeMoon(weightsNow, stormLevel) {
     ring.style.width = ring.style.height = rr * 2 + "px"; ring.style.left = sx - rr + "px"; ring.style.top = sy - rr + "px";
     if (vis < 0.15 && ring.classList.contains("on")) closeCard(0); }
   const lit = (1 - Math.cos(shownAge() / SYNODIC * 6.2832)) / 2;
-  return (1 + 0.3 * superMoon.k) * up * weightsNow[0] * Math.sqrt(lit) * (1 - stormLevel) * (0.5 + 0.5 * (1 - Math.sin(Math.PI * t)));   // its path is brightest when it is low
+  return (1 + 0.3 * superMoon.k) * up * weightsNow[0] * Math.sqrt(lit) * (1 - cover) * (0.5 + 0.5 * (1 - Math.sin(Math.PI * t)));   // its path is brightest when it is low
 }
 
 // the card: phase, local time, and the sea near you
@@ -2849,7 +3219,7 @@ const dropData = new Float32Array(MAX_DROPS * 4);
 let zoomWas = false;
 function frame(t) {
   const dt = Math.min(0.1, (t - last) / 1000); last = t; clock += dt; frameN++;
-  if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
+  if (resizeNext || cloudCanvas.height !== Math.round(cloudCanvas.width / A * (1 + cloudExt)) || (codeSky && (storm.t >= 0) !== volWas)) { resizeNext = false; volWas = storm.t >= 0; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
   if (frameN % 30 === 0) readControls();
   // time of day
   if (mode === "now") target = localPhase();
@@ -2885,7 +3255,10 @@ function frame(t) {
   cloudClock += dt * controls.cloudSpeed * (1 + st * 1.6);
   const ct = cloudClock + cloudSeed * 50;
   cgl.viewport(0, 0, cloudCanvas.width, cloudCanvas.height);
-  cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 ? 0.5 : 1);
+  cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 || (codeSky && small) ? 0.5 : 1); cgl.uniform1f(cu.VEXT, cloudExt); cgl.uniform1f(cu.CODE, codeSky ? 1 : 0);
+  if (codeSky && storm.t >= 0 && clock >= (storm.startAt || 0) - 5 && !volNoise.ready) makeVolNoise();
+  if (codeSky) { const t = stormSky.t || 0, on = storm.t >= 0 && t > 0 && t < 1, [zF, zB] = volZ(t), g = Math.min(1, Math.max(0, (t - .03) / .31));
+    cgl.uniform4f(cu.VOL, zF, zB, on && volNoise.ready > 0 ? 1 : 0, g * g * (3 - 2 * g)); }
   cgl.uniform3fv(cu.SUNC, sunC); cgl.uniform3fv(cu.AMB, ambC); cgl.uniform3fv(cu.HAZE, haze);
   cgl.uniform2f(cu.SDIR, sunDir[0], sunDir[1]);
   cgl.uniform4f(cu.SUN, sunGlowX, sunY, sunShow * (1 - st), 0.016);
@@ -2897,10 +3270,13 @@ function frame(t) {
   { const t = storm.t >= 0 && storm.t <= 1 ? storm.t : -1, ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
     stormSky.amount = t < 0 ? Math.max(0, stormSky.amount - dt / 6) : 1;
     if (t >= 0) stormSky.t = t;
-    stormSky.zoom = t < 0 ? stormSky.zoom : 1.12 - .14 * ss(0, .7, t);
-    cgl.uniform4f(cu.RV, storm.rain ? storm.veil : 0, storm.overhead || 0, storm.rain ? storm.rain.wind : 0, 0);
-    cgl.uniform4f(cu.SKYP, stormSky.amount * (storm.t >= 0 && storm.t <= 1 ? STORM_KINDS[storm.kind].sky : 1), stormSky.zoom, painted ? 1 : 0, stormSky.t || 0); }
-  cgl.drawArrays(cgl.TRIANGLE_STRIP, 0, 4);
+    if (t >= 0) stormSky.near = stormNear(t);
+    const skyK = storm.t >= 0 && storm.t <= 1 ? STORM_KINDS[storm.kind].sky : stormSky.skyK || 1; stormSky.skyK = skyK;
+    cgl.uniform4f(cu.RV, storm.rain ? storm.veil : 0, storm.overhead || 0, storm.rain ? storm.rain.wind : 0, skyK);
+    cgl.uniform4f(cu.MOONP, moonPos.x, moonPos.y, moonPos.up * night, 0);
+    cgl.uniform4f(cu.EXITP, stormExit(stormSky.t || 0), stormSky.exitReady ? 1 : 0, 0, 0);
+    cgl.uniform4f(cu.SKYP, stormSky.amount, stormSky.near || .01, painted ? 1 : 0, stormSky.t || 0); }
+  if (!(codeSky && storm.t >= 0 && !storm.hold) || (volFrame++ & 1) === 0) cgl.drawArrays(cgl.TRIANGLE_STRIP, 0, 4);   // the marched cloud changes slowly: every other frame is enough
 
   stepBuild();
   // sea life and sparks, drawn into their own layers
@@ -3018,7 +3394,7 @@ if (params.has("fish")) setTimeout(() => startSchool(clock, true), 300);
 if (params.has("shark")) setTimeout(() => startShark(clock), 300);
 if (params.has("catch")) setTimeout(() => startShark(clock, true), 300);
 if (params.has("controls")) document.getElementById("controls").open = true;
-if (params.has("debug")) window.__island = { get frames() { return frameN; }, get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
+if (params.has("debug")) window.__island = { get frames() { return frameN; }, lightning, get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
 
 // header options for keeda to choose between: ?header=a (name and a line), b (ideas, in italic glass), c (a quiet mark)
 { const h = params.get("header") || "c", wm = document.querySelector(".wordmark"), mw = document.querySelector(".mywork");

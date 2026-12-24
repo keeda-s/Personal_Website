@@ -381,8 +381,10 @@
         const float HZ = ${HZ}, F = ${F}, A = ${A.toFixed(5)};
         void main(){
           float z = .45 + 36. * pow(aS.x, 1.35);                       // more of them further off, as in a volume
-          float sz = rSize(z), v = 4.2 * (.85 + .3 * aS.y) * sqrt(sz);
-          float H = min(1. + HZ * F * z + .4, 7.5);                   // from the cloud base (or the top of the frame) down to the sea
+          // a drop's place in its fall is the clock times its speed, so that speed must never change with time: it used to follow the
+          // drop size, which shrinks as the tail of the band goes by, and late in a storm that wound the fall backwards (rain rising)
+          float sz = rSize(z), v = 4.2 * (.85 + .3 * aS.y);
+          float H = min(1. + HZ * F * z * ${new URLSearchParams(location.search).get("stormsky") === "code" ? "mix(1., .17, smoothstep(2., 7., z))" : "1."} + .4, 7.5);   // from the cloud base (or the top of the frame) down to the sea; under the coded cloud, far rain starts at its base, not across its face
           float c = uT * v / H + aS.z, n = floor(c), ph = fract(c);
           float d = rDensAt(z, ph * H / v);
           if (aT.x * 1.25 > d) { gl_Position = vec4(2., 2., 2., 1.); return; }
@@ -390,7 +392,7 @@
           float xs = hh(aS.w * 91.7 + n * 7.31);
           float y = H * (1. - ph);
           float x = (xs - .5) * (A * F * z * 1.5 + abs(wind) * H) - wind * H * .5 + wind * (H - y);
-          vec3 vel = vec3(wind * v, -v, 0.);
+          vec3 vel = vec3(wind * v, -v, 0.) * sqrt(sz);                 // fat drops still draw a longer streak
           vec3 p1 = vec3(x, y, -z), p0 = p1 - vel * (.07 + .06 * aT.y);
           vec4 c0 = projectionMatrix * viewMatrix * vec4(p0, 1.), c1 = projectionMatrix * viewMatrix * vec4(p1, 1.);
           vec2 s0 = c0.xy / c0.w * uRes, s1 = c1.xy / c1.w * uRes, dir = normalize(s1 - s0 + vec2(0., 1e-4)), nrm = vec2(-dir.y, dir.x);
