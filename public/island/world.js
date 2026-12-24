@@ -1406,7 +1406,7 @@
   const mirCam = new THREE.PerspectiveCamera(30, 1, .05, 400);
   function drawMirror(m) {
     const n = mirCam.near, X = (u) => (u - .5) * A * F * n, Y = (v) => (HZ - v) * F * n;
-    mirCam.position.set(camera.position.x, -camera.position.y, camera.position.z); mirCam.quaternion.copy(camera.quaternion);
+    mirCam.position.set(camera.position.x, camera.position.y < .05 ? Math.max(.05, -camera.position.y) : -camera.position.y, camera.position.z); mirCam.quaternion.copy(camera.quaternion);
     mirCam.projectionMatrix.makePerspective(X(m.u0), X(m.u1), Y(m.v0), Y(m.v1), n, mirCam.far);
     mirCam.projectionMatrixInverse.copy(mirCam.projectionMatrix).invert(); mirCam.updateMatrixWorld();
     const rain = (window.__rainMeshes || []).filter((r) => r.visible); rain.forEach((r) => (r.visible = false));
@@ -1418,6 +1418,7 @@
   let built = "";
   window.TREE = {
     get intro() { return intro.on; },
+    stones: { g: FORM.g, dist: FORM.dist },   // for the water below (sea-code.js), which draws the part of them that stands in it
     get stone() { return stoneDrawn; },   // "" until the textured stones are on the canvas (the opening, in index.html, waits for it)
     seek(t) { intro.on = true; intro.hold = true; intro.t = t; },   // for checking the close-up frame by frame
     replay() { intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
@@ -1530,7 +1531,7 @@
       UR.uRes.value.set(w * dpr / 2, h * dpr / 2); UR.uPx.value = dpr;
       if (window.__CAMDBG) { const c = window.__CAMDBG; camera.position.set(...c.p); camera.lookAt(...c.t); camera.updateMatrixWorld(); }   // test hook: close-up shots
       if (o.mirror && !intro.on) { drawMirror(o.mirror); renderer.shadowMap.autoUpdate = false; }   // the same shadows serve both pictures
-      renderer.render(scene, camera);
+      if (!o.under) renderer.render(scene, camera);   // under water the sea draws the stones itself
       renderer.shadowMap.autoUpdate = true;
       stoneDrawn = stoneIn;
     },

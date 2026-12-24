@@ -1,8 +1,9 @@
 // Moving around the island: where the visitor's eyes are, and the hands that move them.
-//   drag           walks around the stones (sideways) and lifts or lowers the view (up and down)
+//   drag           walks around the stones (sideways) and lifts or lowers the view (up and down), down through the surface
 //   wheel, pinch   zooms towards the pointer or the fingers; two fingers also slide the zoomed view
 //   double tap     goes in where you tapped, or back to where you started
 //   arrows, + - 0  the same from the keyboard
+// Under water zooming swims closer instead: there the water itself hides what is far away.
 // The scene is one level view: the horizon never tilts, so the page's own layout (index.html, applyView) stays the lens.
 // Everything here is in the scene's units: x across, z away from where the page opens, the sea at height 0.
 // Until someone moves, the eye is at x 0, z 0, one unit up, facing +z, and every formula below gives back the old picture.
@@ -12,7 +13,9 @@
   "use strict";
   const HZ = .5911, F = 2.2, A = 1928 / 1072, AF = A * F;     // the page's camera, as in index.html
   const PIVOT = { x: -.6, z: 9.8 };                            // between the two stones: what you walk around
-  const LIMITS = { coded: { low: .4, high: 3.2 }, painted: { turn: .065, low: .9, high: 1.2 } };
+  const LIMITS = { coded: { low: .4, high: 3.2 },   // low: until the water below can be drawn, see lowest()
+     painted: { turn: .065, low: .9, high: 1.2 } };
+  const LENS = .16;                                            // how far either side of the surface it still crosses the picture
   const ZOOM_MAX = 3.5, FULL = Math.PI * 2;
   const params = new URLSearchParams(location.search);
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -22,8 +25,10 @@
   const goal = { turn: (+params.get("turn") || 0) * Math.PI / 180, h: +params.get("rise") || 1, z: +params.get("uz") || 1, x: 0, y: 0 };
   if (goal.z > 1) { goal.x = innerWidth / 2 * (1 - goal.z); goal.y = innerHeight / 2 * (1 - goal.z); }
   Object.assign(now, goal);
-  let c = 1, s = 0;
+  let c = 1, s = 0, span = [1, 0];
   const coded = () => EX.sea === "code", painted = () => EX.sea === "paint";
+  const lowest = (x, z) => (window.SEACODE && SEACODE.deep && SEACODE.deep() ? Math.max(-6, SEACODE.floor(x, z) + .15) : LIMITS.coded.low);
+  const nearest = () => 1.4 + Math.hypot(8 * s, 2.8 * c);      // how close we can swim to the pivot without entering a stone
 
   const EX = (window.EXPLORE = {
     x: 0, z: 0, h: 1, turn: 0, moved: false,
@@ -32,8 +37,16 @@
     GLSL: `uniform vec3 EYE; uniform vec2 TURN;
 vec2 toWorld(vec2 d){ return vec2(TURN.x * d.x - TURN.y * d.y, TURN.y * d.x + TURN.x * d.y); }
 vec2 toEye(vec2 d){ return vec2(TURN.x * d.x + TURN.y * d.y, TURN.x * d.y - TURN.y * d.x); }
+uniform vec2 SPAN;   // fits a height in the frame onto a picture that covers more or less than the frame
+vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
 `,
-    set(gl, u) { gl.uniform3f(u.EYE, EX.x, EX.z, EX.h); gl.uniform2f(u.TURN, c, s); },
+    set(gl, u) { gl.uniform3f(u.EYE, EX.x, EX.z, EX.h); gl.uniform2f(u.TURN, c, s); if (u.SPAN) gl.uniform2f(u.SPAN, span[0], span[1]); },
+    // which heights of the frame the picture being drawn covers (0 to 1 is the frame itself)
+    cover(lo, hi) { span = [1 / (hi - lo), 1 - (1 - 2 * lo) / (hi - lo)]; },
+    // the water: wet while any of it is over the lens, under when all of it is. line: where it crosses the frame at u, given
+    // the frame's first and last heights on screen; everything below the line is under water
+    get wet() { return EX.h < LENS && coded(); }, get under() { return EX.h < -LENS && coded(); }, LENS,
+    line: (u, lo, hi, T) => HZ + (EX.h > 0 ? (hi - HZ + .06) : (HZ - lo + .06)) * EX.h / LENS + .012 * Math.sin(u * 9 + T * 1.3) + .006 * Math.sin(u * 23 - T * 2.1),
     toWorld: (x, z) => [EX.x + c * x - s * z, EX.z + s * x + c * z],       // from the eye's own right and ahead
     toEye: (x, z) => { x -= EX.x; z -= EX.z; return [c * x + s * z, c * z - s * x]; },
     // a point of the sea, from where it is in the frame, and back (null: it is behind us)
@@ -54,16 +67,21 @@ vec2 toEye(vec2 d){ return vec2(TURN.x * d.x + TURN.y * d.y, TURN.x * d.y - TURN
   }
   function step(dt) {
     if (painted()) lean();
-    else if (coded()) goal.h = clamp(goal.h, LIMITS.coded.low, LIMITS.coded.high);
+    else if (coded()) goal.h = clamp(goal.h, goal.h < LIMITS.coded.low ? lowest(EX.x, EX.z) : LIMITS.coded.low, LIMITS.coded.high);
     const k = 1 - Math.exp(-dt * 7);
     for (const f in now) now[f] = Math.abs(goal[f] - now[f]) < (f === "x" || f === "y" ? .05 : 1e-4) ? goal[f] : now[f] + (goal[f] - now[f]) * k;
     EX.turn = now.turn; EX.h = now.h; c = Math.cos(now.turn); s = Math.sin(now.turn);
     if (now.turn % FULL === 0) { c = 1; s = 0; }
-    EX.x = PIVOT.x - (c * PIVOT.x - s * PIVOT.z); EX.z = PIVOT.z - (s * PIVOT.x + c * PIVOT.z);   // the pivot stays where it is in the frame
-    EX.moved = s !== 0 || c !== 1 || now.h !== 1;
+    // under water the zoom becomes a swim towards the stones; on the way down one turns into the other
+    let swim = coded() ? clamp((.1 - now.h) / .3, 0, 1) : 0; swim *= swim * (3 - 2 * swim);
+    const far = swim && now.z > 1 ? Math.max(Math.min(1, nearest() / PIVOT.z), Math.pow(now.z, -swim)) : 1, px = PIVOT.x * far, pz = PIVOT.z * far;
+    EX.x = PIVOT.x - (c * px - s * pz); EX.z = PIVOT.z - (s * px + c * pz);   // the pivot stays where it is in the frame
+    if (now.h < 0 && coded()) EX.h = now.h = Math.max(now.h, lowest(EX.x, EX.z));        // the floor rises and falls under us
+    EX.moved = s !== 0 || c !== 1 || now.h !== 1 || far !== 1;
     // the lens: index.html (applyView) scales the whole scene by it, so nothing slides against anything else
     const Z = window.ISLAND_ZOOM;
-    if (now.z > 1.0005) window.ISLAND_ZOOM = { z: now.z, x: now.x, y: now.y, blur: coded() ? 0 : 3 * clamp((now.z - 1.3) / 2, 0, 1), user: true };
+    const lens = Math.pow(now.z, 1 - swim), slid = now.z > 1.0005 ? (lens - 1) / (now.z - 1) : 0;
+    if (lens > 1.0005) window.ISLAND_ZOOM = { z: lens, x: now.x * slid, y: now.y * slid, blur: coded() ? 0 : 3 * clamp((now.z - 1.3) / 2, 0, 1), user: true };
     else if (Z && Z.user) window.ISLAND_ZOOM = null;
   }
 
@@ -76,7 +94,7 @@ vec2 toEye(vec2 d){ return vec2(TURN.x * d.x + TURN.y * d.y, TURN.x * d.y - TURN
   function turnBy(dx, dy) {
     const near = 1 / Math.sqrt(goal.z);
     goal.turn -= dx * near * 4.2 / clamp(innerWidth, 640, 1500);
-    goal.h *= Math.exp(dy * near * .0042);
+    goal.h += dy * near * .0042 * clamp(goal.h, .4, 3);
     if (painted()) lean();
   }
   const busy = () => !!(window.TREE && TREE.intro);
