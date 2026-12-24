@@ -296,6 +296,9 @@ float growthAt(vec2 P){ vec2 g = (P - vec2(-4.3, 4.9)) / vec2(2.6, 1.9); float m
     }, { wrap: true, out: [c[0], FLOOR - r, c[2]] });
     // down in among it everything is in shade
     let top = 0; for (let k = 1; k < g.f.length; k += 8) top = Math.max(top, g.f[k] - FLOOR);
+    // nothing grows to the surface: there is always water over it for a turtle to pass in
+    const most = Math.min(deep ? 1.2 : 0.46, -FLOOR - 0.24);
+    if (top > most) { const q = most / top; for (let k = 1; k < g.f.length; k += 8) g.f[k] = FLOOR + (g.f[k] - FLOOR) * q; if (h.stag) h.stag[1] = FLOOR + (h.stag[1] - FLOOR) * q; top = most; }
     for (let k = 0; k < g.n; k++) { if (k < body && g.c[k * 4 + 3] < 255) continue; const t = clamp((g.f[k * 8 + 1] - FLOOR) / (top * 0.7), 0, 1), s = 0.62 + 0.44 * t; for (let q = 0; q < 3; q++) g.c[k * 4 + q] = Math.min(255, g.c[k * 4 + q] * s); }
     h.top = FLOOR + Math.min(top, H + r * 0.25); h.peak = FLOOR + top;
     return g;
@@ -573,12 +576,19 @@ void main(){
     for (let k = 0, n = small ? 12 : 22; k < n; k++) wheel.push({ kind: "barracuda", len: KINDS.barracuda.len * rand(0.8, 1.2), a: rand(0, 6.28), r: rand(0.8, 1.7), y0: rand(-1.8, -0.45), y: -1, rate: rand(0.9, 1.1), ph: rand(0, 6.28), x: BLUE.x, z: BLUE.z, hx: 1, hz: 0, vis: 1 });
     for (let k = 0; k < 5; k++) pilots.push({ kind: "pilot", len: KINDS.pilot.len * rand(0.8, 1.1), f: rand(0.36, 0.5), s: (k - 2) * 0.05 + rand(-0.01, 0.01), d: rand(0.1, 0.2), ph: rand(0, 6.28), x: 0, z: 0, y: -1, hx: 1, hz: 0, vis: 0 });
   }
-  // the highest thing growing near a point: what a swimmer there has to clear
-  SL.over = function (x, z) {
+  // the highest thing growing near a point: what a swimmer there has to clear (`but`: the head it has come to, if any)
+  SL.over = function (x, z, but, reach) {
     let y = MAP.floor(x, z);
-    for (const h of heads) if (Math.hypot(h.x - x, h.z - z) < h.r + 0.5) y = Math.max(y, h.peak);
+    for (const h of heads) if (h !== but && Math.hypot(h.x - x, h.z - z) < h.r * 1.15 + (reach === undefined ? 0.5 : reach)) y = Math.max(y, h.peak);
     return y;
   };
+  // the lowest an animal may swim here and for the next stretch of its way, so that it rises in time to pass over
+  // coral and up a slope instead of through them. `half`: half its width; `under`: how far its belly hangs below it.
+  function clearOf(a, half, under, lead, but) {
+    let y = -9;
+    for (let k = 0; k <= 3; k++) y = Math.max(y, SL.over(a.x + a.hx * lead * k / 3, a.z + a.hz * lead * k / 3, but, half));
+    return Math.min(y + under, -0.09);
+  }
 
   // turning towards a point, no faster than the animal can
   function steer(a, tx, tz, turn, dt) {
@@ -593,6 +603,7 @@ void main(){
     const h = grassy ? tufts[(Math.random() * tufts.length) | 0] : heads[(Math.random() * 3) | 0], from = grassy ? [13, 20] : [OUT.x, OUT.z - 3.5], side = Math.sign(from[0] - h.x) || 1;
     turtle = { x: inView ? h.x + side * 2.2 : from[0], z: inView ? h.z + rand(-0.3, 0.5) : from[1], y: inView ? -0.38 : -0.7, hx: -side, hz: 0, vx: 0, vz: 0, len: rand(0.8, 0.95), ph: 0, side, h, from,
       state: "in", t: 0, pitch: 0, flap: 0.2, speed: 0 };
+    turtle.y = Math.max(turtle.y, clearOf(turtle, 0.3 * turtle.len, 0.1, 1.4, null));
   }
   // A manta ray comes up out of the blue to be cleaned: it circles low and slow over one coral head of the garden
   // while the small fish there see to it, then slides back down the drop-off.
@@ -600,6 +611,7 @@ void main(){
     const st = station || heads[0];
     manta = { x: inView ? st.x - 3.2 : OUT.x, z: inView ? st.z + 1.6 : OUT.z + rand(-2, 2), y: inView ? -0.6 : -1.3, hx: 1, hz: 0, vx: 0, vz: 0, len: rand(1.0, 1.2), ph: rand(0, 6), t: 0,
       st, state: "in", dir: Math.random() < 0.5 ? -1 : 1, a: 0, left: 0, speed: 0.4 };
+    manta.y = Math.max(manta.y, clearOf(manta, 0.8 * manta.len, 0.12, 1.8, null));
   }
 
   // ---------- the big animals' ways (the page owns the whale shark and the dolphins; here is where they go) ----------
@@ -671,6 +683,7 @@ void main(){
         const ty = d < 0.5 ? h.top + 0.1 : FLAT + 0.36;
         f.vx += (dx / (d || 1) * sp - f.vx) * Math.min(1, dt * 1.5); f.vz += (dz / (d || 1) * sp - f.vz) * Math.min(1, dt * 1.5);
         f.x += f.vx * dt; f.z += f.vz * dt; f.y += (ty - f.y) * Math.min(1, dt * 0.6);
+        f.y = Math.max(f.y, clearOf(f, 0.06, 0.07, 0.3, d < 0.6 ? h : null));
         const v = Math.hypot(f.vx, f.vz); if (v > 0.02) { f.hx += (f.vx / v - f.hx) * Math.min(1, dt * 3); f.hz += (f.vz / v - f.hz) * Math.min(1, dt * 3); }
         f.ph += dt * (2.5 + v * 30);
         continue;
@@ -688,6 +701,7 @@ void main(){
       const dx = f.tx - f.x, dy = f.ty - f.y, dz = f.tz - f.z, d = Math.hypot(dx, dy, dz) || 1e-3, want = Math.min(sp, d * 1.5), k = Math.min(1, dt * (hiding ? 8 : 2.5));
       f.vx += (dx / d * want - f.vx) * k; f.vy += (dy / d * want - f.vy) * k; f.vz += (dz / d * want - f.vz) * k;
       f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+      { const low = MAP.floor(f.x, f.z) + 0.03; if (f.y < low) { f.y = low; f.vy = Math.max(f.vy, 0); } }      // the sand rises under them on a slope
       const v = Math.hypot(f.vx, f.vz);
       // moving: nose first. hanging in the water: nose into the current, like the rest of the cloud
       const gx = v > 0.045 ? f.vx / v : h.cur, gz = v > 0.045 ? f.vz / v : 0, t = Math.min(1, dt * (v > 0.045 ? 6 : 1.5));
@@ -711,7 +725,9 @@ void main(){
       t.speed += (sp - t.speed) * Math.min(1, dt * 0.8);
       if (d > 0.05) { const k = Math.min(1, dt * 0.9); t.hx += (dx / d - t.hx) * k; t.hz += (dz / d - t.hz) * k; const l = Math.hypot(t.hx, t.hz) || 1; t.hx /= l; t.hz /= l; }
       t.vx = t.hx * t.speed; t.vz = t.hz * t.speed; t.x += t.vx * dt; t.z += t.vz * dt;
-      t.y += clamp(ty - t.y, -0.11 * dt, 0.11 * dt);
+      // over whatever grows in its way, in good time; down onto the one head it has come to graze
+      const mine = (t.state === "in" && d < 0.6) || t.state === "graze" ? h : null, low = clearOf(t, 0.3 * t.len, 0.1, 1.4, mine);
+      t.y += clamp(Math.max(ty, low) - t.y, -0.11 * dt, (t.y < low ? 0.3 : 0.11) * dt);
       t.pitch += (pitch - t.pitch) * Math.min(1, dt * 1.2); t.flap += (flap - t.flap) * Math.min(1, dt * 1.5);
       t.ph += dt * (1.1 + t.speed * 4.2);
       if (t.state === "out" && Math.hypot(t.from[0] - t.x, t.from[1] - t.z) < 1.2) { turtle = null; nextTurtle = now + rand(200, 420); }
@@ -722,7 +738,7 @@ void main(){
       let tx = st.x, tz = st.z, ty = -0.6, sp = 0.4;
       if (m.state === "in") { if (Math.hypot(st.x - m.x, st.z - m.z) < R + 0.5) { m.state = "clean"; m.a = Math.atan2(m.z - st.z, m.x - st.x); m.left = rand(9, 15); } }
       if (m.state === "clean") {
-        sp = 0.2; ty = Math.min(-0.2, st.peak + 0.2); m.a += m.dir * (sp / R) * dt; m.left -= (sp / R) * dt;
+        sp = 0.2; ty = -0.5;                                    // as low over the coral as it can go (see lowM below) m.a += m.dir * (sp / R) * dt; m.left -= (sp / R) * dt;
         tx = st.x + Math.cos(m.a + m.dir * 0.6) * R; tz = st.z + Math.sin(m.a + m.dir * 0.6) * R;
         if (m.left < 0 || !calm) m.state = "out";
       }
@@ -730,7 +746,8 @@ void main(){
       steer(m, tx, tz, m.state === "clean" ? 1.2 : 0.6, dt);
       m.speed += (sp - m.speed) * Math.min(1, dt * 0.6);
       m.vx = m.hx * m.speed; m.vz = m.hz * m.speed; m.x += m.vx * dt; m.z += m.vz * dt;
-      m.y += clamp(Math.min(ty, MAP.floor(m.x, m.z) + 3) - m.y, -0.1 * dt, 0.1 * dt); m.y = Math.max(m.y, MAP.floor(m.x, m.z) + 0.25);
+      const lowM = clearOf(m, 0.8 * m.len, 0.12, 1.8, null);
+      m.y += clamp(Math.max(ty, lowM) - m.y, -0.1 * dt, (m.y < lowM ? 0.3 : 0.1) * dt); m.y = Math.max(m.y, MAP.floor(m.x, m.z) + 0.25);
       m.ph += dt * (0.7 + m.speed * 1.4);
       if (m.state === "out" && m.x < OUT.x) { manta = null; nextManta = now + rand(480, 900); }
     }
@@ -769,7 +786,7 @@ void main(){
       for (const f of stream) {
         const q = SL.streamAt - f.lag + 0.03 * Math.sin(now * 0.23 + f.ph), a = at(q), b = at(q + 0.03), dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1e-3;
         const off = f.side * 0.3 + 0.08 * Math.sin(now * 0.6 + f.ph * 3), tx = a[0] - dz / d * off, tz = a[1] + dx / d * off;
-        const ty = Math.max(MAP.floor(tx, tz) + 0.3, -0.75 + f.dy + 0.06 * Math.sin(now * 0.4 + f.ph)), k = Math.min(1, dt * 2.2);
+        const ty = Math.max(Math.min(SL.over(tx, tz, null, 0.1) + 0.12, -0.1), MAP.floor(tx, tz) + 0.3, -0.75 + f.dy + 0.06 * Math.sin(now * 0.4 + f.ph)), k = Math.min(1, dt * 2.2);
         const ox = f.x, oz = f.z; f.x += (tx - f.x) * k; f.z += (tz - f.z) * k; f.y += (ty - f.y) * k;
         const v = Math.hypot(f.x - ox, f.z - oz) || 1e-4; if (v > 1e-4) { f.hx += ((f.x - ox) / v - f.hx) * Math.min(1, dt * 5); f.hz += ((f.z - oz) / v - f.hz) * Math.min(1, dt * 5); }
         f.ph += dt * 11; f.vis += ((quiet ? 0 : 1) - f.vis) * Math.min(1, dt * 0.7);
@@ -782,7 +799,7 @@ void main(){
       const r = f.r * (1 + 0.9 * SL.wheelOpen) + 0.12 * Math.sin(now * 0.2 + f.ph);
       f.a += (KINDS.barracuda.speed * f.rate / r) * dt;
       f.x = BLUE.x + Math.cos(f.a) * r; f.z = BLUE.z + Math.sin(f.a) * r * 0.85; f.hx = -Math.sin(f.a); f.hz = Math.cos(f.a) * 0.85;
-      const l = Math.hypot(f.hx, f.hz); f.hx /= l; f.hz /= l; f.ph += dt * 3.2; f.y = Math.max(f.y0, MAP.floor(f.x, f.z) + 0.3);
+      const l = Math.hypot(f.hx, f.hz); f.hx /= l; f.hz /= l; f.ph += dt * 3.2; f.y = Math.max(f.y0, MAP.floor(f.x, f.z) + 0.3, Math.min(SL.over(f.x, f.z, null, 0.25) + 0.1, -0.1));
     }
     // pilot fish keep station under the whale shark's head for as long as it is here
     const w = env.whale;

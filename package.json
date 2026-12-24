@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test:smoke": "node test/smoke.mjs",
     "test:sky": "node --test test/sky-picks.test.mjs",
+    "test:sea": "node --test test/sea-life.test.mjs",
     "test:fleet": "node --experimental-strip-types --test test/fleet/feed.test.mjs"
   },
   "dependencies": {
