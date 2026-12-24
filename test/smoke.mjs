@@ -8,12 +8,19 @@ import { createRequire } from "node:module"
 const { chromium } = createRequire(import.meta.url)("playwright")
 const port = Number(process.env.PORT || 3123)
 const base = `http://localhost:${port}`
-const SUPERMOON = "/?time=night&skyevent=supermoon"
-const CONJUNCTION = "/?time=night&skyevent=conjunction"
+const NIGHT = "/island/index.html?time=night"
 const ADVANCE = "/?time=day&skyevent=advance"
 const CODED_SEA = "/"
 const PAINTED_SEA = "/?time=day&sea=paint"
-const scenes = [CODED_SEA, "/island/index.html?time=night", "/?time=night&skyevent=launch", "/?time=night&skyevent=rollout", SUPERMOON, CONJUNCTION, ADVANCE, PAINTED_SEA]
+const scenes = [CODED_SEA, NIGHT, ADVANCE, PAINTED_SEA]
+// Opening the island is what takes the time, so the night looks take turns on the one night page. Some looks are worn by the
+// moon: `lit` is the part of the scene that must light up, and `dark` what is wrong when it doesn't.
+const nightLooks = {
+  launch: {},
+  rollout: {},
+  supermoon: { lit: "moonGlow", dark: "the supermoon never lit up" },
+  conjunction: { lit: "moonPlanet", dark: "the planet never showed beside the moon" },
+}
 const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
 // A seat that moved to a newer model signed its work with two labels. It is one worker: working while the seat is
 // heard under either label, and in the alerts only when the whole seat went quiet with a ticket waiting.
@@ -58,6 +65,24 @@ async function dayLook(page) {
   const night = await painted()
   if (night.any || night.front || night.answers) return `a launch shows by day (${JSON.stringify(night)})`
 }
+
+// A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The
+// runner is too slow to watch one through, so step the page's clock over 80 seconds and draw every quarter second.
+async function drawThrough(page, kind) {
+  await page.waitForFunction((k) => window.SKYEVENTS?.live.some((e) => e.kind === k), kind, { timeout: 45_000 })
+  await page.evaluate(() => {
+    const from = performance.now()
+    try {
+      for (let t = 0; t < 80; t += 0.25) { performance.now = () => from + t * 1000; window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 }) }
+    } finally { delete performance.now }
+  })
+}
+// Takes every event out of the sky. The events file is read again first, so that a slow first read can't put its events back later.
+const clearSky = (page) => page.evaluate(async () => {
+  await window.SKYEVENTS.load()
+  Object.assign(window.SKYEVENTS.state, { events: [], live: [] })
+})
+const firstLine = (e) => String(e.message || e).split("\n")[0]
 
 // A drag walks around the stones, the wheel zooms towards the pointer (the point under it stays under it), and 0 goes home.
 async function walkAround(page, { width, height }) {
@@ -105,6 +130,12 @@ async function flickPainting(page, { width, height }) {
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
 const problems = []
+// Said when it is found as well as at the end: a run that is stopped halfway has then told what it knew.
+const problem = (text) => {
+  if (problems.includes(text)) return
+  problems.push(text)
+  console.error(`PROBLEM ${text}`)
+}
 let browser
 try {
   for (let i = 0; ; i++) {
@@ -112,89 +143,121 @@ try {
   }
   browser = await chromium.launch()
   const each = (paths) => Object.entries(sizes).flatMap(([size, viewport]) => paths.map((path) => ({ size, viewport, path })))
+  const isScene = (path) => path.startsWith("/?") || path === "/" || path.startsWith("/island")
+  // Opens a page and reports what goes wrong on it under `at.where`, which the caller may change.
+  const open = async ({ size, viewport, path }) => {
+    const at = { where: `${path} (${size})`, paintings: 0 }
+    const page = await browser.newPage({ viewport })
+    page.on("pageerror", (e) => problem(`${at.where}: script error: ${e.message}`))
+    page.on("response", (r) => {
+      const url = new URL(r.url())
+      // The API needs keys that a test run must not hold; pages have to stand without it.
+      // Vercel serves /_vercel/ itself.
+      const ours = url.origin === base && !/^\/(api|_vercel)\//.test(url.pathname)
+      if (ours && r.status() >= 400) problem(`${at.where}: ${r.status()} for ${url.pathname}`)
+    })
+    page.on("request", (r) => { if (/\/plate5/.test(r.url())) at.paintings++ })
+    // drawing the tree without a graphics card is slow, and "/" already checks it: the other scenes open without it
+    if (isScene(path) && path !== "/") await page.route("**/island/sakura/**", (r) => r.abort())
+    // a page that can't be opened must not go on drawing beside the next one
+    await page.goto(base + path, { waitUntil: "load", timeout: 45_000 }).catch(async (e) => { await page.close(); throw e })
+    await page.waitForTimeout(2500)
+    return { page, at }
+  }
+  const sceneOpen = (page, where) => page.waitForFunction(() => { const v = document.querySelector(".veil"); return !v || getComputedStyle(v).opacity === "0" }, null, { timeout: 60_000 }).catch(() => problem(`${where}: the opening never gave way to the scene`))
+  const notBlank = async (shot, where, when) => {
+    const probe = await browser.newPage()
+    const colours = await probe.evaluate(async (data) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${data}`
+      await img.decode()
+      const c = document.createElement("canvas")
+      c.width = c.height = 64
+      const g = c.getContext("2d")
+      g.drawImage(img, 0, 0, 64, 64)
+      const px = g.getImageData(0, 0, 64, 64).data
+      const seen = new Set()
+      for (let i = 0; i < px.length; i += 4) seen.add(`${px[i] >> 3},${px[i + 1] >> 3},${px[i + 2] >> 3}`)
+      return seen.size
+    }, shot)
+    await probe.close()
+    if (colours < 8) problem(`${where}: the screen is blank ${when} (${colours} colours)`)
+    console.log(`${where}: ${colours} colours ${when}`)
+  }
+  const picture = async (page) => (await page.screenshot({ timeout: 45_000 })).toString("base64")
+  const skyLayer = async (page, where) => {
+    if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problem(`${where}: the sky events layer is not loaded`)
+    else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problem(`${where}: the sky events layer never drew`))
+  }
+  // Shows the night looks one after another on the night page `visit` has open, and closes it. An error stops the island's
+  // own drawing for good, so after a look that failed the next one gets a fresh page, and is judged on its own.
+  const takeTurns = async (visit, { page, at }) => {
+    const night = at.where
+    for (const [kind, { lit, dark }] of Object.entries(nightLooks)) {
+      const where = `${night}, the ${kind} look`
+      try {
+        const cleared = await clearSky(page).then(() => true, () => false)
+        if (!cleared || problems.some((p) => p.startsWith(`${at.where}: `))) {
+          await page.close()
+          const fresh = await open(visit)
+          page = fresh.page
+          at = fresh.at
+          await sceneOpen(page, at.where)
+          await clearSky(page)
+        }
+        at.where = where
+        // the light may still be on from the real sky, and would pass for the look's own
+        const light = (on) => page.waitForFunction(([id, on]) => { const o = Number(document.getElementById(id)?.style.opacity); return on ? o > 0.2 : o < 0.1 }, [lit, on], { timeout: 30_000 })
+        if (lit) await light(false).catch(() => problem(`${where}: ${lit} is lit before the look begins`))
+        await page.evaluate((k) => window.SKYEVENTS.demo(k), kind)
+        await drawThrough(page, kind).catch((e) => problem(`${where}: ${firstLine(e)}`))
+        const shot = await picture(page)
+        await skyLayer(page, where)
+        if (lit) await light(true).catch(() => problem(`${where}: ${dark}`))
+        await notBlank(shot, where, "with the look drawn")
+      } catch (e) {
+        problem(`${where}: ${firstLine(e)}`)
+      }
+    }
+    await page.close()
+  }
   const visitor = async (visits) => {
     for (let next; (next = visits.shift()); ) {
-      const { size, viewport, path } = next
-      const where = `${path} (${size})`
-      const page = await browser.newPage({ viewport })
-      page.on("pageerror", (e) => problems.push(`${where}: script error: ${e.message}`))
-      page.on("response", (r) => {
-        const url = new URL(r.url())
-        // The API needs keys that a test run must not hold; pages have to stand without it.
-        // Vercel serves /_vercel/ itself.
-        const ours = url.origin === base && !/^\/(api|_vercel)\//.test(url.pathname)
-        if (ours && r.status() >= 400) problems.push(`${where}: ${r.status()} for ${url.pathname}`)
-      })
-      let paintings = 0
-      page.on("request", (r) => { if (/\/plate5/.test(r.url())) paintings++ })
-      const scene = path.startsWith("/?") || path === "/" || path.startsWith("/island")
-      // drawing the tree without a graphics card is slow, and "/" already checks it: the other scenes open without it
-      if (scene && path !== "/") await page.route("**/island/sakura/**", (r) => r.abort())
-      await page.goto(base + path, { waitUntil: "load", timeout: 45_000 })
-      await page.waitForTimeout(2500)
+      const { path, viewport } = next
+      const { page, at } = await open(next)
+      const { where } = at
       // something to see this early on every page; the island's scene, once its opening has given way, is judged as well
-      const shots = { "after 2.5 s": (await page.screenshot({ timeout: 45_000 })).toString("base64") }
-      if (scene) await page.waitForFunction(() => { const v = document.querySelector(".veil"); return !v || getComputedStyle(v).opacity === "0" }, null, { timeout: 60_000 }).catch(() => problems.push(`${where}: the opening never gave way to the scene`))
+      const shots = { "after 2.5 s": await picture(page) }
+      if (isScene(path)) await sceneOpen(page, where)
       const kind = new URL(path, base).searchParams.get("skyevent")
-      if (kind) {
-        // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The
-        // runner is too slow to watch one through, so step the page's clock over 80 seconds and draw every quarter second.
-        await page.waitForFunction((k) => window.SKYEVENTS?.live.some((e) => e.kind === k), kind, { timeout: 45_000 })
-          .then(() => page.evaluate(() => {
-            const from = performance.now()
-            try {
-              for (let t = 0; t < 80; t += 0.25) { performance.now = () => from + t * 1000; window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 }) }
-            } finally { delete performance.now }
-          }))
-          .catch((e) => problems.push(`${where}: the ${kind} look failed: ${e.message.split("\n")[0]}`))
-      }
-      if (scene) {
-        shots["with its scene open"] = (await page.screenshot({ timeout: 45_000 })).toString("base64")
-        if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problems.push(`${where}: the sky events layer is not loaded`)
-        else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problems.push(`${where}: the sky events layer never drew`))
+      if (kind) await drawThrough(page, kind).catch((e) => problem(`${where}: the ${kind} look failed: ${firstLine(e)}`))
+      if (isScene(path)) {
+        shots["with its scene open"] = await picture(page)
+        await skyLayer(page, where)
       }
       // The tree comes in its own files; a broken one leaves bare stone without an error. And no other tree may load, or show, before it.
       if (path === "/") {
-        await page.waitForFunction(() => window.TREE?.here, null, { timeout: 60_000 }).catch(() => problems.push(`${where}: the island's tree never arrived`))
+        await page.waitForFunction(() => window.TREE?.here, null, { timeout: 60_000 }).catch(() => problem(`${where}: the island's tree never arrived`))
         const others = await page.evaluate(() => performance.getEntriesByType("resource").map((r) => r.name).filter((n) => /\/island\/(tex\/(bark|leaves)|juniper\/)/.test(n)))
-        if (others.length) problems.push(`${where}: loads another tree's files: ${others.join(", ")}`)
+        if (others.length) problem(`${where}: loads another tree's files: ${others.join(", ")}`)
       }
-      if (path === SUPERMOON) await page.waitForFunction(() => Number(document.getElementById("moonGlow")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the supermoon never lit up`))
-      if (path === CONJUNCTION) await page.waitForFunction(() => Number(document.getElementById("moonPlanet")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the planet never showed beside the moon`))
       // the coded sea falls back to the painting when it can't be built, which would look fine and hide the fault
-      if (path === CODED_SEA && !(await page.evaluate(() => window.SEACODE?.on))) problems.push(`${where}: the coded sea fell back to the painting`)
-      if (path === CODED_SEA && paintings) problems.push(`${where}: the painted sea is downloaded though it is not shown`)
-      if (path === PAINTED_SEA && (!paintings || (await page.evaluate(() => window.SEACODE?.on)))) problems.push(`${where}: the painted sea is not the one shown`)
-      if (path === CODED_SEA) await walkAround(page, viewport).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
-      if (path === PAINTED_SEA) await flickPainting(page, viewport).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
-      if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
-      await page.close()
-      const probe = await browser.newPage()
-      for (const [when, shot] of Object.entries(shots)) {
-        const colours = await probe.evaluate(async (data) => {
-          const img = new Image()
-          img.src = `data:image/png;base64,${data}`
-          await img.decode()
-          const c = document.createElement("canvas")
-          c.width = c.height = 64
-          const g = c.getContext("2d")
-          g.drawImage(img, 0, 0, 64, 64)
-          const px = g.getImageData(0, 0, 64, 64).data
-          const seen = new Set()
-          for (let i = 0; i < px.length; i += 4) seen.add(`${px[i] >> 3},${px[i + 1] >> 3},${px[i + 2] >> 3}`)
-          return seen.size
-        }, shot)
-        if (colours < 8) problems.push(`${where}: the screen is blank ${when} (${colours} colours)`)
-        console.log(`${where}: ${colours} colours ${when}`)
-      }
-      await probe.close()
+      if (path === CODED_SEA && !(await page.evaluate(() => window.SEACODE?.on))) problem(`${where}: the coded sea fell back to the painting`)
+      if (path === CODED_SEA && at.paintings) problem(`${where}: the painted sea is downloaded though it is not shown`)
+      if (path === PAINTED_SEA && (!at.paintings || (await page.evaluate(() => window.SEACODE?.on)))) problem(`${where}: the painted sea is not the one shown`)
+      if (path === CODED_SEA) await walkAround(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
+      if (path === PAINTED_SEA) await flickPainting(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
+      if (path === ADVANCE) await dayLook(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
+      if (path !== NIGHT) await page.close()
+      for (const [when, shot] of Object.entries(shots)) await notBlank(shot, where, when)
+      if (path === NIGHT) await takeTurns(next, { page, at })
     }
   }
   // When any part of the coded sea can't be built, the painting takes over and keeps moving, and Coded can't be chosen again.
   const seaFallback = async () => {
     const where = "/island/index.html?sea=code, its wave shader broken"
     const page = await browser.newPage({ viewport: sizes.phone })
-    page.on("pageerror", (e) => problems.push(`${where}: script error: ${e.message}`))
+    page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
     await page.addInitScript(() => {
       const gl = WebGLRenderingContext.prototype, source = gl.shaderSource
       gl.shaderSource = function (shader, text) { source.call(this, shader, /WAVE_SLOPES/.test(text) ? "broken" : text) }
@@ -204,10 +267,10 @@ try {
     await code.waitFor({ timeout: 30_000 }).catch(() => {})
     await code.evaluate((b) => b.click()).catch(() => {})
     const state = await page.evaluate(() => ({ on: window.SEACODE?.on, off: document.querySelector('[data-sea="code"]')?.disabled, painted: document.querySelector('[data-sea="paint"]')?.getAttribute("aria-pressed") }))
-    if (state.on !== false || !state.off || state.painted !== "true") problems.push(`${where}: ${JSON.stringify(state)}`)
-    await flickPainting(page, sizes.phone).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
+    if (state.on !== false || !state.off || state.painted !== "true") problem(`${where}: ${JSON.stringify(state)}`)
+    await flickPainting(page, sizes.phone).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
     const from = await page.evaluate(() => window.__island.frames)
-    await page.waitForFunction((n) => window.__island.frames > n + 3, from, { timeout: 45_000 }).catch(() => problems.push(`${where}: the scene froze`))
+    await page.waitForFunction((n) => window.__island.frames > n + 3, from, { timeout: 45_000 }).catch(() => problem(`${where}: the scene froze`))
     console.log(`${where}: ${JSON.stringify(state)}`)
     await page.close()
   }
@@ -239,7 +302,7 @@ try {
     for (const [name, { file, late, lost, then }] of Object.entries(openings)) {
       const where = `/?time=day (phone), ${name}`
       const page = await browser.newPage({ viewport: sizes.phone })
-      page.on("pageerror", (e) => problems.push(`${where}: script error: ${e.message}`))
+      page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
       // every place a project's name was ever visible at
       await page.addInitScript(() => {
         window.__seen = {}
@@ -274,17 +337,17 @@ try {
         if (!shown) { await page.waitForTimeout(400); continue }
         const [sea, ...stones] = shown
         const bright = (c) => c[0] + c[1] + c[2] > 120
-        if (held && bright(sea)) { problems.push(`${where}: the sea shows without it (${sea})`); up = true; break }
-        if (bright(sea) && !stones.every((c) => bright(c) && c[0] > c[2] * 1.05)) { problems.push(`${where}: the sea shows without textured stones (sea ${sea}, stones ${stones.join(" and ")})`); up = true; break }
+        if (held && bright(sea)) { problem(`${where}: the sea shows without it (${sea})`); up = true; break }
+        if (bright(sea) && !stones.every((c) => bright(c) && c[0] > c[2] * 1.05)) { problem(`${where}: the sea shows without textured stones (sea ${sea}, stones ${stones.join(" and ")})`); up = true; break }
         if (held && due) { held = false; release() }
         up = sea[0] + sea[1] + sea[2] > 450
         await page.waitForTimeout(400)
       }
-      if (!up) problems.push(`${where}: the sea never came up`)
-      const wrong = then && (await then(page).catch((e) => e.message.split("\n")[0]))
-      if (wrong) problems.push(`${where}: ${wrong}`)
+      if (!up) problem(`${where}: the sea never came up`)
+      const wrong = then && (await then(page).catch(firstLine))
+      if (wrong) problem(`${where}: ${wrong}`)
       const seen = await page.evaluate(() => Object.fromEntries(Object.entries(window.__seen).map(([k, v]) => [k, [...v]])))
-      if (Object.keys(seen).length !== 3 || Object.values(seen).some((at) => at.length !== 1 || at[0] === "0,0")) problems.push(`${where}: names showed out of place: ${JSON.stringify(seen)}`)
+      if (Object.keys(seen).length !== 3 || Object.values(seen).some((at) => at.length !== 1 || at[0] === "0,0")) problem(`${where}: names showed out of place: ${JSON.stringify(seen)}`)
       console.log(`${where}: up after ${Math.round((Date.now() - from) / 1000)} s, names at ${JSON.stringify(seen)}`)
       await page.close()
     }
@@ -306,11 +369,11 @@ try {
       const names = () => page.evaluate(() => [...document.querySelectorAll(".pstar")].map((el) => { const { x, y } = el.getBoundingClientRect(); return [x, y, el.querySelector(".pname").getBoundingClientRect().width].map(Math.round).join() }).join(" "))
       const before = await names()
       await star.click({ timeout: 10_000 }).catch(() => {})
-      if (!(await page.locator(".sheet.open").waitFor({ timeout: 10_000 }).then(() => true, () => false))) problems.push(`${where}: a project can't be opened`)
+      if (!(await page.locator(".sheet.open").waitFor({ timeout: 10_000 }).then(() => true, () => false))) problem(`${where}: a project can't be opened`)
       release()
       await page.waitForTimeout(1500)
       const after = await names()
-      if (!before || before !== after) problems.push(`${where}: the names changed from ${before} to ${after}`)
+      if (!before || before !== after) problem(`${where}: the names changed from ${before} to ${after}`)
       console.log(`${where}: names at ${after}`)
       await page.close()
     }
@@ -320,13 +383,13 @@ try {
       for (const [name, want] of Object.entries(crews)) {
         const where = `/kitchen (${size}), ${name}`
         const page = await browser.newPage({ viewport })
-        page.on("pageerror", (e) => problems.push(`${where}: script error: ${e.message}`))
+        page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
         await page.route("**/api/fleet-feed", (r) => r.fulfill({ json: fleetDay(want.agents) }))
         await page.goto(`${base}/kitchen`, { waitUntil: "load", timeout: 45_000 })
         await page.waitForSelector("#crew .seat", { timeout: 30_000 }).catch(() => {})
         await page.waitForTimeout(1500)
         const seen = await page.evaluate(() => ({ seats: [...document.querySelectorAll("#crew .seat")].map((s) => `${s.querySelector("b").textContent} ${s.className}`), cooks: window.__k.chars.filter((c) => c.id.startsWith("cook:")).length, alert: document.getElementById("hAlert").textContent }))
-        if (seen.seats.join() !== `${want.name} seat ${want.state}` || seen.cooks !== 1 || !want.alert.test(seen.alert)) problems.push(`${where}: ${JSON.stringify(seen)}`)
+        if (seen.seats.join() !== `${want.name} seat ${want.state}` || seen.cooks !== 1 || !want.alert.test(seen.alert)) problem(`${where}: ${JSON.stringify(seen)}`)
         else console.log(`${where}: one worker, "${seen.alert}"`)
         await page.close()
       }
@@ -360,8 +423,8 @@ try {
             return found.length >= least && found.every(visible) ? [] : [name]
           })
         }, parts)
-        if (!off && !blocked) problems.push(`${where}: no script file was blocked, so this proves nothing`)
-        if (wrong.length) problems.push(`${where}: the first screen does not show its ${wrong.join(", ")}`)
+        if (!off && !blocked) problem(`${where}: no script file was blocked, so this proves nothing`)
+        if (wrong.length) problem(`${where}: the first screen does not show its ${wrong.join(", ")}`)
         else console.log(`${where}: the first screen is there`)
         await page.close()
       }
@@ -370,7 +433,7 @@ try {
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
   await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
-  problems.push(String(e.message || e))
+  problem(String(e.message || e))
 } finally {
   await browser?.close()
   server.kill()
