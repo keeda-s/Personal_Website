@@ -466,7 +466,7 @@ void main(){
   wy = w.y;
   vec2 e = toEye(w.xz - EYE.xy);        // from where we are looking (explore.js)
   float Z = e.y;
-  gl_Position = vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - w.y) / F, (Z / 20. - 1.) * Z, Z);
+  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - w.y) / F, (Z / 20. - 1.) * Z, Z));
   lit = clamp(dot(N, LIGHT), 0., 1.) * .8 + .2 * clamp(N.y, 0., 1.);
   c = aC;
 }`;
@@ -506,7 +506,7 @@ void main(){
     prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT())); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     U = {}; ["aP", "aN", "aC", "aW"].forEach((k) => (U[k] = gl.getAttribLocation(prog, k)));
-    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "EYE", "TURN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
+    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "EYE", "TURN", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
 
     // Growing the reef takes a moment of work, so it is done a piece at a time once the page is up and drawing,
     // never in the way of the first paint; when all of it is there it fades in.

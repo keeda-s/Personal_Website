@@ -452,7 +452,7 @@ const readControls = () => {
 readControls();
 
 // ---------- layout: the stage covers the window ----------
-let scale = 1, OX = 0, OY = 0, EXT = 0;
+let scale = 1, OX = 0, OY = 0, EXT = 0, TOP = 0;   // EXT, TOP: how much further than the frame the sea reaches down, and (under water) up
 const PORTRAIT_SPAN = .6, PORTRAIT_CX = .445, PORTRAIT_HZ = .62, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
 const layout = () => {
   const w = innerWidth, h = innerHeight;
@@ -552,7 +552,7 @@ const cloudSeed = rnd(dayNumber + 7) * 100;
 // ---------- WebGL helpers ----------
 const VERT = `attribute vec2 p; varying vec2 v; void main(){ v = vec2(p.x*.5+.5, .5-p.y*.5); gl_Position = vec4(p,0.,1.); }`;
 // the world can reach below the painting (upright phones): v.y then runs past 1 into water continued from the painting's near edge
-const WVERT = `attribute vec2 p; varying vec2 v; uniform float EXT; void main(){ v = vec2(p.x*.5+.5, (.5-p.y*.5)*(1.+EXT)); gl_Position = vec4(p,0.,1.); }`;
+const WVERT = `attribute vec2 p; varying vec2 v; uniform float EXT, TOP; void main(){ v = vec2(p.x*.5+.5, (.5-p.y*.5)*(1.+EXT+TOP)-TOP); gl_Position = vec4(p,0.,1.); }`;
 function makeGL(canvas) {
   const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: false });
   if (!gl) return null;
@@ -1224,9 +1224,9 @@ let quality = 1, cloudQuality = 0.5;
 function sizeCanvases() {
   const dpr = Math.min(devicePixelRatio || 1, 1.75);
   const px = STAGE_W * BASE.scale * dpr;
-  const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A * (1 + EXT));
+  const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A * (1 + EXT + TOP));
   if (worldCanvas.width !== wW || worldCanvas.height !== wH) { worldCanvas.width = wW; worldCanvas.height = wH; }
-  worldCanvas.style.height = (100 * (1 + EXT)).toFixed(3) + "%";
+  worldCanvas.style.height = (100 * (1 + EXT + TOP)).toFixed(3) + "%"; worldCanvas.style.top = (-100 * TOP).toFixed(3) + "%";
   const cW = Math.round(Math.min(px * cloudQuality, 1600)), cH = Math.round(cW / A);
   if (cloudCanvas.width !== cW) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
 }
@@ -1694,7 +1694,7 @@ function stepSparks(dt, night) {
 }
 
 // ---------- drawing the sea life and sparks into their own layers ----------
-const SEA_VERT = `attribute vec4 a; varying vec2 t; void main(){ t = a.zw; gl_Position = vec4(a.x * 2. - 1., 1. - a.y * 2., 0., 1.); }`;
+const SEA_VERT = `${EXPLORE.GLSL}attribute vec4 a; varying vec2 t; void main(){ t = a.zw; gl_Position = framed(vec4(a.x * 2. - 1., 1. - a.y * 2., 0., 1.)); }`;
 const SEA_FRAG = `precision mediump float; varying vec2 t; uniform sampler2D S; uniform vec4 K; uniform float NEAR;
 void main(){ vec4 s = texture2D(S, t);
   if (K.a > 0.) { float a = s.a * K.a; gl_FragColor = vec4(K.rgb * a, a); }   // shadow on the sand
@@ -1703,7 +1703,7 @@ void main(){ vec4 s = texture2D(S, t);
     vec3 c = s.rgb * mix(.82, 1.12, smoothstep(.15, .95, near));
     gl_FragColor = vec4(c * s.a, s.a);
   } }`;
-const SPARK_VERT = `attribute vec4 a; varying float b; void main(){ b = a.w; gl_PointSize = a.z; gl_Position = vec4(a.x * 2. - 1., 1. - a.y * 2., 0., 1.); }`;
+const SPARK_VERT = `${EXPLORE.GLSL}attribute vec4 a; varying float b; void main(){ b = a.w; gl_PointSize = a.z; gl_Position = framed(vec4(a.x * 2. - 1., 1. - a.y * 2., 0., 1.)); }`;
 const SPARK_FRAG = `precision mediump float; varying float b; uniform float CH;
 void main(){ float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard;
   float k = CH < .5 ? exp(-r * r * 5.) : (1. - r) * (1. - r);
@@ -1735,13 +1735,20 @@ function sizeTarget(gl, t, w, h, unit) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
   if (t.depth) {
-    gl.bindRenderbuffer(gl.RENDERBUFFER, t.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.depth);
+    if (t.far) {
+      gl.bindTexture(gl.TEXTURE_2D, t.far); gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_SHORT, null);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t.far, 0); gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    } else {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, t.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.depth);
+    }
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 const seaTarget = makeTarget(wgl), sparkTarget = makeTarget(wgl);
 seaTarget.depth = wgl.createRenderbuffer();
+seaTarget.far = wgl.getExtension("WEBGL_depth_texture") ? wgl.createTexture() : null;   // how far away each animal is, for the view under water
 
 // ---------- sea life in 3D: generated models, seen from wherever the camera really is ----------
 // The camera sits one unit above the water plane, so a point (x, height y, distance z) lands at
@@ -1768,7 +1775,7 @@ void main(){
   if (SHAD.z > .5) { p += SHAD.xy * (y - BODY.w + .6); y = BODY.w - .5; }
   vec2 e = toEye(p - EYE.xy);           // from where we are looking
   float Z = e.y;
-  gl_Position = vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - y) / F, (Z / 20. - 1.) * Z, Z);
+  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - y) / F, (Z / 20. - 1.) * Z, Z));
   vec3 N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   lit = clamp(dot(N, LIGHT), 0., 1.);
   t = aT;
@@ -1800,7 +1807,7 @@ const m3P = (() => {
   const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, M3_VERT)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, M3_FRAG)); gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   const u = { prog: p, aP: gl.getAttribLocation(p, "aP"), aN: gl.getAttribLocation(p, "aN"), aT: gl.getAttribLocation(p, "aT") };
-  ["POS", "BODY", "SHAD", "LIGHT", "S", "K", "CLIP", "TINT", "WCOL", "SHINE", "EYE", "TURN"].forEach((k) => (u[k] = gl.getUniformLocation(p, k)));
+  ["POS", "BODY", "SHAD", "LIGHT", "S", "K", "CLIP", "TINT", "WCOL", "SHINE", "EYE", "TURN", "SPAN"].forEach((k) => (u[k] = gl.getUniformLocation(p, k)));
   return u;
 })();
 const meshes = {};
@@ -1891,13 +1898,17 @@ let seaList = [], seaLight = [0, 1, 0];
 function drawAboveWater() {
   const gl = wgl, up = seaList.filter(([a, name]) => meshes[name] && (name === "shark" || name === "dolphin" || name === "whale"));
   if (!up.length || controls.fish <= 0) return;
+  EXPLORE.cover(-TOP, 1 + EXT);
   gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   for (const [a, name] of up) drawMesh3D(a, name, false, seaLight, 1);
   gl.disable(gl.DEPTH_TEST);
 }
 function drawSeaLayer() {
-  const gl = wgl, W = worldCanvas.width, H = Math.round(W / A);   // the painting's part only
+  const lo = EXPLORE.wet ? -TOP : 0, hi = EXPLORE.wet ? 1 + EXT : 1;   // the frame only, or under water all that is on screen
+  const gl = wgl, W = worldCanvas.width, H = Math.round(W / A * (hi - lo));
+  EXPLORE.cover(lo, hi);
+  for (const P of [seaP, sparkP]) { gl.useProgram(P.prog); EXPLORE.set(gl, P); }
   sizeTarget(gl, seaTarget, W, H, 2); sizeTarget(gl, sparkTarget, W, H, 3);
   gl.bindFramebuffer(gl.FRAMEBUFFER, seaTarget.fb); gl.viewport(0, 0, W, H);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1926,7 +1937,8 @@ function drawSeaLayer() {
   const lgt = (() => { const l = [-shadowLook[0] * .4, 1, -shadowLook[1] * .4], k = Math.hypot(...l); return l.map((x) => x / k); })();
   const any3d = list.some(([, name]) => meshes[name]);
   seaList = list; seaLight = lgt;
-  if (any3d || reefOn()) gl.clear(gl.DEPTH_BUFFER_BIT);
+  if (any3d || reefOn() || EXPLORE.wet) gl.clear(gl.DEPTH_BUFFER_BIT);
+  if (EXPLORE.wet && window.TREE) SEAC.stones(TREE.stones, lgt);
   if (reefOn()) REEF.drawReef(lgt);
   for (const [a, name] of list) {
     if (meshes[name]) { if (shadowLook[2] > .01) drawMesh3D(a, name, true, lgt); }
@@ -2025,10 +2037,11 @@ function stepBuild() {
 
 // ---------- pointer: rings on the water ----------
 const drops = []; let lastDrop = 0;
+const onWater = (x, y) => x >= 0 && x <= 1 && (EXPLORE.h < 0 ? y < HZ - .01 && y > -TOP : y > HZ + .01 && y <= 1 + EXT);   // from below, the surface is overhead
 addEventListener("pointermove", (e) => {
   const r = stage.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1 + EXT) return;
+  if (!onWater(x, y)) return;
   const P = EXPLORE.seaAt(x, y);
   const now = performance.now() / 1000;
   if (now - lastDrop > 0.12) { lastDrop = now; drops.push([P[0], P[1], clock, 0.55]); if (drops.length > MAX_DROPS) drops.shift(); }
@@ -2037,7 +2050,7 @@ addEventListener("pointermove", (e) => {
 addEventListener("pointerdown", (e) => {
   const r = stage.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-  if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1 + EXT || e.target.closest(".controls") || e.target.closest(".moon-card") || spotAt(e)) return;
+  if (!onWater(x, y) || e.target.closest(".controls") || e.target.closest(".moon-card") || spotAt(e)) return;
   drops.push([...EXPLORE.seaAt(x, y), clock, 1.0]); if (drops.length > MAX_DROPS) drops.shift();
 });
 
@@ -2833,7 +2846,7 @@ function placeStars(w) {
   const on = PSTARS.find((o) => o.el.classList.contains("on")), th = document.getElementById("thread");
   const si = on ? SETTLE.star[on.name] : null;
   const tipT = TREE_MODE && window.TREE && si != null && !TREE.intro ? TREE.tip(si) : null;
-  if (on && si != null && (TREE_MODE ? tipT : SETTLE.on[si] > .9) && storm.level < .5) {
+  if (on && si != null && !EXPLORE.under && (TREE_MODE ? tipT : SETTLE.on[si] > .9) && storm.level < .5) {
     const [tu, tv] = TREE_MODE ? [0, 0] : STRUCT_TOP[si];
     const x2 = TREE_MODE ? tipT[0] : ox + tu * STAGE_W * scale, y2 = TREE_MODE ? tipT[1] - 4 : oy + tv * STAGE_H * scale - 6;
     const plEl = on.el.querySelector(".pline"), x1 = on.sx, y1 = on.sy + plEl.offsetTop + plEl.offsetHeight + 8, len = Math.hypot(x2 - x1, y2 - y1);
@@ -2885,11 +2898,22 @@ function openNames() {
 let resizeNext = false, clock = 0, cloudClock = 0, last = performance.now(), slowFrames = 0, frameN = 0;
 const dropData = new Float32Array(MAX_DROPS * 4);
 let zoomWas = false;
+// what is drawn over the sea on canvases of its own (the island, the rain, lightning, sky events) stops at the water on the lens
+let lined = false;
+function waterline() {
+  const wet = EXPLORE.wet; if (!wet && !lined) return; lined = wet;
+  const H = STAGE_H * scale, hi = 1 + EXT, P = [];
+  if (wet && !EXPLORE.under) for (let i = 0; i <= 24; i++) { const x = innerWidth * i / 24; P.push([x, OY + EXPLORE.line((x - OX) / (STAGE_W * scale), -TOP, hi, clock) * H]); }
+  const onScreen = P.length ? `polygon(0 -10px, ${innerWidth}px -10px, ${P.reverse().map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(", ")})` : "";
+  for (const c of document.querySelectorAll("canvas.tree, .skyev-canvas")) { c.style.clipPath = onScreen; c.style.visibility = EXPLORE.under ? "hidden" : ""; }
+  for (const c of document.querySelectorAll("canvas.rain, canvas.bolt")) c.style.visibility = EXPLORE.h < 0 && wet ? "hidden" : "";
+}
 function frame(t) {
   const dt = Math.min(0.1, (t - last) / 1000); last = t; clock += dt; frameN++;
   if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
   if (frameN % 30 === 0) readControls();
   EXPLORE.sea = codedSea() ? "code" : "paint"; EXPLORE.step(dt);
+  { const up = EXPLORE.wet ? Math.max(0, BASE.OY / (STAGE_H * BASE.scale)) : 0; if (up !== TOP) { TOP = up; sizeCanvases(); } }   // upright phones: under water there is no sky above the frame
   // time of day
   if (mode === "now") target = localPhase();
   if (fast) target = (target + dt * 4 / 180) % 4;
@@ -2958,7 +2982,7 @@ function frame(t) {
   drawSeaLayer();
 
   // world
-  if (codedSea()) SEAC.frame({ clock, quad: wgl.__quad, top, mid, sun: sunC, amb: ambC, height: worldCanvas.height / (1 + EXT) });
+  if (codedSea()) SEAC.frame({ clock, quad: wgl.__quad, top, mid, sun: sunC, amb: ambC, height: worldCanvas.height / (1 + EXT + TOP) });
   dropData.fill(0);
   drops.forEach((d, i) => dropData.set(d, i * 4));
   wgl.viewport(0, 0, worldCanvas.width, worldCanvas.height);
@@ -2995,8 +3019,9 @@ function frame(t) {
     if (storm.rain) { let li = 0; for (let z = .5; z < 10; z += .5) li += rainAt(storm.rain, z) * .5;
       rainO = Object.assign({}, storm.rain, { wet: storm.wet, veilIsl: 1 - Math.exp(-li * .09) }); }
     else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
-    if (window.TREE) TREE.frame({ opening, mirror: codedSea() ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
+    if (window.TREE) TREE.frame({ opening, mirror: codedSea() ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H, under: EXPLORE.under });
   }
+  wgl.uniform1f(wu.TOP, TOP); wgl.uniform2f(wu.SEAV, EXPLORE.wet ? -TOP : 0, EXPLORE.wet ? 1 / (1 + EXT + TOP) : 1);
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
   wgl.uniform4fv(wu.D, dropData);
@@ -3009,9 +3034,12 @@ function frame(t) {
     wgl.uniform4fv(wu.RP, R ? R.P : [0, 0, .5, 1]); wgl.uniform1f(wu.RFAT, R ? R.fat : 0); }
   wgl.uniform3f(wu.STRIKE, storm.strike ? storm.strike.x : 0, storm.strike ? storm.strike.y : 0, storm.strike ? fl : 0);
   wgl.uniform3f(wu.MOON, moonPos.x, moonPos.y, moonPath * 0.9);
-  wgl.drawArrays(wgl.TRIANGLE_STRIP, 0, 4);
+  if (!EXPLORE.under) wgl.drawArrays(wgl.TRIANGLE_STRIP, 0, 4);
   airTint = [0, 1, 2].map((i) => (w[0] * [.13, .17, .28][i] + w[1] * [.85, .78, .88][i] + w[2] + w[3] * [.95, .70, .58][i]) * (1 - st * .55) + fl * near * .6);
-  drawAboveWater();
+  if (!EXPLORE.under) drawAboveWater();
+  if (EXPLORE.wet) SEAC.dive({ clock, w, sunDir, haze, storm: Math.max(st, rain), flash: fl * near, night: night * controls.glow, caustics: controls.caustics, waves: controls.waves, ripples: controls.ripples,
+    drops: dropData, top: TOP, ext: EXT, far: seaTarget.far, sunX: sunGlowX, sunY, sunShow: sunShow * (1 - st), moon: [moonPos.x, moonPos.y, moonPath] });
+  waterline();
 
   // drop resolution if frames run slow
   if (dt > 0.045) slowFrames++; else slowFrames = Math.max(0, slowFrames - 0.5);
