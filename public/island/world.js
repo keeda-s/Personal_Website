@@ -375,7 +375,7 @@
           float x = (xs - .5) * (A * F * z * 1.5 + abs(wind) * H) - wind * H * .5 + wind * (H - y);
           vec3 vel = vec3(wind * v, -v, 0.);
           vec3 p1 = vec3(x, y, -z), p0 = p1 - vel * (.07 + .06 * aT.y);
-          vec4 c0 = projectionMatrix * viewMatrix * vec4(p0, 1.), c1 = projectionMatrix * viewMatrix * vec4(p1, 1.);
+          vec4 c0 = projectionMatrix * vec4(p0.x, p0.y - cameraPosition.y, p0.z, 1.), c1 = projectionMatrix * vec4(p1.x, p1.y - cameraPosition.y, p1.z, 1.);   // the rain is laid out around us, whichever way we face
           vec2 s0 = c0.xy / c0.w * uRes, s1 = c1.xy / c1.w * uRes, dir = normalize(s1 - s0 + vec2(0., 1e-4)), nrm = vec2(-dir.y, dir.x);
           float hw = max(.6, 2.2 * sz / pow(z, .75)) * uPx;           // half width in pixels: near drops are big and soft
           vec4 cc = position.y > .5 ? c1 : c0;
@@ -409,10 +409,10 @@
           float per = .5 + .5 * aS.y, c = uT / per + aS.z, n = floor(c), age = fract(c) * per;
           vec3 p = aP; float onRock = step(-1., aP.y);
           if (onRock < .5) { float z = mix(.7, 32., pow(hh(aS.x * 31.3 + n * 3.7), 1.5)); p = vec3((hh(aS.w * 17.9 + n * 5.1) - .5) * A * F * z * 1.3, .004, -z); }
-          float z = -p.z, d = rDens(z);
+          vec4 mv = onRock > .5 ? viewMatrix * vec4(p, 1.) : vec4(p.x, p.y - cameraPosition.y, p.z, 1.);
+          float z = -mv.z, d = rDens(z);
           if (age > LIFE || hh(aS.x * 7.7 + n * 1.3) * 1.1 > d) { gl_Position = vec4(2., 2., 2., 1.); return; }
           float s = (onRock > .5 ? .025 : .06) * rSize(z) * (.7 + .6 * aS.w);
-          vec4 mv = viewMatrix * vec4(p, 1.);
           vec4 cp = projectionMatrix * mv;
           float px = max(s * uRes.y / F / max(-mv.z, .01) * 1.05, 2. * uPx);   // never thinner than a pixel and a half
           cp.xy += vec2(position.x, position.y * 1.6 - .2) * px / uRes * cp.w;
@@ -1346,15 +1346,6 @@
 
   // ---------- the camera: the painting's, then moved toward the tree for close views ----------
   let lastW = 0, lastH = 0, dolly = 1;
-  const UZ = { t: +(params.get("uz") || 1), z: +(params.get("uz") || 1), max: 3.5 };   // the visitor's zoom: wheel, trackpad pinch, two-finger pinch
-  if (!params.has("nozoom")) {
-    addEventListener("wheel", (e) => { if (intro.on) return; e.preventDefault(); UZ.t = clamp(UZ.t * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), 1, UZ.max); }, { passive: false });
-    let pd = 0; const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    addEventListener("touchstart", (e) => { if (e.touches.length === 2) pd = dist(e.touches); }, { passive: true });
-    addEventListener("touchmove", (e) => { if (e.touches.length === 2 && pd) { const d = dist(e.touches); UZ.t = clamp(UZ.t * d / pd, 1, UZ.max); pd = d; e.preventDefault(); } }, { passive: false });
-    addEventListener("touchend", () => { pd = 0; });
-    addEventListener("dblclick", (e) => { if (!e.target.closest || !e.target.closest("button, a, .pstar, .card")) UZ.t = UZ.t > 1.5 ? 1 : 3; });
-  }
   const anchorScreen = () => {   // where the trunk's foot is in the painting's frame (0..1)
     const v = BASE.clone(), Z = -v.z;
     return [.5 + v.x / (A * F * Z), HZ + (1 - v.y) / (F * Z)];
@@ -1374,7 +1365,7 @@
   const mirCam = new THREE.PerspectiveCamera(30, 1, .05, 400);
   function drawMirror(m) {
     const n = mirCam.near, X = (u) => (u - .5) * A * F * n, Y = (v) => (HZ - v) * F * n;
-    mirCam.position.set(CAM0.x, -CAM0.y, CAM0.z);
+    mirCam.position.set(camera.position.x, -camera.position.y, camera.position.z); mirCam.quaternion.copy(camera.quaternion);
     mirCam.projectionMatrix.makePerspective(X(m.u0), X(m.u1), Y(m.v0), Y(m.v1), n, mirCam.far);
     mirCam.projectionMatrixInverse.copy(mirCam.projectionMatrix).invert(); mirCam.updateMatrixWorld();
     const rain = (window.__rainMeshes || []).filter((r) => r.visible); rain.forEach((r) => (r.visible = false));
@@ -1416,10 +1407,6 @@
         cur.gp = target.gp.map((g, i) => mix(f.gp ? f.gp[i] : g, g, k));
         if (regrow.t > regrow.len + .8) { regrow.on = false; save(); }
       } else {
-        UZ.z += (UZ.t - UZ.z) * Math.min(1, o.dt * 6);
-        // one lens for everything: the painting and the 3D scale together, like a camera zooming, so nothing slides
-        if (UZ.z > 1.002) { const Zp = UZ.z; dolly = 1; window.ISLAND_ZOOM = { z: Zp, u: AS[0], v: AS[1], k: 0, vy: .5, blur: 3 * smooth((UZ.z - 1.3) / 2), user: true }; }
-        else if (window.ISLAND_ZOOM && window.ISLAND_ZOOM.user) { window.ISLAND_ZOOM = null; UZ.z = 1; }
         cur.gp = cur.gp.map((g, i) => g + (target.gp[i] - g) * Math.min(1, o.dt * 1.5));
         if (Math.abs(cur.G - target.G) > 1e-4) cur.G += (target.G - cur.G) * Math.min(1, o.dt);
       }
@@ -1436,7 +1423,7 @@
         camera.position.copy(aim).addScaledVector(dir, CAM0.distanceTo(aim) / dolly);
         // turn the camera so the sprout stays exactly where the painting's lens puts it
         if (wE > 0) camera.quaternion.setFromUnitVectors(aim.clone().sub(CAM0).normalize(), aim.clone().sub(camera.position).normalize());
-      } else camera.position.copy(CAM0);
+      } else { camera.position.set(EXPLORE.x, EXPLORE.h, -EXPLORE.z); camera.rotation.set(0, EXPLORE.turn, 0); }   // where the visitor has walked to (explore.js)
       if (jun) stepJuniper(UG.uT.value);
       if (sak) { sakDt = o.dt; stepSakura(UG.uT.value); }
       if (real) { const k = clamp(cur.G, 0, 1); RU.uGrow.value = k * 1.12; RU.uGL.value.set(...[0, 1, 2].map((i) => mix(.8, 1, clamp((cur.gp[i] || 0) / 1.2, 0, 1))));
@@ -1495,8 +1482,9 @@
       for (const m of window.__rainMeshes || []) m.visible = !!(rn && rn.I > .001 && rn.zB > 0);
       UR.uRes.value.set(w * dpr / 2, h * dpr / 2); UR.uPx.value = dpr;
       if (window.__CAMDBG) { const c = window.__CAMDBG; camera.position.set(...c.p); camera.lookAt(...c.t); camera.updateMatrixWorld(); }   // test hook: close-up shots
-      if (o.mirror && !intro.on) drawMirror(o.mirror);
+      if (o.mirror && !intro.on) { drawMirror(o.mirror); renderer.shadowMap.autoUpdate = false; }   // the same shadows serve both pictures
       renderer.render(scene, camera);
+      renderer.shadowMap.autoUpdate = true;
     },
   };
 })();

@@ -58,6 +58,25 @@ async function dayLook(page) {
   if (night.any || night.front || night.answers) return `a launch shows by day (${JSON.stringify(night)})`
 }
 
+// A drag walks around the stones, the wheel zooms towards the pointer (the point under it stays under it), and 0 goes home.
+async function walkAround(page, { width, height }) {
+  const goal = () => page.evaluate(() => ({ ...window.EXPLORE.goal }))
+  const x = width * 0.7, y = height * 0.62
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 120, y, { steps: 3 })
+  await page.mouse.up()
+  const turned = await goal()
+  if (!(turned.turn > 0.1)) return `a drag does not walk around the stones (turned ${turned.turn})`
+  await page.mouse.wheel(0, -500)
+  const near = await goal()
+  const under = (x - 120 - near.x) / near.z
+  if (!(near.z > 1.5) || Math.abs(under - (x - 120)) > 1) return `the wheel does not zoom towards the pointer (${JSON.stringify(near)})`
+  await page.keyboard.press("0")
+  const home = await goal()
+  if (home.z !== 1 || home.h !== 1 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
+}
+
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
 const problems = []
 let browser
@@ -104,6 +123,7 @@ try {
       if (path === CONJUNCTION) await page.waitForFunction(() => Number(document.getElementById("moonPlanet")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the planet never showed beside the moon`))
       // the coded sea falls back to the painting when it can't be built, which would look fine and hide the fault
       if (path === CODED_SEA && !(await page.evaluate(() => window.SEACODE?.on))) problems.push(`${where}: the coded sea fell back to the painting`)
+      if (path === CODED_SEA) await walkAround(page, viewport).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
       if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
       const probe = await browser.newPage()
       const count = (data) => probe.evaluate(async (data) => {
