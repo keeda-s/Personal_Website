@@ -38,14 +38,38 @@ for (const [name, query, who, belly] of [["the turtle, coming to graze on the re
   });
 }
 
-test("no reef fish goes under the sand, on the flat or up the drop-off's slope", () => {
+// A fish is a body, not a point: its belly, the fin under it and its tail's lower tip hang below its middle
+// (fishMesh in sea-life.js), and the sand may rise under its nose. Its whole footprint is checked, nose to tail.
+test("no part of a fish goes into the sand, on the flat or swimming up the drop-off's slope", () => {
   const { SL, done } = sea(3);
+  const hangs = (m) => Math.max(1.1 * m.h, m.h + 0.7 * m.dorsal, m.tail);
+  let uphill = 0;
   for (let now = 0.05; now < 200; now += 0.05) {
     SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
     const d = SL.debug();
-    for (const f of [...d.locals, ...d.stream, ...d.wheel]) assert.ok(f.y >= SL.map.floor(f.x, f.z) - 1e-9, `${f.kind} at ${f.x.toFixed(2)}, ${f.z.toFixed(2)} is ${(SL.map.floor(f.x, f.z) - f.y).toFixed(3)} under the sand at ${now.toFixed(1)} s`);
+    for (const f of [...d.locals, ...d.stream, ...d.wheel]) {
+      const len = f.len * (f.vis === undefined ? 1 : f.vis); if (len < 0.01) continue;
+      let ground = -9;
+      for (let k = -4; k <= 4; k++) ground = Math.max(ground, SL.map.floor(f.x + f.hx * len * k / 8, f.z + f.hz * len * k / 8));
+      if (ground - SL.map.floor(f.x, f.z) > 0.01) uphill++;
+      const lowest = f.y - hangs(d.kinds[f.kind].mesh) * len;
+      assert.ok(lowest >= ground - 1e-9, `${f.kind} at ${f.x.toFixed(2)}, ${f.z.toFixed(2)}: its underside is ${(ground - lowest).toFixed(3)} in the sand at ${now.toFixed(2)} s`);
+    }
   }
   done();
+  assert.ok(uphill > 500, "fish did swim over rising ground");
+});
+
+test("the manta ray finishes being cleaned and leaves, in calm water", () => {
+  const { SL, done } = sea(3, "manta");
+  const states = [];
+  for (let now = 0.05; now < 400; now += 0.05) {
+    SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
+    const m = SL.debug().manta, st = m ? m.state : "gone";
+    if (states[states.length - 1] !== st) states.push(st);
+  }
+  done();
+  assert.deepEqual(states.slice(states.indexOf("in")), ["in", "clean", "out", "gone"]);
 });
 
 test("the sea floor is the same in JavaScript and in the shader's formula", () => {

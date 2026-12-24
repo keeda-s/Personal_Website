@@ -341,6 +341,13 @@ float growthAt(vec2 P){ vec2 g = (P - vec2(-4.3, 4.9)) / vec2(2.6, 1.9); float m
     parrot: { len: 0.34, bend: 0.12, speed: 0.13, mesh: { h: 0.2, thick: 0.5, fork: 0.02, tail: 0.15, dorsal: 0.05, blunt: 0.6,
       col: (s, up, part) => part ? [0.2, 0.5, 0.86] : mix3(shade([0.16, 0.66, 0.62], up), [0.95, 0.5, 0.6], (s < 0.2 ? 0.5 : 0) + (up < -0.3 ? 0.4 : 0) + 0.25 * (Math.sin(s * 40) * Math.sin(up * 9) > 0.3 ? 1 : 0)) } },
   };
+  // how far below its middle a fish reaches, in body lengths: belly, the fin under it, the tail's lower tip
+  for (const k in KINDS) { const m = KINDS[k].mesh; KINDS[k].below = Math.max(1.1 * m.h, m.h + 0.7 * m.dorsal, m.tail); }
+  // the lowest a fish may be so that all of it, nose to tail, is clear of the sand, whichever way the ground slopes
+  function aboveSand(f, K) {
+    const half = 0.5 * f.len, lo = Math.max(MAP.floor(f.x, f.z), MAP.floor(f.x + f.hx * half, f.z + f.hz * half), MAP.floor(f.x - f.hx * half, f.z - f.hz * half));
+    return lo + K.below * f.len + 0.012 + 0.3 * K.bend * f.len;     // and a little for the sway of its body
+  }
   function turtleMesh() {
     const g = new Geo(), A0 = { animal: true };
     const W = (u) => 0.3 * Math.pow(Math.sin(Math.PI * clamp(u * 0.94 + 0.04, 0, 1)), 0.55) * (1 - 0.25 * u);
@@ -683,7 +690,7 @@ void main(){
         const ty = d < 0.5 ? h.top + 0.1 : FLAT + 0.36;
         f.vx += (dx / (d || 1) * sp - f.vx) * Math.min(1, dt * 1.5); f.vz += (dz / (d || 1) * sp - f.vz) * Math.min(1, dt * 1.5);
         f.x += f.vx * dt; f.z += f.vz * dt; f.y += (ty - f.y) * Math.min(1, dt * 0.6);
-        f.y = Math.max(f.y, clearOf(f, 0.06, 0.07, 0.3, d < 0.6 ? h : null));
+        f.y = Math.max(f.y, clearOf(f, 0.06, 0.07, 0.3, d < 0.6 ? h : null), aboveSand(f, K));
         const v = Math.hypot(f.vx, f.vz); if (v > 0.02) { f.hx += (f.vx / v - f.hx) * Math.min(1, dt * 3); f.hz += (f.vz / v - f.hz) * Math.min(1, dt * 3); }
         f.ph += dt * (2.5 + v * 30);
         continue;
@@ -701,7 +708,7 @@ void main(){
       const dx = f.tx - f.x, dy = f.ty - f.y, dz = f.tz - f.z, d = Math.hypot(dx, dy, dz) || 1e-3, want = Math.min(sp, d * 1.5), k = Math.min(1, dt * (hiding ? 8 : 2.5));
       f.vx += (dx / d * want - f.vx) * k; f.vy += (dy / d * want - f.vy) * k; f.vz += (dz / d * want - f.vz) * k;
       f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
-      { const low = MAP.floor(f.x, f.z) + 0.03; if (f.y < low) { f.y = low; f.vy = Math.max(f.vy, 0); } }      // the sand rises under them on a slope
+      { const low = aboveSand(f, K); if (f.y < low) { f.y = low; f.vy = Math.max(f.vy, 0); } }      // the sand rises under them on a slope
       const v = Math.hypot(f.vx, f.vz);
       // moving: nose first. hanging in the water: nose into the current, like the rest of the cloud
       const gx = v > 0.045 ? f.vx / v : h.cur, gz = v > 0.045 ? f.vz / v : 0, t = Math.min(1, dt * (v > 0.045 ? 6 : 1.5));
@@ -738,7 +745,8 @@ void main(){
       let tx = st.x, tz = st.z, ty = -0.6, sp = 0.4;
       if (m.state === "in") { if (Math.hypot(st.x - m.x, st.z - m.z) < R + 0.5) { m.state = "clean"; m.a = Math.atan2(m.z - st.z, m.x - st.x); m.left = rand(9, 15); } }
       if (m.state === "clean") {
-        sp = 0.2; ty = -0.5;                                    // as low over the coral as it can go (see lowM below) m.a += m.dir * (sp / R) * dt; m.left -= (sp / R) * dt;
+        // as low over the coral as it can go (see lowM below)
+        sp = 0.2; ty = -0.5; m.a += m.dir * (sp / R) * dt; m.left -= (sp / R) * dt;
         tx = st.x + Math.cos(m.a + m.dir * 0.6) * R; tz = st.z + Math.sin(m.a + m.dir * 0.6) * R;
         if (m.left < 0 || !calm) m.state = "out";
       }
@@ -787,7 +795,7 @@ void main(){
         const q = SL.streamAt - f.lag + 0.03 * Math.sin(now * 0.23 + f.ph), a = at(q), b = at(q + 0.03), dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1e-3;
         const off = f.side * 0.3 + 0.08 * Math.sin(now * 0.6 + f.ph * 3), tx = a[0] - dz / d * off, tz = a[1] + dx / d * off;
         const ty = Math.max(Math.min(SL.over(tx, tz, null, 0.1) + 0.12, -0.1), MAP.floor(tx, tz) + 0.3, -0.75 + f.dy + 0.06 * Math.sin(now * 0.4 + f.ph)), k = Math.min(1, dt * 2.2);
-        const ox = f.x, oz = f.z; f.x += (tx - f.x) * k; f.z += (tz - f.z) * k; f.y += (ty - f.y) * k;
+        const ox = f.x, oz = f.z; f.x += (tx - f.x) * k; f.z += (tz - f.z) * k; f.y = Math.max(f.y + (ty - f.y) * k, aboveSand(f, KINDS.fusilier));
         const v = Math.hypot(f.x - ox, f.z - oz) || 1e-4; if (v > 1e-4) { f.hx += ((f.x - ox) / v - f.hx) * Math.min(1, dt * 5); f.hz += ((f.z - oz) / v - f.hz) * Math.min(1, dt * 5); }
         f.ph += dt * 11; f.vis += ((quiet ? 0 : 1) - f.vis) * Math.min(1, dt * 0.7);
       }
@@ -799,7 +807,7 @@ void main(){
       const r = f.r * (1 + 0.9 * SL.wheelOpen) + 0.12 * Math.sin(now * 0.2 + f.ph);
       f.a += (KINDS.barracuda.speed * f.rate / r) * dt;
       f.x = BLUE.x + Math.cos(f.a) * r; f.z = BLUE.z + Math.sin(f.a) * r * 0.85; f.hx = -Math.sin(f.a); f.hz = Math.cos(f.a) * 0.85;
-      const l = Math.hypot(f.hx, f.hz); f.hx /= l; f.hz /= l; f.ph += dt * 3.2; f.y = Math.max(f.y0, MAP.floor(f.x, f.z) + 0.3, Math.min(SL.over(f.x, f.z, null, 0.25) + 0.1, -0.1));
+      const l = Math.hypot(f.hx, f.hz); f.hx /= l; f.hz /= l; f.ph += dt * 3.2; f.y = Math.max(f.y0, aboveSand(f, KINDS.barracuda), MAP.floor(f.x, f.z) + 0.3, Math.min(SL.over(f.x, f.z, null, 0.25) + 0.1, -0.1));
     }
     // pilot fish keep station under the whale shark's head for as long as it is here
     const w = env.whale;
@@ -896,5 +904,5 @@ void main(){
   // the soft light each jelly gives off, for the page's phosphorescence layer: [x, z, size, brightness]
   SL.lights = function () { return jellies.map((j) => [j.x, j.z, j.len, j.vis * (0.55 + 0.25 * Math.sin(j.ph))]); };
   SL.show = function (what, now) { if (what === "turtle" && !turtle) startTurtle(now, true); if (what === "manta" && !manta) startManta(now, true); };
-  SL.debug = () => ({ heads, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
+  SL.debug = () => ({ kinds: KINDS, heads, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();
