@@ -6,6 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Keeda's idea-isms</title>
 <meta name="claude:search" content="A living scene of a small granite boulder island in clear tropical water, drawn live in the browser. The island and its bonsai-like tree are real-time 3D; the tree grows from a seed in a crack of the rock and gets bigger over time. Water, clouds, sea life, weather and light change with the time of day, and three named stars open project cards. Like an ambient diorama you sit and watch.">
+<link rel="preload" href="three.min.js" as="script"><link rel="preload" href="world.js" as="script">
+<link rel="preload" href="tex/granite_diff.jpg" as="image" crossorigin media="(min-width: 820px)"><link rel="preload" href="tex/granite_nor.jpg" as="image" crossorigin media="(min-width: 820px)">
+<link rel="preload" href="tex/granite_diff-s.webp" as="image" crossorigin media="(max-width: 819.9px)"><link rel="preload" href="tex/granite_nor-s.webp" as="image" crossorigin media="(max-width: 819.9px)">
+<link rel="preload" href="sakura/bark.bin" as="fetch" crossorigin>
 <link rel="stylesheet" href="sky-controls.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&family=Cormorant+Garamond:ital,wght@1,500;1,600&family=Outfit:wght@300;400;500&display=swap">
@@ -60,6 +64,12 @@
     mask: var(--moon-hole), url(masks6-sky.png) var(--sky-pos), var(--ext); mask-composite: intersect, add, add; }
   body.treemode .stage canvas.bolt.far { -webkit-mask-image: url(masks6-open.png); mask-image: url(masks6-open.png); }
   canvas.tree { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
+  canvas.tree { transition: opacity 1.2s ease; } canvas.tree.waiting { opacity: 0; }
+  /* the page opens on the finished picture: sea, light and stone are hidden until all three are ready, then come up together (see lift()) */
+  .veil { position: absolute; inset: 0; z-index: 4; background: #05070d; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
+  body.arriving .veil { opacity: 1; transition: none; }
+  body.arriving canvas.tree { transition: none; }
+  body.arriving .pstar { opacity: 0 !important; transition: none; }
   .skip-chip { position: fixed; z-index: 30; right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); min-height: 36px; padding: 0 16px; border-radius: 999px;
     border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 12.5px; letter-spacing: .08em; cursor: pointer;
     -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); transition: opacity .6s; }
@@ -330,7 +340,7 @@
 </style>
 <script>if(location.search.indexOf("controls")>-1)document.documentElement.classList.add("show-controls")</script>
 </head>
-<body>
+<body class="arriving">
 <div class="scene" id="scene">
   <div class="sky-base" id="skyBase"></div>
   <div class="stars" id="stars"><div class="hero-frame"><div id="night-sky-host"></div></div></div>
@@ -344,6 +354,7 @@
     <canvas id="bolt" class="bolt"></canvas>
     <canvas id="rain" class="rain"></canvas>
   </div>
+  <div class="veil"></div>
   <div class="person-hit" id="personHit" role="button" aria-label="Say hello"></div>
   <div class="say" id="say" aria-live="polite"></div>
   <div class="scrim"></div>
@@ -1210,18 +1221,22 @@ Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".p
   // painted light: loaded after the scene is running; until then the day painting is tinted in code
   if (!params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14) {
     const sfx = small ? "-s" : "";
-    if (wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 16) Promise.all([load(`struct${sfx}.webp`), load("struct-mask.png")]).then(([a, m]) => {
+    if (!TREE_MODE && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 16) Promise.all([load(`struct${sfx}.webp`), load("struct-mask.png")]).then(([a, m]) => {
       texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.STRUCT, 14); wgl.uniform1i(wu.SMASK, 15); SETTLE.ready = 1;
     }).catch(() => {});
-    if (!params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.VILT, 13); villager.ready = 1; }).catch(() => {});
+    if (!TREE_MODE && !params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wu.__prog); wgl.uniform1i(wu.VILT, 13); villager.ready = 1; }).catch(() => {});
     Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`${PLATE}-${k}${sfx}.webp`)).concat(load(WORLD3D ? "plate5-ratio.png" : "plate3-ratio.png"))).then((imgs) => {
       imgs.forEach((img, i) => texture(wgl, 8 + i, img));
       wgl.useProgram(wu.__prog); wgl.uniform1i(wu.PN, 8); wgl.uniform1i(wu.PA, 9); wgl.uniform1i(wu.PD, 10); wgl.uniform1i(wu.PS, 11); wgl.uniform1i(wu.RATIO, 12);
       relitReady = 1;
-    }).catch(() => {});
-  }
-});
+    }).catch(() => {}).then(() => { lightSettled = true; });
+  } else lightSettled = true;
+}).catch((e) => { lift(); throw e; });
 let relitReady = 0;
+// The first look: the sea in its real light and the island's stone, together. A slow line gets the sea after 10 s and the stone when it comes.
+let lightSettled = false, worldFailed = !WORLD3D;
+const lift = () => document.body.classList.remove("arriving");
+setTimeout(lift, 10000);
 // ---------- the settlement: the island starts as bare rock and its tree, and each piece of work adds a structure ----------
 // order of arrival: the home hut and canoe, then one structure per project (a star each, except home)
 const SETTLE = { box: [0.452398, 0.244141, 0.329578, 0.440755],
@@ -2913,6 +2928,7 @@ function frame(t) {
   if (dt > 0.045) slowFrames++; else slowFrames = Math.max(0, slowFrames - 0.5);
   if (slowFrames > 40 && quality > 0.55) { quality *= 0.85; cloudQuality = Math.max(0.3, cloudQuality * 0.85); slowFrames = 0; resizeNext = true; }
 
+  if (lightSettled && (worldFailed || (window.TREE && TREE.ready))) lift();
   updateClock();
   requestAnimationFrame(frame);
 }
@@ -3085,7 +3101,7 @@ const AMB = window.AMB = (() => {
 }
 if (TREE_MODE) {
   const add = (src) => new Promise((ok, no) => { const el = document.createElement("script"); el.src = src; el.onload = ok; el.onerror = no; document.head.appendChild(el); });
-  add("three.min.js").then(() => add(WORLD3D ? "world.js" : "tree.js")).catch(() => {});
+  add("three.min.js").then(() => add(WORLD3D ? "world.js" : "tree.js")).then(() => { if (!window.TREE) worldFailed = true; }, () => { worldFailed = true; });
 }
 })();
 </script>

@@ -11,6 +11,9 @@
   const UNIT = .045;                                                   // world units per unit of the tree's plan
   const LEAF = 1.55 / 2.9;
   const params = new URLSearchParams(location.search);
+  // the sakura is the island's tree; ?tree=juniper and ?gentree bring back the others. Nothing of the generated tree (its wood,
+  // its roots, its textures) is made or loaded under the sakura, so no other tree is ever on screen before it.
+  const SAK = (params.get("tree") || "sakura") === "sakura" && !params.has("gentree") && !params.has("realtree");
 
   // ---------- small helpers ----------
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -27,7 +30,7 @@
 
   // ---------- renderer, scene, camera ----------
   const canvas = document.createElement("canvas");
-  canvas.id = "tree"; canvas.className = "tree";
+  canvas.id = "tree"; canvas.className = "tree waiting";   // unseen until the stone has its texture (TREE.ready)
   const host = document.getElementById("stage");
   host.parentNode.insertBefore(canvas, host.nextSibling);
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true });
@@ -80,7 +83,11 @@
   // ---------- textures (real scans: granite from a boulder, pine bark, a tree's own leaves) ----------
   const texL = new THREE.TextureLoader();
   const tx = (p, srgb) => { const t = texL.load(p); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-  const granite = { diff: tx("tex/granite_diff.jpg", true), nor: tx("tex/granite_nor.jpg") };
+  const loads = [], txl = (p, srgb) => { let t; loads.push(new Promise((ok) => { t = texL.load(p, ok, undefined, ok); })); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };   // tx, and `loads` settles when they are all here (or can't be had)
+  const gtx = SAK ? () => new THREE.Texture() : tx;   // the generated tree's own textures: not fetched when it isn't the tree
+  const small = innerWidth < 820, stoneT = (n) => "tex/" + n + (small ? "-s.webp" : ".jpg");   // a phone gets half-size textures: at its size they look the same
+  const granite = { diff: txl(stoneT("granite_diff"), true), nor: txl(stoneT("granite_nor")) };
+  let stoneIn = false, stoneDrawn = false; Promise.all(loads.splice(0)).then(() => { stoneIn = true; });
   const NOISE = `
     float h3(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
     float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
@@ -511,10 +518,10 @@
 
   // ---------- the tree: real bark, real leaves ----------
   const tree = new THREE.Group(); scene.add(tree);
-  const barkMat = new THREE.MeshStandardMaterial({ map: tx("tex/bark_diff.jpg", true), normalMap: tx("tex/bark_nor.jpg"), roughnessMap: tx("tex/bark_arm.jpg"),
+  const barkMat = new THREE.MeshStandardMaterial({ map: gtx("tex/bark_diff.jpg", true), normalMap: gtx("tex/bark_nor.jpg"), roughnessMap: gtx("tex/bark_arm.jpg"),
     roughness: 1, normalScale: new THREE.Vector2(1.3, 1.3) });
   barkMat.color.setRGB(1.7, 1.5, 1.38);   // the painting's old pine is pale, sun-bleached wood
-  const leafTex = tx("tex/leaves.png", true); leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
+  const leafTex = gtx("tex/leaves.png", true); leafTex.wrapS = leafTex.wrapT = THREE.ClampToEdgeWrapping;
   const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: .5, side: THREE.DoubleSide, roughness: .7 });
   const leafDepth = new THREE.MeshDepthMaterial({ map: leafTex, alphaTest: .5, depthPacking: THREE.RGBADepthPacking });   // leaves cast leaf-shaped shadows, not squares
   leafMat.color.setRGB(1.08, 1.14, .8);   // the painting's sage-olive, not a fresh green
@@ -537,7 +544,7 @@
   const leafGeo = () => RECTS.map(([u, v, w, h]) => { const g = new THREE.PlaneGeometry(w / h, 1); g.translate(0, .5, 0);
     const uv = g.getAttribute("uv"); for (let i = 0; i < uv.count; i++) uv.setXY(i, u + uv.getX(i) * w, 1 - (v + (1 - uv.getY(i)) * h)); return g; });
   let LG = leafGeo();
-  fetch("tex/leaves.json").then((r) => r.json()).then((j) => { RECTS = j; LG = leafGeo(); built = ""; }).catch(() => {});
+  if (!SAK) fetch("tex/leaves.json").then((r) => r.json()).then((j) => { RECTS = j; LG = leafGeo(); built = ""; }).catch(() => {});
 
   let shape = null, shapeKey = "", barkMesh = null, leafMeshes = [];
   const tips = [null, null, null, null], tipLocal = new THREE.Vector3();
@@ -550,7 +557,6 @@
     const girth = mix(.04, 1.15, Math.pow(smooth(G / 1.5), .9));
     const pos = [], nor = [], uvs = [], lim = [], grn = [], idx = [], RAD = 14, grown = new Map();
     for (const o of shape.B) {
-      if (SAK && !o.root) continue;   // under the sakura only the roots are drawn: they pour over the stone from its foot
       const s = smooth((G - o.birth) / o.dur); grown.set(o, s); if (s <= .001) continue;
       const len = Math.hypot(o.b[0] - o.a[0], o.b[1] - o.a[1], o.root ? o.b[2] - o.a[2] : 0) + 1, nseg = Math.max(4, Math.ceil(len * s / (o.root ? 1.1 : 1.6))), base = pos.length / 3, v0 = o.v0 || 0;
       const C = [], Rr = []; let lastOn = false;
@@ -562,7 +568,7 @@
         // the growing tip is a soft green shoot that narrows to a point, not the cut end of a pipe; it thickens and browns behind
         const toTip = (s - t) * len, tz = 3 + 3 * Math.min(1, o.r0 / 12), grow = s < .999;
         const taper = grow ? mix(.2, 1, Math.sqrt(smooth(toTip / tz))) : 1;
-        const r = Math.max(.04, mix(o.r0, o.r1, t) * girth * S * mix(.18, 1, Math.pow(smooth(age / .5), .8)) * taper) * (SAK ? +(params.get("rootr") || .4) : 1);
+        const r = Math.max(.04, mix(o.r0, o.r1, t) * girth * S * mix(.18, 1, Math.pow(smooth(age / .5), .8)) * taper);
         const green = o.root ? 0 : Math.max(grow ? 1 - smooth(toTip / (tz * 2.2)) : 0, 1 - smooth(age / .1));
         // roots lie on the rock: they follow its surface down, half sunk into the cracks
         if (o.root) {
@@ -593,7 +599,7 @@
       const n = Math.max(2, Math.floor((rt.pts.length - 1) * s)), base = pos.length / 3, C = [], Rr = [];
       for (let i = 0; i <= n; i++) {
         const t = i / (rt.pts.length - 1), age = Math.max(0, G - (rt.birth + rt.dur * t));
-        const r = (SAK ? +(params.get("rootr") || .4) : 1) * Math.max(.05, rt.r0 * mix(1, .5, t) * (1 - .55 * smooth((t - .8) / .2)) * girth * mix(.3, 1, smooth(age / .5)) * (i === n && s < .999 ? .3 : 1));
+        const r = Math.max(.05, rt.r0 * mix(1, .5, t) * (1 - .55 * smooth((t - .8) / .2)) * girth * mix(.3, 1, smooth(age / .5)) * (i === n && s < .999 ? .3 : 1));
         // here and there it sinks into the stone and comes up again further down, as if it grew out of the rock
         const dip = t < .12 ? 0 : smooth((Math.sin(t * 23 + rt.ph) + Math.sin(t * 9.7 + rt.ph * 2.3) * .7 - .9) / .5);
         const q = rt.pts[i], w = q.dir.clone().multiplyScalar(q.D - r * UNIT * (.3 - .75 * dip - 1.6 * smooth((t - .6) / .4))).add(CAM0).sub(tree.position).divideScalar(UNIT);
@@ -704,7 +710,6 @@
   }
 
   // root the tree in its rock: drop a ray into the split
-  const SAKX = (params.get("tree") || "sakura") === "sakura" && !params.has("gentree") && !params.has("realtree");
   const BASE = (() => {
     const a = new THREE.Vector3(FORM.tree[0], 8, FORM.tree[1]);
     const hit = new THREE.Raycaster(a, new THREE.Vector3(0, -1, 0)).intersectObject(rocks, true)[0];
@@ -713,7 +718,7 @@
   tree.position.copy(BASE);
   // how far the rock's face is from the viewer, around the tree, rendered once: roots are laid onto the face you see
   const FM = { N: 384, cam: new THREE.PerspectiveCamera(34, 1, .5, 60), data: null };
-  try {
+  if (!SAK) try {
     FM.cam.position.copy(CAM0); FM.cam.lookAt(BASE.x, BASE.y - 1.7, BASE.z); FM.cam.updateMatrixWorld(); FM.cam.updateProjectionMatrix();
     const rt = new THREE.WebGLRenderTarget(FM.N, FM.N, { type: THREE.FloatType });
     const fm = new THREE.Scene(); fm.overrideMaterial = new THREE.ShaderMaterial({ uniforms: { E: { value: CAM0 } },
@@ -737,7 +742,7 @@
     const D = mix(mix(v[0], v[1], fc), mix(v[2], v[3], fc), fr);
     return w.clone().sub(CAM0).normalize().multiplyScalar(D - lift).add(CAM0);
   }
-  if (!SAKX) { const f = ontoRock(BASE.clone().add(new THREE.Vector3(0, -.12, 0)), 0); if (f) { BASE.copy(f); tree.position.copy(BASE); } }
+  if (!SAK) { const f = ontoRock(BASE.clone().add(new THREE.Vector3(0, -.12, 0)), 0); if (f) { BASE.copy(f); tree.position.copy(BASE); } }
   // Roots find their own way down the stone: each one walks over the rock's face, downhill, and settles into the cracks
   // between boulders, the way roots of a tree on a rock do. Worked out once, on the face map; they grow along it over the years.
   const ROOTS = [];
@@ -799,7 +804,7 @@
   // the seed, half in the grit of the crack: its husk splits and falls away as the sprout comes up
   const seed = new THREE.Group(); tree.add(seed);
   { // a real husk: ridged, glossy dark brown, its texture from the bark scan at a tiny scale
-    const sd = tx("tex/bark_diff.jpg", true), sn = tx("tex/bark_nor.jpg"); sd.repeat.set(.6, 1.6); sn.repeat.set(.6, 1.6);
+    const sd = gtx("tex/bark_diff.jpg", true), sn = gtx("tex/bark_nor.jpg"); sd.repeat.set(.6, 1.6); sn.repeat.set(.6, 1.6);
     const m = new THREE.MeshStandardMaterial({ map: sd, normalMap: sn, normalScale: new THREE.Vector2(1.3, 1.3), color: new THREE.Color(.46, .34, .25), roughness: .68 });
     for (let i = 0; i < 2; i++) {
       const g = new THREE.SphereGeometry(1, 32, 20, 0, Math.PI), P = g.getAttribute("position");
@@ -820,6 +825,7 @@
     const R = rng(404);
     for (let i = 0; i < 9; i++) { const c = new THREE.Mesh(crumbG, rockMat); c.userData = { a: (R() - .5) * 2.6, d: .12 + R() * .35, s: .012 + R() * .022, sp: R() }; c.castShadow = true; split.add(c); }
   }
+  if (SAK) seed.visible = split.visible = false;
   const stepSplit = (G, S, girth) => {
     // the trunk's foot, in the world, and how wide it has wedged the crack
     const tr = 15 * girth * S * mix(.25, 1, Math.pow(smooth(G / .45), .8)) * UNIT, opened = smooth((G - .012) / .05);
@@ -888,7 +894,6 @@
   // ---------- ?juniper: a modelled juniper (6 limbs, each with its own foliage) in place of the generated tree ----------
   // Packed offline from the GLB (juniper-prep.py): quantized meshes and resized textures. The trunk stays still; each limb
   // swings a little about where it meets the trunk, and the sprays on it flutter on their own.
-  const SAK = (params.get("tree") || "sakura") === "sakura" && !params.has("gentree") && !params.has("realtree");   // the sakura is the island's tree; ?tree=juniper, ?gentree
   const JUN = params.get("tree") === "juniper"; let jun = null; const jLimbs = [];   // the juniper is the island's tree; ?gentree brings back the generated one
   const JS = +(params.get("jscale") || 19);
   if (JUN) fetch("juniper/juniper.json").then((r) => r.json()).then((j) => {
@@ -952,105 +957,132 @@
   };
 
   // ---------- ?tree=sakura: the bought cherry bonsai (CGTrader, pazurenko), blossom + generated leaves, 5 limbs ----------
-  // Packed by sakura-prep.py: bark, blossom pieces (each with its centre and card-local coordinates) and leaf cards, every
-  // vertex labelled with its limb (0 = trunk). uBloom and uLeaf say how much blossom and leaf each limb carries.
+  // Packed by scripts/island-tree/pack-sakura.py: bark, blossom pieces and leaf cards (each piece with its centre), every vertex
+  // labelled with its limb (0 = trunk), one file each. uBloom and uLeaf say how much blossom and leaf each limb carries.
   let sak = null; const SKU = { uBloom: { value: new THREE.Vector4(1, 1, 1, 1) }, uBloom5: { value: 1 }, uLeaf: { value: new THREE.Vector4(1, 1, 1, 1) }, uLeaf5: { value: 1 },
     uSway: { value: new THREE.Vector4() }, uSway5: { value: 0 }, uGust: { value: 0 }, uFork: { value: .06 }, uLabOf: { value: new THREE.Vector3(1, 2, 5) } };
   let sakC = null, sakDt = .016;   // each limb's middle, in the model
   const SKT = {};
-  if (SAK) fetch("sakura/sakura.json").then((r) => r.json()).then((j) => {
-    const raw = atob(j.b64), buf = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
-    const B = buf.buffer, deq = (o, n, lo, hi) => { const q = new Uint16Array(B, o, n * 3), f = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) { const k = i % 3; f[i] = lo[k] + q[i] / 65535 * (hi[k] - lo[k]); } return f; };
+  // The wood comes first and whole: bark and roots are loaded, built and compiled out of sight, then fade in on the bare stone
+  // (uShow, a fine dissolve, 0 to 1). Leaves and flowers, the bigger part of the download, follow, and open once they are here.
+  const SHOW = { value: 0 }, SHOWF = "if (uShow < .999 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) >= uShow) discard;";
+  const sakIn = { bark: false, leaves: false, petals: false }; let sakParts = [];
+  const sakTex = (o) => { for (const k in o) { const t = SKT[k] = txl("sakura/" + o[k] + (small ? "-s" : "") + ".webp", /_diff$/.test(o[k])); t.flipY = false; } return Promise.all(loads.splice(0)); };
+  const unpack = (buf) => {   // the other half of pack-sakura.py: byte planes of zigzagged differences, back to vertex attributes
+    const b = new Uint8Array(buf), hl = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + hl))), n = h.n, A = {}; let p = 4 + hl;
+    for (const [k, c, bits] of h.streams) {
+      const wide = bits > 8, N = n * c, m = (1 << bits) - 1, a = A[k] = wide ? new Uint16Array(N) : new Uint8Array(N);
+      for (let j = 0; j < c; j++) for (let i = 0, v = 0, q = p + j * n, o = j; i < n; i++, q++, o += c) { const z = wide ? b[q] | b[q + N] << 8 : b[q]; v = (v + (z >>> 1 ^ -(z & 1))) & m; a[o] = v; }
+      p += N * (wide ? 2 : 1);
+    }
+    const ni = h.ni, idx = A.idx = new Uint32Array(ni);
+    for (let i = 0, top = 0; i < ni; i++) { const z = b[p + i] | b[p + i + ni] << 8 | b[p + i + 2 * ni] << 16, v = idx[i] = top - (z >>> 1); if (v >= top) top = v + 1; }
+    const real = (a, lo, hi, m) => { const f = new Float32Array(a.length); for (let i = 0; i < f.length; i++) { const k = i % 3; f[i] = lo[k] + a[i] / m * (hi[k] - lo[k]); } return f; };
+    A.pos = real(A.pos, h.lo, h.hi, (1 << h.bits) - 1); if (A.cen) A.cen = real(A.cen, h.cenlo, h.cenhi, 65535);
+    return Object.assign(h, A);
+  };
+  const sakGet = (name) => fetch("sakura/" + name + ".bin").then((r) => { if (!r.ok) throw r.status; return new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); }).then(unpack);
+  if (SAK) (async () => {
+    const [bark] = await Promise.all([sakGet("bark"), sakTex({ bd: "bark_diff", bn: "bark_nor", ba: "bark_ao", br: "bark_rough" })]);
+    sakTree(bark); await sakShow("bark");
+    const pt = sakTex({ pd: "petals_diff", pa: "petals_alpha", pn: "petals_nor" });
+    for (const k of ["leaves", "petals"]) { const [h] = await Promise.all([sakGet(k), pt]); sakPart(h); await sakShow(k); }
+  })().catch((e) => console.warn("sakura", e));
+  // what was just built, compiled out of sight, then let into the picture
+  const sakShow = async (name) => {
+    for (const p of sakParts) p.visible = false;
+    for (const k in SKT) if (SKT[k].isTexture) renderer.initTexture(SKT[k]);
+    await renderer.compileAsync(scene, camera).catch(() => {});
+    for (const p of sakParts) p.visible = true;
+    sakParts = []; sakIn[name] = true;
+  };
+  function sakTree(bark) {
     // every limb starts bare and fills in toward its project's numbers (stepSakura eases them), so a visit opens on the tree coming into leaf
     SKU.uBloom.value.setScalar(0); SKU.uBloom5.value = 0; SKU.uLeaf.value.setScalar(0); SKU.uLeaf5.value = 0;
     sak = new THREE.Group(); sak.position.copy(BASE).add(new THREE.Vector3(+(params.get("jx") || 0), +(params.get("jy") || FORM.sink), +(params.get("jz") || .05)));
     sak.rotation.y = +(params.get("jry") ?? 1); sak.scale.setScalar(+(params.get("jscale") || 18)); scene.add(sak);   // the angle where Looksy's and Rig2Rescue's limbs hide each other least
-    if (j.C) { sakC = j.C.map((c) => new THREE.Vector3(c[0], c[1] / .6, c[2]));
+    if (bark.C) { sakC = bark.C.map((c) => new THREE.Vector3(c[0], c[1] / .6, c[2]));
       // which limb is whose, chosen with the angle above so the two owned ones stand clear of the rest: Looksy's on the left under its star,
       // Rig2Rescue's the one reaching right, the next project's the crown between them (?limbs=3,2,1&jry=1)
       const lb = (params.get("limbs") || "3,2,1").split(",").map(Number); SKU.uLabOf.value.set(lb[0], lb[1], lb[2]); }
-    for (const h of j.parts) {
-      const g = new THREE.BufferGeometry(), n = h.n, kind = h.name;
-      g.setAttribute("position", new THREE.BufferAttribute(deq(h.pos, n, h.lo, h.hi), 3));
-      g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(B, h.nor, n * 3), 3, true));
-      const uh = new Uint16Array(B, h.uv, n * 2), uf = new Float32Array(n * 2); for (let i = 0; i < n * 2; i++) uf[i] = THREE.DataUtils.fromHalfFloat(uh[i]);
-      g.setAttribute("uv", new THREE.BufferAttribute(uf, 2));
-      g.setAttribute("aLab", new THREE.BufferAttribute(Float32Array.from(new Uint8Array(B, h.lab, n)), 1));
-      if (h.cen !== undefined) g.setAttribute("aCen", new THREE.BufferAttribute(deq(h.cen, n, h.cenlo, h.cenhi), 3));
-      if (h.loc !== undefined) g.setAttribute("aLoc", new THREE.BufferAttribute(new Uint8Array(B, h.loc, n * 2), 2, true));
-      g.setIndex(new THREE.BufferAttribute(h.i32 ? new Uint32Array(B, h.idx, h.ni) : new Uint16Array(B, h.idx, h.ni), 1));
-      const st = (n, srgb) => { const t = tx("sakura/" + n, srgb); t.flipY = false; return t; };
-      if (!SKT.bd) Object.assign(SKT, { bd: st("bark_diff.jpg", true), bn: st("bark_nor.jpg"), ba: st("bark_ao.jpg"), br: st("bark_rough.jpg"),
-        pd: st("petals_diff.jpg", true), pa: st("petals_alpha.jpg"), pn: st("petals_nor.jpg") });
-      const m = kind === "bark" ? new THREE.MeshStandardMaterial({ map: SKT.bd, normalMap: SKT.bn, aoMap: SKT.ba, roughnessMap: SKT.br, metalness: 0 })
-        : new THREE.MeshStandardMaterial({ map: SKT.pd, alphaMap: SKT.pa, normalMap: SKT.pn, alphaTest: .5, side: THREE.DoubleSide, roughness: .6, metalness: 0 });
-      const patch = (sh, depth) => {
-        Object.assign(sh.uniforms, SKU, { uT: UG.uT, uWind: UG.uWind, uDay: UG.uDay, uGlow: UG.uGlow });
-        const has = (a) => g.getAttribute(a) ? 1 : 0;
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
-          attribute float aLab; ${has("aCen") ? "attribute vec3 aCen;" : ""} ${has("aLoc") ? "attribute vec2 aLoc; varying vec2 vLoc;" : ""}
-          uniform float uT, uWind, uGust, uFork, uSway5, uBloom5, uLeaf5; uniform vec4 uSway, uBloom, uLeaf; uniform vec3 uGlow, uLabOf; varying float vVar, vHide, vGlow, vFl, vSk, vY;
-          float pick(vec4 v, float v5, float l) { return l < 1.5 ? v.x : l < 2.5 ? v.y : l < 3.5 ? v.z : l < 4.5 ? v.w : v5; }`)
-          .replace("#include <begin_vertex>", `#include <begin_vertex>
-            vec3 c0 = ${has("aCen") ? "aCen" : "position"}; vY = position.y;
-            vVar = fract(sin(dot(floor(c0 * 300.), vec3(41.3, 289.1, 97.7))) * 15731.743);
-            ${kind === "petals" ? "float amt = pick(uBloom, uBloom5, aLab);" : kind === "leaves" ? "float amt = pick(uLeaf, uLeaf5, aLab);" : "float amt = 1.;"}
-            // a piece shows when its limb carries enough of it: each flower or leaf has its own threshold, so they come and go one by one
-            vHide = ${kind === "bark" ? "0." : "step(amt, vVar * .98 + .01)"};
-            vGlow = dot(uGlow, vec3(step(abs(aLab - uLabOf.x), .5), step(abs(aLab - uLabOf.y), .5), step(abs(aLab - uLabOf.z), .5)));
-            ${kind === "bark" ? "" : "transformed = aCen + (transformed - aCen) * clamp((amt - vVar * .98) * 6., 0., 1.);"}
-            ${has("aLoc") ? "vLoc = aLoc;" : ""}
-            // Wind, in three layers that all key on where a piece sits, so neighbours move together:
-            // a gust front that crosses the crown (not every flower at once), the limb bending from its fork with the tips
-            // lagging behind, the twigs swaying in small coherent patches (bark and blossom alike, so nothing comes adrift),
-            // and each flower or leaf tipping on its stalk inside that patch, hardest where the gust is.
-            ${kind === "bark" ? `// the pot's flat-cut foot: the bottom of the flare is drawn on down and out, so the trunk sinks into the stone
-            // in a skirt of buttress wood that the rocks swallow, instead of standing on it like a post
-            { float sk = max(0., ${(+(params.get("sink") || 0)).toFixed(4)} - transformed.y); transformed.y -= sk * ${(+(params.get("sinkk") || 1.6)).toFixed(3)}; transformed.xz *= 1. + sk * ${(+(params.get("spread") || 8)).toFixed(3)}; vSk = sk; }` : "vSk = 0.;"}
-            float above = max(0., c0.y - uFork);
-            float front = .5 + .5 * sin(uT * .8 - dot(c0.xz, vec2(16., 7.)) - c0.y * 6.);
-            float gust = uGust * (.55 + .45 * front * front) * uWind;   // uGust: mostly calm, now and then a gust passes through
-            float lag = 1. + .35 * sin(uT * 1.2 - length(c0.xz) * 22.);
-            vec2 bend = (aLab > .5 ? pick(uSway, uSway5, aLab) : 0.) * above * above * vec2(1., .45) * 4.5 * lag;
-            transformed.xz += bend; transformed.y -= dot(bend, bend) * 40.;
-            float twig = smoothstep(.02, .14, above) * gust;
-            transformed += vec3(sin(uT * 1.7 + c0.x * 140. + c0.y * 61.), .45 * sin(uT * 2.1 + c0.z * 133. + c0.x * 47.), sin(uT * 1.9 + c0.z * 151. - c0.y * 73.)) * .0011 * twig;
-            ${kind === "bark" ? "vFl = 0.;" : `float ph = vVar * 6.283;
-            vec3 ax = normalize(vec3(sin(ph * 7.), .5, cos(ph * 5.)));
-            float ang = (${kind === "leaves" ? ".45" : ".28"}) * sin(uT * (3.2 + 1.6 * vVar) + ph) * (.04 + twig * 1.2);
-            vec3 lp = transformed - aCen; float ca = cos(ang), sa = sin(ang);
-            transformed = aCen + lp * ca + cross(ax, lp) * sa + ax * dot(ax, lp) * (1. - ca);
-            vFl = sin(ang * 2.2);`}`);
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-          varying float vVar, vHide, vGlow, vFl, vSk, vY; ${has("aLoc") ? "varying vec2 vLoc;" : ""} uniform float uDay;`)
-          .replace("void main() {", "void main() {\n  if (vHide > .5) discard;" + (kind === "bark" && !params.has("oldroots") ? ` if (vY < ${(+(params.get("cut") || .009)).toFixed(4)}) discard;   // the pot-cut foot: the roots make the flare from here down` : ""));
-        if (kind === "bark") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
-            // the drawn-out foot stretches the bark, and the moss on it with it: keep it plain, darker wood going into the stone
-            { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .5, .2)); diffuseColor.rgb = mix(c, vec3(l) * vec3(1., .9, .84) * .62, smoothstep(0., .01, vSk) * .9); }`);
-        if (kind === "petals") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
-            // paler, softer pink than the texture alone reads in sunlight, each flower a little different
-            { vec3 c = diffuseColor.rgb; c = mix(c, vec3(1., .58, .74), .38) * (.92 + .2 * vVar) * (1. + .12 * vFl); diffuseColor.rgb = c; }   // a richer cherry pink`);
-        if (kind === "leaves") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
-            { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .55, .15)); c = mix(c, vec3(l) * vec3(.55, 1.05, .42), .45) * vec3(.82, 1.08, .68) * (.82 + .32 * vVar) * (1. + .18 * vFl); diffuseColor.rgb = c; }   // deeper, fresher green   // a leaf tipping on its stalk catches the light`);
-        if (!depth) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + (kind !== "bark" ? (kind === "leaves" ? "totalEmissiveRadiance += diffuseColor.rgb * vec3(.16, .26, .1) * uDay;   // sun through the leaves, green\n" : "totalEmissiveRadiance += diffuseColor.rgb * vec3(.3, .22, .24) * uDay;   // light through the petals\n") : "") + "totalEmissiveRadiance += (diffuseColor.rgb * .5 + vec3(.14, .1, .04)) * vGlow * .6;   // its star is hovered: the limb lights up");
-      };
-      m.onBeforeCompile = (sh) => patch(sh, false); m.customProgramCacheKey = () => "sak-" + kind;   // the same patch text for every part: without a key three would share one program
-      const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
-      const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaMap: kind === "bark" ? null : SKT.pa, alphaTest: kind === "bark" ? 0 : .5 });
-      dm.onBeforeCompile = (sh) => patch(sh, true); dm.customProgramCacheKey = () => "sakd-" + kind;
-      mesh.customDepthMaterial = dm; sak.add(mesh);
-    }
-    if (!params.has("oldroots")) { sak.updateMatrixWorld(true); try { sakRoots(); } catch (e) { console.warn("sakura roots", e); } }
-  }).catch((e) => console.warn("sakura", e));
+    sakPart(bark); sak.updateMatrixWorld(true); try { sakRoots(); } catch (e) { console.warn("sakura roots", e); }
+  }
+  function sakPart(h) {
+    const g = new THREE.BufferGeometry(), n = h.n, kind = h.name;
+    g.setAttribute("position", new THREE.BufferAttribute(h.pos, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(h.nor.buffer), 3, true));
+    const uf = new Float32Array(n * 2); for (let i = 0; i < n * 2; i++) uf[i] = THREE.DataUtils.fromHalfFloat(h.uv[i]);
+    g.setAttribute("uv", new THREE.BufferAttribute(uf, 2));
+    g.setAttribute("aLab", new THREE.BufferAttribute(Float32Array.from(h.lab), 1));
+    if (h.cen) g.setAttribute("aCen", new THREE.BufferAttribute(h.cen, 3));
+    g.setIndex(new THREE.BufferAttribute(h.idx, 1));
+    const m = kind === "bark" ? new THREE.MeshStandardMaterial({ map: SKT.bd, normalMap: SKT.bn, aoMap: SKT.ba, roughnessMap: SKT.br, metalness: 0 })
+      : new THREE.MeshStandardMaterial({ map: SKT.pd, alphaMap: SKT.pa, normalMap: SKT.pn, alphaTest: .5, side: THREE.DoubleSide, roughness: .6, metalness: 0 });
+    const patch = (sh, depth) => {
+      Object.assign(sh.uniforms, SKU, { uShow: SHOW, uT: UG.uT, uWind: UG.uWind, uDay: UG.uDay, uGlow: UG.uGlow });
+      const has = (a) => g.getAttribute(a) ? 1 : 0;
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
+        attribute float aLab; ${has("aCen") ? "attribute vec3 aCen;" : ""} ${has("aLoc") ? "attribute vec2 aLoc; varying vec2 vLoc;" : ""}
+        uniform float uT, uWind, uGust, uFork, uSway5, uBloom5, uLeaf5; uniform vec4 uSway, uBloom, uLeaf; uniform vec3 uGlow, uLabOf; varying float vVar, vHide, vGlow, vFl, vSk, vY;
+        float pick(vec4 v, float v5, float l) { return l < 1.5 ? v.x : l < 2.5 ? v.y : l < 3.5 ? v.z : l < 4.5 ? v.w : v5; }`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          vec3 c0 = ${has("aCen") ? "aCen" : "position"}; vY = position.y;
+          vVar = fract(sin(dot(floor(c0 * 300.), vec3(41.3, 289.1, 97.7))) * 15731.743);
+          ${kind === "petals" ? "float amt = pick(uBloom, uBloom5, aLab);" : kind === "leaves" ? "float amt = pick(uLeaf, uLeaf5, aLab);" : "float amt = 1.;"}
+          // a piece shows when its limb carries enough of it: each flower or leaf has its own threshold, so they come and go one by one
+          vHide = ${kind === "bark" ? "0." : "step(amt, vVar * .98 + .01)"};
+          vGlow = dot(uGlow, vec3(step(abs(aLab - uLabOf.x), .5), step(abs(aLab - uLabOf.y), .5), step(abs(aLab - uLabOf.z), .5)));
+          ${kind === "bark" ? "" : "transformed = aCen + (transformed - aCen) * clamp((amt - vVar * .98) * 6., 0., 1.);"}
+          ${has("aLoc") ? "vLoc = aLoc;" : ""}
+          // Wind, in three layers that all key on where a piece sits, so neighbours move together:
+          // a gust front that crosses the crown (not every flower at once), the limb bending from its fork with the tips
+          // lagging behind, the twigs swaying in small coherent patches (bark and blossom alike, so nothing comes adrift),
+          // and each flower or leaf tipping on its stalk inside that patch, hardest where the gust is.
+          ${kind === "bark" ? `// the pot's flat-cut foot: the bottom of the flare is drawn on down and out, so the trunk sinks into the stone
+          // in a skirt of buttress wood that the rocks swallow, instead of standing on it like a post
+          { float sk = max(0., ${(+(params.get("sink") || 0)).toFixed(4)} - transformed.y); transformed.y -= sk * ${(+(params.get("sinkk") || 1.6)).toFixed(3)}; transformed.xz *= 1. + sk * ${(+(params.get("spread") || 8)).toFixed(3)}; vSk = sk; }` : "vSk = 0.;"}
+          float above = max(0., c0.y - uFork);
+          float front = .5 + .5 * sin(uT * .8 - dot(c0.xz, vec2(16., 7.)) - c0.y * 6.);
+          float gust = uGust * (.55 + .45 * front * front) * uWind;   // uGust: mostly calm, now and then a gust passes through
+          float lag = 1. + .35 * sin(uT * 1.2 - length(c0.xz) * 22.);
+          vec2 bend = (aLab > .5 ? pick(uSway, uSway5, aLab) : 0.) * above * above * vec2(1., .45) * 4.5 * lag;
+          transformed.xz += bend; transformed.y -= dot(bend, bend) * 40.;
+          float twig = smoothstep(.02, .14, above) * gust;
+          transformed += vec3(sin(uT * 1.7 + c0.x * 140. + c0.y * 61.), .45 * sin(uT * 2.1 + c0.z * 133. + c0.x * 47.), sin(uT * 1.9 + c0.z * 151. - c0.y * 73.)) * .0011 * twig;
+          ${kind === "bark" ? "vFl = 0.;" : `float ph = vVar * 6.283;
+          vec3 ax = normalize(vec3(sin(ph * 7.), .5, cos(ph * 5.)));
+          float ang = (${kind === "leaves" ? ".45" : ".28"}) * sin(uT * (3.2 + 1.6 * vVar) + ph) * (.04 + twig * 1.2);
+          vec3 lp = transformed - aCen; float ca = cos(ang), sa = sin(ang);
+          transformed = aCen + lp * ca + cross(ax, lp) * sa + ax * dot(ax, lp) * (1. - ca);
+          vFl = sin(ang * 2.2);`}`);
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        varying float vVar, vHide, vGlow, vFl, vSk, vY; ${has("aLoc") ? "varying vec2 vLoc;" : ""} uniform float uDay, uShow;`)
+        .replace("void main() {", "void main() {\n  if (vHide > .5) discard; " + SHOWF + (kind === "bark" ? ` if (vY < ${(+(params.get("cut") || .009)).toFixed(4)}) discard;   // the pot-cut foot: the roots make the flare from here down` : ""));
+      if (kind === "bark") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+          // the drawn-out foot stretches the bark, and the moss on it with it: keep it plain, darker wood going into the stone
+          { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .5, .2)); diffuseColor.rgb = mix(c, vec3(l) * vec3(1., .9, .84) * .62, smoothstep(0., .01, vSk) * .9); }`);
+      if (kind === "petals") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+          // paler, softer pink than the texture alone reads in sunlight, each flower a little different
+          { vec3 c = diffuseColor.rgb; c = mix(c, vec3(1., .58, .74), .38) * (.92 + .2 * vVar) * (1. + .12 * vFl); diffuseColor.rgb = c; }   // a richer cherry pink`);
+      if (kind === "leaves") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+          { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .55, .15)); c = mix(c, vec3(l) * vec3(.55, 1.05, .42), .45) * vec3(.82, 1.08, .68) * (.82 + .32 * vVar) * (1. + .18 * vFl); diffuseColor.rgb = c; }   // deeper, fresher green   // a leaf tipping on its stalk catches the light`);
+      if (!depth) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + (kind !== "bark" ? (kind === "leaves" ? "totalEmissiveRadiance += diffuseColor.rgb * vec3(.16, .26, .1) * uDay;   // sun through the leaves, green\n" : "totalEmissiveRadiance += diffuseColor.rgb * vec3(.3, .22, .24) * uDay;   // light through the petals\n") : "") + "totalEmissiveRadiance += (diffuseColor.rgb * .5 + vec3(.14, .1, .04)) * vGlow * .6;   // its star is hovered: the limb lights up");
+    };
+    m.onBeforeCompile = (sh) => patch(sh, false); m.customProgramCacheKey = () => "sak-" + kind;   // the same patch text for every part: without a key three would share one program
+    const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+    const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaMap: kind === "bark" ? null : SKT.pa, alphaTest: kind === "bark" ? 0 : .5 });
+    dm.onBeforeCompile = (sh) => patch(sh, true); dm.customProgramCacheKey = () => "sakd-" + kind;
+    mesh.customDepthMaterial = dm; sak.add(mesh); sakParts.push(mesh);
+  }
   const rootMat = () => {
     if (!SKT.root) { const rr = +(params.get("rootuv") || .5), rp = (t) => { const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(rr, rr * 1.6); c.flipY = false; c.needsUpdate = true; return c; };
-      const k = +(params.get("rootc") || .75); SKT.root = new THREE.MeshStandardMaterial({ map: rp(SKT.bd), normalMap: rp(SKT.bn), roughnessMap: rp(SKT.br), metalness: 0, color: new THREE.Color(k * 1.05, k * .97, k * .9) }); }
+      const k = +(params.get("rootc") || .75); SKT.root = new THREE.MeshStandardMaterial({ map: rp(SKT.bd), normalMap: rp(SKT.bn), roughnessMap: rp(SKT.br), metalness: 0, color: new THREE.Color(k * 1.05, k * .97, k * .9) });
+      SKT.root.onBeforeCompile = (sh) => { sh.uniforms.uShow = SHOW; sh.fragmentShader = "uniform float uShow;\n" + sh.fragmentShader.replace("void main() {", "void main() {\n  " + SHOWF); }; }
     return SKT.root;
   };
   // Roots for the sakura, walked over the real stone in 3D. Each leaves the flare of the trunk, finds the rock under it, and
   // creeps downhill over the surface: across the top, round the shoulder of the boulder and down its side, pressed flat and
   // half sunk into the stone, thinning as it goes, with a side root now and then. Where it meets a crack it slips into it.
-  let sakRootMesh = null;
   function sakRoots() {
     const S = sak.scale.x, foot = sak.localToWorld(new THREE.Vector3(0, 0, 0)), rc = new THREE.Raycaster(), UP = new THREE.Vector3(0, 1, 0);
     const SEA = +(params.get("rsea") || .1), STEP = +(params.get("rstep") || .05);
@@ -1165,14 +1197,14 @@
         }
       }
       const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute("aA", new THREE.Float32BufferAttribute(sa, 1)); sg.setIndex(si);
-      const sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, uniforms: { uO: { value: +(params.get("rao") || .55) } },
+      const sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, uniforms: { uShow: SHOW, uO: { value: +(params.get("rao") || .55) } },
         vertexShader: "attribute float aA; varying float vA; void main(){ vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-        fragmentShader: "uniform float uO; varying float vA; void main(){ gl_FragColor = vec4(.06, .04, .035, vA * vA * uO); }" });
-      scene.add(new THREE.Mesh(sg, sm)); }
+        fragmentShader: "uniform float uO, uShow; varying float vA; void main(){ gl_FragColor = vec4(.06, .04, .035, vA * vA * uO * uShow); }" });
+      const am = new THREE.Mesh(sg, sm); sakParts.push(am); scene.add(am); }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
-    sakRootMesh = new THREE.Mesh(g, rootMat()); sakRootMesh.castShadow = sakRootMesh.receiveShadow = true; scene.add(sakRootMesh);
+    const rm = new THREE.Mesh(g, rootMat()); rm.castShadow = rm.receiveShadow = true; sakParts.push(rm); scene.add(rm);
     window.__SR = { paths: paths.length, verts: pos.length / 3, foot: foot.toArray(), cam: CAM0.toArray() };
   }
   // ---------- what the tree shows: leaves = work going into a project, flowers = people really using it ----------
@@ -1208,8 +1240,9 @@
       const av = (f) => (TM.looksy[f] + TM.rig2rescue[f]) / 2 * (TMlive ? .8 : +(params.get("spare") || .3));
       for (let l = 1; l <= 5; l++) { lim[l] = av("leaves"); blo[l] = av("flowers"); }
       [L.x, L.y, L.z].forEach((l, i) => { lim[l] = TM[ks[i]].leaves; blo[l] = TM[ks[i]].flowers; });
-      const e = Math.min(1, (sakDt || .016) * (TMlive ? 1.5 : .35)), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e;
+      const e0 = Math.min(1, (sakDt || .016) * (TMlive ? 1.5 : .35)), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e; let e = sakIn.leaves ? e0 : 0;   // each waits, closed, for its own download
       U.set(ease(U.x, lim[1]), ease(U.y, lim[2]), ease(U.z, lim[3]), ease(U.w, lim[4])); SKU.uLeaf5.value = ease(SKU.uLeaf5.value, lim[5]);
+      e = sakIn.petals ? e0 : 0;
       // flowers don't wait for leaves: a finished project with many users is a bare limb in full bloom
       Bv.set(ease(Bv.x, blo[1]), ease(Bv.y, blo[2]), ease(Bv.z, blo[3]), ease(Bv.w, blo[4])); SKU.uBloom5.value = ease(SKU.uBloom5.value, blo[5]);
     }
@@ -1222,9 +1255,6 @@
     gu = Math.max(gu, UG.uWind.value > 1.2 ? .6 : 0) + .05; SKU.uGust.value = gu;
     const w = UG.uWind.value, s = SKU.uSway.value, f = (k) => { const g = .55 + .45 * Math.sin(t * .35 + k * 1.1) * Math.sin(t * .23 + 1.1 + k); return (.006 * g + .004 * Math.sin(t * 1.9 + k * 1.7)) * w * gu; };
     s.set(f(1), f(2), f(3), f(4)); SKU.uSway5.value = f(5);
-    for (const c of tree.children) c.visible = !sakRootMesh && c === barkMesh; split.visible = false;
-    // the roots wear the sakura's own bark (same maps, same colour), so the trunk runs on into them without a seam
-    if (barkMesh && SKT.bd && barkMesh.material !== SKT.root) barkMesh.material = rootMat();
   };
 
   // ---------- the first seconds: inside the rock, seen side-on, as if the stone were cut through ----------
@@ -1374,8 +1404,10 @@
   let built = "";
   window.TREE = {
     get intro() { return intro.on; },
+    get ready() { return stoneDrawn; },   // the textured stone is on the canvas: the page can lift its veil
     seek(t) { intro.on = true; intro.hold = true; intro.t = t; },   // for checking the close-up frame by frame
     replay() { intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
+    get here() { return SAK ? sakIn.bark && SHOW.value === 1 : true; },   // the tree has arrived (the smoke test waits for it)
     metrics(o) { setTM(o); },
     preview(o) { preview(o); },
     tip(i) { if (sak && sakC) { const l = [0, SKU.uLabOf.value.x, SKU.uLabOf.value.y, SKU.uLabOf.value.z][i]; const c = sakC[l - 1]; return c ? toScreen(sak.localToWorld(c.clone())) : null; }
@@ -1412,7 +1444,7 @@
         if (Math.abs(cur.G - target.G) > 1e-4) cur.G += (target.G - cur.G) * Math.min(1, o.dt);
       }
       const key = cur.G.toFixed(4) + "|" + cur.gp.map((x) => x.toFixed(3)).join(",");
-      if (key !== built) { seat(cur.G); build(cur.G, cur.gp); built = key; stepSeed(cur.G); stepSplit(cur.G, mix(.32, 1, smooth(cur.G / 1.1)), mix(.04, 1.15, Math.pow(smooth(cur.G / 1.5), .9))); }
+      if (!SAK && key !== built) { seat(cur.G); build(cur.G, cur.gp); built = key; stepSeed(cur.G); stepSplit(cur.G, mix(.32, 1, smooth(cur.G / 1.1)), mix(.04, 1.15, Math.pow(smooth(cur.G / 1.5), .9))); }
       // camera: on the painting's spot, or moved in along the line to the young tree's top
       let wE = 0;
       camera.quaternion.identity();
@@ -1426,7 +1458,10 @@
         if (wE > 0) camera.quaternion.setFromUnitVectors(aim.clone().sub(CAM0).normalize(), aim.clone().sub(camera.position).normalize());
       } else camera.position.copy(CAM0);
       if (jun) stepJuniper(UG.uT.value);
-      if (sak) { sakDt = o.dt; stepSakura(UG.uT.value); }
+      if (sakIn.bark && stoneDrawn) {
+        SHOW.value = Math.min(1, SHOW.value + Math.min(o.dt, .1) / 1.4);
+        sakDt = o.dt; stepSakura(UG.uT.value);
+      }
       if (real) { const k = clamp(cur.G, 0, 1); RU.uGrow.value = k * 1.12; RU.uGL.value.set(...[0, 1, 2].map((i) => mix(.8, 1, clamp((cur.gp[i] || 0) / 1.2, 0, 1))));
         real.scale.setScalar(1.5 * mix(.3, 1, smooth(cur.G / 1.1))); for (const c of tree.children) c.visible = false; }
       // inside the stone: side-on to the cut face, then up out of it into the close-up
@@ -1484,6 +1519,7 @@
       UR.uRes.value.set(w * dpr / 2, h * dpr / 2); UR.uPx.value = dpr;
       if (window.__CAMDBG) { const c = window.__CAMDBG; camera.position.set(...c.p); camera.lookAt(...c.t); camera.updateMatrixWorld(); }   // test hook: close-up shots
       renderer.render(scene, camera);
+      if (stoneIn && !stoneDrawn) { stoneDrawn = true; canvas.classList.remove("waiting"); }
     },
   };
 })();
