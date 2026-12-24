@@ -1,6 +1,6 @@
-// The sea, drawn in code: no painting. An alternative to the painted sea (plate5*.webp), behind a switch:
-// ?sea=code opens with it, ?sea=paint opens with the painting, and either shows the small Painted / Coded button.
-// Without ?sea nothing here runs. index.html loads this file and calls SEACODE.uniforms(), frame() and mirror().
+// The sea, drawn in code: the one every visitor sees. The painted sea (plate5*.webp) stays as the fallback, fetched only when
+// this one can't be built. ?sea=paint opens with the painting; ?sea=code or paint also shows a small Painted / Coded button.
+// index.html loads this file and calls SEACODE.uniforms(), frame() and mirror().
 //
 // How it works, in the scene's own units (the eye is 1 above the water, the sand .7 below it):
 //   waves     a tile of real waves (each length travels at its own speed), drawn every frame into a texture
@@ -39,6 +39,7 @@
   const QUAD = `attribute vec2 p; varying vec2 v; void main(){ v = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
   // slope of the surface (r, g), its height (b), and slope squared (a): what the far waves average away still roughens the sea
   const WAVES = `precision highp float; varying vec2 v; uniform float T;
+// WAVE_SLOPES: test/smoke.mjs breaks this shader by this name to check the fallback
 void main(){ vec2 P = v * ${f(WAVE_TILE)}, s = vec2(0.); float h = 0., a;
 ${unroll(SURF, (k, a, w, p) => `a = dot(P, ${k}) - T * ${w} + ${p}; s -= ${k} * ${a} * sin(a); h += ${a} * cos(a);`)}
   gl_FragColor = vec4(s * .14 + .5, h * .8 + .5, dot(s, s) * .09); }`;
@@ -248,10 +249,10 @@ void main(){
   gl_FragColor = vec4(c, 1.);
 }`;
 
-  const SC = (window.SEACODE = { on: false, asked: false });
-  { const q = new URLSearchParams(location.search).get("sea"); SC.asked = q === "code" || q === "paint"; SC.on = q === "code"; }
+  const SC = (window.SEACODE = { on: true, asked: false });
+  { const q = new URLSearchParams(location.search).get("sea"); SC.asked = q === "code" || q === "paint"; SC.on = q !== "paint"; }
 
-  let gl = null, prog = null, uni = null, small = false, waveP, lightP, waveT, lightT, mirT, grid, gridN = 0, mirReady = 0, mirKey = "", mirEye = "", mirAt = -1e9, born = 0;
+  let gl = null, prog = null, uni = null, failed = null, small = false, waveP, lightP, waveT, lightT, mirT, grid, gridN = 0, mirReady = 0, mirKey = "", mirEye = "", mirAt = -1e9, born = 0;
 
   function link(vert, frag) {
     const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
@@ -273,8 +274,13 @@ void main(){
   // build it (once, the first time it is wanted) and hand back its uniforms, in the shape index.html's program() returns
   SC.uniforms = function (glIn, o) {
     if (uni) return uni;
+    if (failed) throw failed;
+    try { return (uni = build(glIn, o)); } catch (e) { failed = e; throw e; }   // all of it or none: a half-built sea is never used
+  };
+  SC.usable = () => !failed;
+  function build(glIn, o) {
     gl = glIn; small = o.small; born = performance.now();
-    uni = o.program(gl, FRAG(o), o.vert); prog = uni.__prog;
+    const uni = o.program(gl, FRAG(o), o.vert); prog = uni.__prog;
     waveP = link(QUAD, WAVES); lightP = link(LIGHTV, LIGHTF);
     waveT = tile(256); lightT = tile(512);
     const N = small ? 110 : 180, xy = [], idx = [];
@@ -290,7 +296,7 @@ void main(){
     gl.uniform1i(uni.SEA, 2); gl.uniform1i(uni.SPARK, 3); gl.uniform1i(uni.WAVE, 5); gl.uniform1i(uni.LIGHT, 6); gl.uniform1i(uni.MIR, 7);
     gl.uniform3fv(uni.GR, GROUND.flatMap(([u, v, r]) => { const z = 1.7 / (o.F * (v - o.HZ)); return [(u - .5) * o.A * o.F * z, z, r]; }));
     return uni;
-  };
+  }
 
   // before the sea is drawn: this moment's waves and the light under them. Leaves the sea's own program in use.
   // Units 5, 6 and 7 are free here: whatever else uses them binds its own texture first, every frame.
@@ -334,7 +340,7 @@ void main(){
   // the switch, shown only when the address asks for it
   SC.button = function (set) {
     const box = document.createElement("div"); box.className = "sea-switch"; box.setAttribute("role", "group"); box.setAttribute("aria-label", "Sea");
-    const draw = () => box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.sea === "code") === SC.on)));
+    const draw = () => box.querySelectorAll("button").forEach((b) => { b.setAttribute("aria-pressed", String((b.dataset.sea === "code") === SC.on)); if (b.dataset.sea === "code") b.disabled = !SC.usable(); });
     for (const [k, name] of [["paint", "Painted"], ["code", "Coded"]]) {
       const b = document.createElement("button"); b.type = "button"; b.dataset.sea = k; b.textContent = name;
       b.addEventListener("click", () => { SC.on = k === "code"; set(); draw(); }); box.appendChild(b);
@@ -342,7 +348,7 @@ void main(){
     for (const e of ["pointerdown", "dblclick"]) box.addEventListener(e, (ev) => ev.stopPropagation());
     const css = document.createElement("style");
     css.textContent = `.sea-switch{position:fixed;z-index:30;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;padding:3px;border-radius:99px;background:rgba(20,30,50,.28);border:1px solid rgba(255,255,255,.25);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-.sea-switch button{font:500 13px/1 inherit;font-family:inherit;color:#fff;background:none;border:0;border-radius:99px;padding:9px 14px;cursor:pointer}.sea-switch button[aria-pressed=true]{background:rgba(255,255,255,.26)}
+.sea-switch button{font:500 13px/1 inherit;font-family:inherit;color:#fff;background:none;border:0;border-radius:99px;padding:9px 14px;cursor:pointer}.sea-switch button:disabled{opacity:.45;cursor:default}.sea-switch button[aria-pressed=true]{background:rgba(255,255,255,.26)}
 @media (max-width:600px){.sea-switch{bottom:calc(74px + env(safe-area-inset-bottom,0px))}}`;
     document.head.appendChild(css); document.body.appendChild(box); draw();
   };

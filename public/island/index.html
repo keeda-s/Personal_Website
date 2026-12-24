@@ -1201,13 +1201,14 @@ const cu = program(cgl, CLOUD_FRAG);
 const stormSky = { ready: 0, amount: 0, zoom: 1.16 };
 const wuPaint = program(wgl, WORLD_FRAG, WVERT);
 let wu = wuPaint;                // the sea on show: the painting's program, or the coded sea's (sea-code.js)
-const SEAC = WORLD3D && window.SEACODE && SEACODE.asked ? SEACODE : null;
+const SEAC = WORLD3D && window.SEACODE ? SEACODE : null;
+const codedSea = () => wu !== wuPaint;
 function pickSea() {
   if (!SEAC) return;
-  try { wu = SEAC.on ? SEAC.uniforms(wgl, { program, vert: WVERT, NOISE, HZ, F, A, MAX_DROPS, small: innerWidth < 820 }) : wuPaint; }
-  catch (e) { console.warn("coded sea", e); SEAC.on = false; wu = wuPaint; }   // the painting is always there to fall back on
+  if (SEAC.on) try { wu = SEAC.uniforms(wgl, { program, vert: WVERT, NOISE, HZ, F, A, MAX_DROPS, small: innerWidth < 820 }); return; }
+    catch (e) { console.warn("coded sea", e); SEAC.on = false; }                 // the painting is there to fall back on
+  loadPainting().then(() => { if (!SEAC.on) wu = wuPaint; });
 }
-if (SEAC) { pickSea(); SEAC.button(pickSea); }
 
 let quality = 1, cloudQuality = 0.5;
 function sizeCanvases() {
@@ -1222,14 +1223,13 @@ function sizeCanvases() {
 
 const small = innerWidth < 820;
 const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
+// the painted sea's pictures, fetched only when it is the one shown
+let painting = null;
+const loadPainting = () => painting || (painting = Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
   texture(wgl, 0, plate);
   texture(wgl, 1, masks);
   texture(wgl, 4, boat);
   wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.BOATM, 4); wgl.uniform1i(wuPaint.PLATE, 0); wgl.uniform1i(wuPaint.MASK, 1); wgl.uniform1i(wuPaint.SEA, 2); wgl.uniform1i(wuPaint.SPARK, 3); wgl.uniform1i(wuPaint.PATCH, 6); wgl.uniform1i(wuPaint.PMASK, 7);
-  layout();
-  requestAnimationFrame(frame);
-  load(small ? "storm-sky-s.webp" : "storm-sky.webp").then((img) => { texture(cgl, 1, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYS, 1); stormSky.ready = 1; }).catch(() => {});
   // painted light: loaded after the scene is running; until then the day painting is tinted in code
   if (!params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14) {
     const sfx = small ? "-s" : "";
@@ -1243,8 +1243,14 @@ Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".p
       relitReady = 1;
     }).catch(() => {});
   }
-});
+}));
 let relitReady = 0;
+pickSea(); if (SEAC && SEAC.asked) SEAC.button(pickSea);
+(codedSea() ? Promise.resolve() : loadPainting()).then(() => {
+  layout();
+  requestAnimationFrame(frame);
+  load(small ? "storm-sky-s.webp" : "storm-sky.webp").then((img) => { texture(cgl, 1, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYS, 1); stormSky.ready = 1; }).catch(() => {});
+});
 // ---------- the settlement: the island starts as bare rock and its tree, and each piece of work adds a structure ----------
 // order of arrival: the home hut and canoe, then one structure per project (a star each, except home)
 const SETTLE = { box: [0.452398, 0.244141, 0.329578, 0.440755],
@@ -2887,7 +2893,7 @@ function frame(t) {
   drawSeaLayer();
 
   // world
-  if (SEAC && SEAC.on) SEAC.frame({ clock, quad: wgl.__quad, top, mid, sun: sunC, amb: ambC, height: worldCanvas.height / (1 + EXT) });
+  if (codedSea()) SEAC.frame({ clock, quad: wgl.__quad, top, mid, sun: sunC, amb: ambC, height: worldCanvas.height / (1 + EXT) });
   dropData.fill(0);
   drops.forEach((d, i) => dropData.set(d, i * 4));
   wgl.viewport(0, 0, worldCanvas.width, worldCanvas.height);
@@ -2924,7 +2930,7 @@ function frame(t) {
     if (storm.rain) { let li = 0; for (let z = .5; z < 10; z += .5) li += rainAt(storm.rain, z) * .5;
       rainO = Object.assign({}, storm.rain, { wet: storm.wet, veilIsl: 1 - Math.exp(-li * .09) }); }
     else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
-    if (window.TREE) TREE.frame({ mirror: SEAC && SEAC.on ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
+    if (window.TREE) TREE.frame({ mirror: codedSea() ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
   }
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
@@ -2990,7 +2996,7 @@ if (params.has("fish")) setTimeout(() => startSchool(clock, true), 300);
 if (params.has("shark")) setTimeout(() => startShark(clock), 300);
 if (params.has("catch")) setTimeout(() => startShark(clock, true), 300);
 if (params.has("controls")) document.getElementById("controls").open = true;
-if (params.has("debug")) window.__island = { get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
+if (params.has("debug")) window.__island = { get frames() { return frameN; }, get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
 
 // header options for keeda to choose between: ?header=a (name and a line), b (ideas, in italic glass), c (a quiet mark)
 { const h = params.get("header") || "c", wm = document.querySelector(".wordmark"), mw = document.querySelector(".mywork");
