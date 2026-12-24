@@ -6,6 +6,7 @@
 //            when your cursor ripples the water near them, at night and in a storm; a parrotfish or two going
 //            from head to head
 //   visitors a green turtle that grazes and comes up for a breath; a manta ray; moon jellies drifting at night
+//   school   a few bigger fish that come through the channel between the island's stones, turn in the shallows and go back
 //
 // It draws into the island page's own under-water layer, with the same camera as the water (one unit above the
 // surface; x across, y up, z away from us), so the page's refraction, caustics, night and storm light fall on it
@@ -391,7 +392,7 @@ void main(){
   const SPOTS = [[0.259, 0.876, 0.44, 1], [0.512, 0.866, 0.38, 0.9], [0.745, 0.838, 0.46, 1], [0.419, 0.875, 0.3, 0.55], [0.2, 0.806, 0.4, 0.7],
     [0.125, 0.815, 0.3, 0.45], [0.385, 0.8, 0.24, 0.35], [0.906, 0.868, 0.36, 0.7], [0.835, 0.8, 0.34, 0.45], [0.18, 0.757, 0.36, 0.35], [0.39, 0.765, 0.22, 0.2], [0.38, 0.955, 0.3, 0.5]];
   const heads = [], locals = [], jellies = [], meshes = {}; let far = [];
-  let turtle = null, manta = null, nextTurtle = 0, nextManta = 0, gl = null, U = null, born = 0, fade = 0;
+  let turtle = null, manta = null, nextTurtle = 0, nextManta = 0, school = null, nextSchool = 0, gl = null, U = null, born = 0, fade = 0;
 
   function resident(h, kind) {
     const K = KINDS[kind], an = Math.random() * 6.28, d = Math.random() * h.r * 0.5;
@@ -450,7 +451,7 @@ void main(){
 
   SL.step = function (dt, now, env) {
     T = now;
-    if (!born) { born = now; nextTurtle = now + (ctx.params.has("turtle") ? 0.5 : rand(25, 60)); nextManta = now + (ctx.params.has("manta") ? 0.5 : rand(140, 300)); }
+    if (!born) { born = now; nextTurtle = now + (ctx.params.has("turtle") ? 0.5 : rand(25, 60)); nextManta = now + (ctx.params.has("manta") ? 0.5 : rand(140, 300)); nextSchool = now + (ctx.params.has("school") ? 0.1 : rand(6, 12)); }
     fade = Math.min(1, (now - born) / 2.5);
     const quiet = Math.max(env.night > 0.62 ? 1 : 0, env.storm > 0.35 ? 1 : 0);   // night and storms send the small fish into the coral
     // coral heads notice trouble: a ripple from the cursor, or something big swimming close
@@ -501,6 +502,28 @@ void main(){
     }
 
     const calm = env.storm < 0.25;
+    // the channel between the island's stones: every minute or so a school threads it, from the far side out into the
+    // shallows, turns there, and goes back through
+    const swim = calm && !quiet;      // calm daylight only: when night or a storm comes, a school already out fades away
+    if (SL.channel && !school && swim && now > nextSchool) {
+      const kind = Math.random() < 0.5 ? "anthias" : "tang", n = small ? 7 : 11;
+      school = { t: 0, fish: Array.from({ length: n }, (_, i) => ({ kind, len: rand(0.27, 0.36), lag: i * 0.34 + rand(0, 0.25), side: rand(-1, 1), y: rand(-0.4, -0.16), ph: rand(0, 6), hx: 0, hz: -1, vis: 0, pitch: 0 })) };
+    }
+    if (school) {
+      const C = SL.channel, way = [[C.x + 2.2, C.z1 + 5], [C.x + 0.3, C.z1 + 1], [C.x, (C.z0 + C.z1) / 2], [C.x + 0.1, C.z0 - 0.8], [C.x + 1, C.z0 - 2.6], [C.x + 2.6, C.z0 - 3.4], [C.x + 3.2, C.z0 - 2.4], [C.x + 1.8, C.z0 - 1.4], [C.x + 0.1, C.z0 - 0.3], [C.x, C.z1], [C.x - 1.8, C.z1 + 5]];
+      const at = (s) => { s = clamp(s, 0, way.length - 1.001); const i = s | 0, u = s - i, p = (k) => way[clamp(i + k, 0, way.length - 1)], cr = (j) => 0.5 * (2 * p(0)[j] + (p(1)[j] - p(-1)[j]) * u + (2 * p(-1)[j] - 5 * p(0)[j] + 4 * p(1)[j] - p(2)[j]) * u * u + (3 * p(0)[j] - p(-1)[j] - 3 * p(1)[j] + p(2)[j]) * u * u * u); return [cr(0), cr(1)]; };
+      school.t += dt;
+      let gone = true;
+      for (const f of school.fish) {
+        const s = (school.t - f.lag * 1.6) * 0.3; if (swim ? s < way.length - 1.1 : f.vis > 0.02) gone = false;
+        const a = at(s), b = at(s + 0.06), dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz) || 1e-3;
+        const wide = 0.18 + 0.4 * clamp(Math.max(C.z0 - a[1], a[1] - C.z1), 0, 1);                      // they close up to go through
+        f.x = a[0] - dz / d * f.side * wide + 0.04 * Math.sin(now * 1.7 + f.ph); f.z = a[1] + dx / d * f.side * wide;
+        f.hx += (dx / d - f.hx) * Math.min(1, dt * 4); f.hz += (dz / d - f.hz) * Math.min(1, dt * 4);
+        f.ph += dt * 9; f.vis += ((swim && s > 0.1 && s < way.length - 1.3 ? 1 : 0) - f.vis) * Math.min(1, dt * 2);
+      }
+      if (gone) { school = null; nextSchool = now + rand(45, 90); }
+    }
     if (!turtle && now > nextTurtle && calm) { startTurtle(now, ctx.params.has("turtle")); nextTurtle = 1e9; }
     if (turtle) {
       const t = turtle, h = t.h; t.t += dt;
@@ -579,6 +602,7 @@ void main(){
     begin(light); gl.uniform1f(U.MODE, 1);
     const all = [];
     for (const f of locals) all.push([f, f.kind, KINDS[f.kind].bend, [0, 0, 0, f.pitch || 0], f.roam ? 0.7 : 0]);
+    if (school) for (const f of school.fish) all.push([f, f.kind, KINDS[f.kind].bend, [0, 0, 0, 0], 0.7]);
     if (turtle) all.push([turtle, "turtle", 0, [turtle.flap, turtle.ph, 0, turtle.pitch], 1]);
     if (manta) all.push([manta, "manta", 0, [0.17, manta.ph, 0, 0], 1]);
     if (look[2] > 0.01) for (const [a, name, bend, anim, sh] of all) if (sh) body(a, name, bend, anim, sh, look);
@@ -594,5 +618,5 @@ void main(){
   // the soft light each jelly gives off, for the page's phosphorescence layer: [x, z, size, brightness]
   SL.lights = function () { return jellies.map((j) => [j.x, j.z, j.len, j.vis * (0.55 + 0.25 * Math.sin(j.ph))]); };
   SL.show = function (what, now) { if (what === "turtle" && !turtle) startTurtle(now, true); if (what === "manta" && !manta) startManta(now, true); };
-  SL.debug = () => ({ heads, locals, jellies, turtle, manta });
+  SL.debug = () => ({ get school() { return school; }, heads, locals, jellies, turtle, manta });
 })();
