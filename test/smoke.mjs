@@ -78,25 +78,29 @@ async function walkAround(page, { width, height }) {
   if (home.z !== 1 || home.h !== 1 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
 }
 
-// The painting is a picture from the front, so a flick of any speed may only lean it, during the drag and while it glides on.
+// The painting is a picture from the front, so a flick of any speed, any way, may only lean it: what is asked for and what
+// is shown both stay within its limits, during the drag and while it glides on.
 async function flickPainting(page, { width, height }) {
+  await page.waitForFunction(() => window.EXPLORE.sea === "paint", null, { timeout: 45_000 })
   const most = await page.evaluate(([w, h]) => {
-    const scene = document.getElementById("scene"), full = 2 * Math.PI
-    let most = 0
-    const step = () => { window.EXPLORE.step(1 / 60); const t = window.EXPLORE.turn; most = Math.max(most, Math.abs(t - Math.round(t / full) * full), Math.abs(t)) }
-    const send = (type, x) => scene.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77, pointerType: "touch", clientX: x, clientY: h * 0.72 }))
+    const X = window.EXPLORE, scene = document.getElementById("scene"), full = 2 * Math.PI
+    const most = { turn: 0, low: 1, high: 1 }
+    const look = () => { for (const v of [X, X.goal]) { most.turn = Math.max(most.turn, Math.abs(v.turn)); most.low = Math.min(most.low, v.h); most.high = Math.max(most.high, v.h) } }
+    const send = (type, x, y) => { scene.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77, pointerType: "touch", clientX: x, clientY: y })); look() }
+    const step = () => { X.step(1 / 60); look() }
     const wait = (ms) => { for (const t = performance.now(); performance.now() - t < ms; ); }
-    for (const way of [-1, 1, 1, -1]) {
-      const from = w / 2 - way * w * 0.4
-      send("pointerdown", from)
-      for (let i = 1; i <= 6; i++) { wait(8); send("pointermove", from + way * w * 0.8 * i / 6); step() }
-      send("pointerup", from + way * w * 0.8)
+    X.goal.turn = Math.round(X.goal.turn / full) * full
+    for (const [dx, dy] of [[-1, 0], [1, 0], [1, 0], [0, 1], [0, 1], [0, -1], [0, -1], [-1, 1]]) {
+      const x = w / 2 - dx * w * 0.4, y = h * 0.6 - dy * h * 0.18
+      send("pointerdown", x, y)
+      for (let i = 1; i <= 6; i++) { wait(8); send("pointermove", x + dx * w * 0.8 * i / 6, y + dy * h * 0.36 * i / 6); step() }
+      send("pointerup", x + dx * w * 0.8, y + dy * h * 0.36)
       for (let i = 0; i < 60; i++) step()
     }
     return most
   }, [width, height])
-  if (!(most > 0.01)) return `a flick does not lean the painting (${most})`
-  if (most > 0.066) return `a flick turns the painting ${(most * 180 / Math.PI).toFixed(0)} degrees`
+  if (!(most.turn > 0.01 && most.high > 1.01 && most.low < 0.99)) return `a flick does not lean the painting (${JSON.stringify(most)})`
+  if (most.turn > 0.0651 || most.high > 1.2001 || most.low < 0.8999) return `a flick carries the painting past its limits (${JSON.stringify(most)})`
 }
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
@@ -187,9 +191,22 @@ try {
     await code.evaluate((b) => b.click()).catch(() => {})
     const state = await page.evaluate(() => ({ on: window.SEACODE?.on, off: document.querySelector('[data-sea="code"]')?.disabled, painted: document.querySelector('[data-sea="paint"]')?.getAttribute("aria-pressed") }))
     if (state.on !== false || !state.off || state.painted !== "true") problems.push(`${where}: ${JSON.stringify(state)}`)
+    await flickPainting(page, sizes.phone).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
     const from = await page.evaluate(() => window.__island.frames)
     await page.waitForFunction((n) => window.__island.frames > n + 3, from, { timeout: 45_000 }).catch(() => problems.push(`${where}: the scene froze`))
     console.log(`${where}: ${JSON.stringify(state)}`)
+    await page.close()
+  }
+  // The same when its file never arrives: the painting is shown, with the painting's limits.
+  const seaMissing = async () => {
+    const where = "/island/index.html, without sea-code.js"
+    const page = await browser.newPage({ viewport: sizes.phone })
+    page.on("pageerror", (e) => problems.push(`${where}: script error: ${e.message}`))
+    await page.route("**/sea-code.js", (r) => r.abort())
+    await page.goto(`${base}/island/index.html?time=day`, { waitUntil: "load", timeout: 45_000 })
+    const wrong = await flickPainting(page, sizes.phone).catch((e) => e.message.split("\n")[0])
+    if (wrong) problems.push(`${where}: ${wrong}`)
+    else console.log(`${where}: the painting is shown and only leans`)
     await page.close()
   }
   const crew = async () => {
@@ -245,7 +262,7 @@ try {
     }
   }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)).then(seaFallback), visitor(each(pages)).then(crew).then(villaUnscripted)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback).then(seaMissing), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
   problems.push(String(e.message || e))
 } finally {

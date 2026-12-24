@@ -23,10 +23,11 @@
   if (goal.z > 1) { goal.x = innerWidth / 2 * (1 - goal.z); goal.y = innerHeight / 2 * (1 - goal.z); }
   Object.assign(now, goal);
   let c = 1, s = 0;
-  const coded = () => !!(window.SEACODE && SEACODE.on);
+  const coded = () => EX.sea === "code", painted = () => EX.sea === "paint";
 
   const EX = (window.EXPLORE = {
     x: 0, z: 0, h: 1, turn: 0, moved: false,
+    sea: "",   // which sea is being drawn, "code" or "paint": index.html says so before every frame. Empty until the first one
     // for the shaders: EYE is where the eyes are (x, z, height), TURN which way they face
     GLSL: `uniform vec3 EYE; uniform vec2 TURN;
 vec2 toWorld(vec2 d){ return vec2(TURN.x * d.x - TURN.y * d.y, TURN.y * d.x + TURN.x * d.y); }
@@ -48,15 +49,12 @@ vec2 toEye(vec2 d){ return vec2(TURN.x * d.x + TURN.y * d.y, TURN.x * d.y - TURN
   // front (each full turn has one) goes by what is shown, never by what a flick asks for, so nothing can carry it round.
   // Coming from the coded sea, facing any way, this turns it to the front at once.
   function lean() {
-    const L = LIMITS.painted.turn, front = Math.round(now.turn / FULL) * FULL;
-    goal.turn = front + clamp(goal.turn - front, -L, L); now.turn = front + clamp(now.turn - front, -L, L);
+    const L = LIMITS.painted, front = Math.round(now.turn / FULL) * FULL;
+    for (const v of [goal, now]) { v.turn = front + clamp(v.turn - front, -L.turn, L.turn); v.h = clamp(v.h, L.low, L.high); }
   }
   function step(dt) {
-    if (window.SEACODE) {        // until it has loaded, we can't tell which sea it will be
-      const L = coded() ? LIMITS.coded : LIMITS.painted;
-      if (!coded()) lean();
-      goal.h = clamp(goal.h, L.low, L.high);
-    }
+    if (painted()) lean();
+    else if (coded()) goal.h = clamp(goal.h, LIMITS.coded.low, LIMITS.coded.high);
     const k = 1 - Math.exp(-dt * 7);
     for (const f in now) now[f] = Math.abs(goal[f] - now[f]) < (f === "x" || f === "y" ? .05 : 1e-4) ? goal[f] : now[f] + (goal[f] - now[f]) * k;
     EX.turn = now.turn; EX.h = now.h; c = Math.cos(now.turn); s = Math.sin(now.turn);
@@ -79,7 +77,7 @@ vec2 toEye(vec2 d){ return vec2(TURN.x * d.x + TURN.y * d.y, TURN.x * d.y - TURN
     const near = 1 / Math.sqrt(goal.z);
     goal.turn -= dx * near * 4.2 / clamp(innerWidth, 640, 1500);
     goal.h *= Math.exp(dy * near * .0042);
-    if (!coded()) lean();
+    if (painted()) lean();
   }
   const busy = () => !!(window.TREE && TREE.intro);
   const UI = "button, a, input, .pstar, .moon-card, .skyev-card, .sheet, .trainer, .controls";

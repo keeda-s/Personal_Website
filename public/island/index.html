@@ -2823,7 +2823,7 @@ function frame(t) {
   const dt = Math.min(0.1, (t - last) / 1000); last = t; clock += dt; frameN++;
   if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
   if (frameN % 30 === 0) readControls();
-  EXPLORE.step(dt);
+  EXPLORE.sea = codedSea() ? "code" : "paint"; EXPLORE.step(dt);
   // time of day
   if (mode === "now") target = localPhase();
   if (fast) target = (target + dt * 4 / 180) % 4;
