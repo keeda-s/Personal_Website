@@ -635,6 +635,7 @@ float density(vec2 P, vec2 w, float detail){
 // marching again towards the sun and towards the open sky at its nearer edge, so it shadows itself.
 uniform float CODE;
 uniform sampler2D N3;
+float gRy, gVolA;        // the phase of the shelf's layers at the last point asked about; how solid the coded cloud is at this pixel
 uniform vec4 VOL;      // the cloud's leading edge and back edge (distance in front of the camera, in cloud-base heights), noise ready, where its texture is pinned
 vec4 nz(vec3 p){ p = fract(p); float z = p.z * 64., z0 = floor(z), f = z - z0, z1 = mod(z0 + 1., 64.);
   vec2 uv = p.xy * (63. / 64.) + .5 / 64.;
@@ -655,12 +656,14 @@ float volCov(vec3 p, out float d, out float hf, out float sh, out float back){
   float wav = nzc(vec3(p.x * .022, .61, SEED * .21)).a;
   float brk = nzc(vec3(p.x * .085, p.y * .22, SEED * .4 + .3)).a;
   float ry = p.y * (2.3 + .9 * wav) + wav * 9. + brk * 3.;
-  float rolls = (abs(sin(ry)) - .45) * (.30 + .5 * brk) * smoothstep(1., 1.6, p.y) * (1. - smoothstep(3.6, 7., p.y));
+  float far = smoothstep(14., 42., p.z);                                   // far off, shapes smaller than a stride only shimmer: smooth them away
+  float rolls = (abs(sin(ry)) - .45) * (.30 + .5 * brk) * smoothstep(1., 1.6, p.y) * (1. - smoothstep(3.6, 7., p.y)) * (1. - .8 * far);
+  gRy = ry;
   float lean = .22 * max(0., p.y - .8);                                    // the wall leans back as it rises
   d += rolls - lean;
   sh = 1. - smoothstep(.9, 2.4, d);
   float nose = 1. - smoothstep(0., .5, d);
-  float base = mix(1.55 + .30 * (low - .5) + .5 * (nzc(vec3(p.x * .16, .2, (p.z - VOL.w) * .16) + vec3(0., T * .002, SEED * .5)).r - .6), .92, 1. - smoothstep(.6, 3.5, d)) - .34 * (1. - smoothstep(.5, 4., d)) * smoothstep(.45, .8, nzc(vec3(p.x * .45, .3, (p.z - VOL.w) * .45) + SEED * .9).r) + .40 * nose * nose + 1.1 * (1. - smoothstep(0., 7., back)) - .30 * smoothstep(9., 2., back) * smoothstep(.5, .9, nzc(vec3(p.x * .30, .4, (p.z - VOL.w) * .30) + SEED * .7).b);   // it lifts towards its back edge, where pouches hang from it
+  float base = mix(1.55 + .30 * (low - .5) + .5 * (nzc(vec3(p.x * .16, .2, (p.z - VOL.w) * .16) + vec3(0., T * .002, SEED * .5)).r - .6), .92, 1. - smoothstep(.6, 3.5, d)) - (1. - far) * (1. - smoothstep(.5, 4., d)) * (.30 * smoothstep(.45, .8, nzc(vec3(p.x * .45, .3, (p.z - VOL.w) * .45) + SEED * .9).r) + .16 * smoothstep(.4, .7, nzc(vec3(p.x * 1.3, .7, (p.z - VOL.w) * 1.3) + SEED * .4).g)) + .40 * nose * nose + 1.1 * (1. - smoothstep(0., 7., back)) - .30 * smoothstep(9., 2., back) * smoothstep(.5, .9, nzc(vec3(p.x * .30, .4, (p.z - VOL.w) * .30) + SEED * .7).b);   // it lifts towards its back edge, where pouches hang from it
   float twr = nzc(vec3(p.x * .055, .83, (p.z - VOL.w) * .055) + SEED * .29).a;   // towers of different heights
   float top = 10.5 + 5.5 * smoothstep(.25, .75, twr) * smoothstep(0., 4., d + 1.) + 2. * low;
   hf = (p.y - base) / (top - base);
@@ -682,7 +685,7 @@ float volDens(vec3 p, bool fine, out float hf){
   return dn;
 }
 vec4 volSky(vec2 v, float day){
-  float h = HZ - v.y; if (h <= 0. || VOL.z < .5) return vec4(0.);
+  gVolA = 0.; float h = HZ - v.y; if (h <= 0. || VOL.z < .5) return vec4(0.);
   vec3 rd = normalize(vec3((v.x - .5) * A, h * F, 1.));
   float s0 = max(max(0., (VOL.x - .8) / max(rd.z + SKW * rd.x, .05)), .45 / max(rd.y, 1e-3)), s1 = min((VOL.y + 13.) / max(rd.z + .28 * rd.x, .05), 17. / max(rd.y, 1e-3));
   s1 = min(s1, s0 + 34.);
@@ -691,12 +694,12 @@ vec4 volSky(vec2 v, float day){
   vec3 col = vec3(0.);
   vec3 gapC = mix(HAZE, AMB, .5) * vec3(.74, .80, .90) * .34, skyC = mix(vec3(dot(AMB, vec3(.33))), mix(AMB, HAZE, .35), .55) * vec3(.80, .88, 1.) * .78;
   // long strides through clear air; on meeting cloud, step back and go on in short ones, so its surface is found exactly
-  vec3 glowC = HAZE * .80 + SUNC * .20 * (.3 + .7 * day);
-  float s = s0 + .12 * jit, fine = 0.;
+  vec3 glowC = (HAZE * .78 + SUNC * .24 * (.3 + .7 * day)) * vec3(1.07, .99, .90);   // the light under the base is the warmest thing in the sky
+  float s = s0 + .04 * jit, fine = 0.;
   for (int i = 0; i < 120; i++) {
     if (s > s1 || float(i) > 50. + 70. * LOD) break;
-    vec3 p = rd * s; float dn = volDens(p, true, hf);
-    float big = max(.13, s * .034), small = max(.035, s * .011);
+    vec3 p = rd * s; float dn = volDens(p, true, hf), ryP = gRy;
+    float big = max(.13, s * .024), small = max(.035, s * .009);
     if (dn > .01 && fine < .5) { fine = 6.; s -= big; continue; }
     float ds = fine > .5 ? small : big;
     if (dn <= .01) fine -= 1.; else fine = 6.;
@@ -710,14 +713,23 @@ vec4 volSky(vec2 v, float day){
       float ok = volDens(p + K * .35, false, hf2) * .7 + volDens(p + K * 1.3, false, hf2) * 1.5;
       float og = volDens(p + G * .5, false, hf2) * .8 + volDens(p + G * 1.7, false, hf2) * 1.4;   // low, from the bright horizon: every pouch under the deck shades the one behind it
       float tk = exp(-ok * 2.6), tg = exp(-og * 1.6), tsun = 0.;
-      float gate = max(.6 * smoothstep(26., 48., VOL.x), smoothstep(7., 1., VOL.y - p.z));   // the anvil's shade
+      float gate = max(.6 * smoothstep(26., 48., VOL.x), .55 * dn * smoothstep(7., 1., VOL.y - p.z));   // only far off, and on the solid part of the back edge as it leaves   // the anvil's shade
       if (gate > .02) tsun = gate * exp(-(volDens(p + L * .5, false, hf2) * .8 + volDens(p + L * 1.8, false, hf2) * 1.8) * 2.4);
       float stk = nzc(vec3((p.x - SKW * (p.z - VOL.w)) * .016, p.y * .55, (SKW * p.x + p.z - VOL.w) * .13) + SEED * .3).a;   // long pale streaks along the front
       float deep = 1. - .88 * smoothstep(2.2, 7., p.y) * (1. - gate);
       float stD = nzc(vec3((p.x - SKW * (p.z - VOL.w)) * .11, .3, (SKW * p.x + p.z - VOL.w) * .021) + SEED * .6).a;   // and under the deck, streaks along its travel
-      vec3 c = skyC * vec3(.50, .72, 1.15) * .10 + skyC * vec3(.82, .92, 1.08) * tk * (.07 + .62 * stk * stk) * deep
-        + mix(gapC, glowC * .5, .5) * tg * (.35 + 1.5 * stD * stD) + SUNC * tsun * (.50 + .36 * day) + vec3(.010, .013, .022)
-        + (1. - day) * vec3(.030, .042, .075) * (tk * (.25 + 1.3 * stk * stk) * deep + tg * stD * .8 + .22);   // at night it still shows, by what light the sky has
+      // each layer of the shelf is a lip: its upper side catches the open sky, its edge is the brightest line, and beneath it is shadow
+      float inR = smoothstep(1., 1.7, p.y) * (1. - smoothstep(3.8, 6.6, p.y)) * (ahead ? 1. : 0.) / (1. + s * .03);
+      float sn = sin(ryP), lipUp = .5 - .5 * cos(ryP) * sign(sn), rim = pow(abs(sn), 10.) ;
+      float lay = mix(1., .30 + 1.1 * lipUp * lipUp + 1.6 * rim, inR);
+      // and the skirt under the lowest layer is combed fine, across the front
+      float comb = nzc(vec3((p.x - SKW * (p.z - VOL.w)) * 1.1, p.y * .35, (SKW * p.x + p.z - VOL.w) * .10) + SEED * .2).g;
+      float skirt = (1. - smoothstep(1.5, 2.3, p.y)) * (ahead ? 1. : 0.) / (1. + s * .08);
+      lay *= mix(1., .55 + 1.0 * comb, skirt);
+      vec3 c = skyC * vec3(.42, .70, 1.12) * .10
+        + skyC * mix(vec3(.60, .86, 1.06), vec3(.78, .98, 1.10), rim * inR) * tk * (.07 + .62 * stk * stk) * deep * lay
+        + (mix(gapC, glowC * .5, .5) * (ahead ? 1. : 1.9) + (ahead ? 0. : .16 * day) * SUNC) * tg * (.35 + 1.5 * stD * stD) * mix(1., .6 + .9 * comb, skirt) + SUNC * tsun * (.50 + .36 * day) + vec3(.010, .013, .022)
+        + (1. - day) * vec3(.030, .042, .075) * (tk * (.25 + 1.3 * stk * stk) * deep * lay + tg * stD * .8 + .22);   // at night it still shows, by what light the sky has
       { float und = 1. - smoothstep(1.4, 3.2, p.y); c = mix(c, mix(HAZE * .92, glowC, und), 1. - exp(-s * mix(.012, .030, und))); }                           // far off, under the storm, the air is full of the light coming in beneath it
       float a = 1. - exp(-dn * ds * 2.2);
       col += tr * a * c; tr *= 1. - a;
@@ -734,8 +746,9 @@ vec4 volSky(vec2 v, float day){
     vec3 ac3 = mix(AMB * .62 + SUNC * .34 * (.4 + .6 * day), skyC * vec3(.8, .9, 1.1) * (.26 + .40 * fib * fib), smoothstep(-30., -6., dA));   // bright and milky at its thin edge, slate where it thickens
     ac3 = mix(ac3, HAZE * .92, 1. - exp(-sa * .022));
     col += tr * an * ac3; tr *= 1. - an; }
+  gVolA = 1. - tr;
   { float dg = (60. * rd.z - VOL.x + SKW * 60. * rd.x) * .82;                 // is the horizon that way under the storm yet?
-    float gl = smoothstep(-4., 8., dg) * smoothstep(-2., 10., VOL.y - 6.) * smoothstep(.10, .03, h);     // whatever the march did not reach, low down, is the far underside
+    float gl = smoothstep(-4., 8., dg) * smoothstep(-2., 10., VOL.y - 6.) * smoothstep(.10, .03, h) * smoothstep(30., 12., VOL.x);     // whatever the march did not reach, low down, is the far underside
     col += tr * gl * mix(skyC * .2, glowC, 1. - exp(-.030 * 1.5 / max(rd.y, 1e-3))); tr *= 1. - gl; }
   float fl = length(vec2((v.x - FLASH.x) * A, v.y - FLASH.y));
   col += vec3(.62, .68, .95) * FLASH.z * exp(-fl * 3.5) * (1. - tr) * .5;
@@ -1022,7 +1035,10 @@ void main(){
     vec3 rc = mix(vec3(.20, .23, .28), vec3(.60, .64, .69), day2) * streak;
     rc += vec3(.6, .66, .9) * FLASH.z * .25;
     float ra = clamp(RV.x * reach * shaft, 0., .92) * (1. - cleared);
-    ra *= 1. - .5 * RV.y * smoothstep(.10, .30, e);   // overhead, the rain greys only the low sky: the ceiling stays a ceiling
+    ra *= 1. - .5 * RV.y * smoothstep(.10, .30, e);
+#ifdef VOLSKY
+    if (CODE > .5) ra *= 1. - gVolA * mix(1., .4, RV.y);                 // the coded cloud is a real thing in the sky: its rain hangs under it, not across its face
+#endif   // overhead, the rain greys only the low sky: the ceiling stays a ceiling
     outc = mix(outc, rc, ra); outa = max(outa, ra);
   }
   // lightning brightens the rest of the sky a little
