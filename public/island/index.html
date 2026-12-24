@@ -6,9 +6,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Keeda's idea-isms</title>
 <meta name="claude:search" content="A living scene of a small granite boulder island in clear tropical water, drawn live in the browser. The island and its bonsai-like tree are real-time 3D; the tree grows from a seed in a crack of the rock and gets bigger over time. Water, clouds, sea life, weather and light change with the time of day, and three named stars open project cards. Like an ambient diorama you sit and watch.">
+<link rel="preload" href="three.min.js" as="script"><link rel="preload" href="world.js" as="script">
+<link rel="preload" href="tex/granite_diff.jpg" as="image" crossorigin media="(min-width: 820px)"><link rel="preload" href="tex/granite_nor.jpg" as="image" crossorigin media="(min-width: 820px)">
+<link rel="preload" href="tex/granite_diff-s.webp" as="image" crossorigin media="(max-width: 819.9px)"><link rel="preload" href="tex/granite_nor-s.webp" as="image" crossorigin media="(max-width: 819.9px)">
+<link rel="preload" href="sakura/bark.bin" as="fetch" crossorigin fetchpriority="low">
 <link rel="stylesheet" href="sky-controls.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&family=Cormorant+Garamond:ital,wght@1,500;1,600&family=Outfit:wght@300;400;500&display=swap">
+<link id="faces" rel="stylesheet" media="print" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&family=Cormorant+Garamond:ital,wght@1,500;1,600&family=Outfit:wght@300;400;500&display=fallback" onload="this.dataset.here=1" onerror="this.dataset.here=0"><!-- never waited for by the page: openNames() puts it to use, or drops it -->
 <style>
   /*
    * Controls for the living island. Change these to tune the scene.
@@ -60,6 +64,11 @@
     mask: var(--moon-hole), url(masks6-sky.png) var(--sky-pos), var(--ext); mask-composite: intersect, add, add; }
   body.treemode .stage canvas.bolt.far { -webkit-mask-image: url(masks6-open.png); mask-image: url(masks6-open.png); }
   canvas.tree { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }
+  /* the opening (see "the opening" in the script, the only thing that takes these two classes away): the names wait for their places, and
+     one dark sheet lies over everything but the names and buttons until the sea and the stones can both be drawn */
+  .veil { position: absolute; inset: 0; z-index: 5; background: #05070d; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
+  body.veiled .veil { opacity: 1; transition: none; }
+  body.unnamed .pstar, body.unnamed .wordmark { opacity: 0 !important; pointer-events: none; transition: none; }
   .skip-chip { position: fixed; z-index: 30; right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); min-height: 36px; padding: 0 16px; border-radius: 999px;
     border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 12.5px; letter-spacing: .08em; cursor: pointer;
     -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); transition: opacity .6s; }
@@ -330,7 +339,7 @@
 </style>
 <script>if(location.search.indexOf("controls")>-1)document.documentElement.classList.add("show-controls")</script>
 </head>
-<body>
+<body class="veiled unnamed">
 <div class="scene" id="scene">
   <div class="sky-base" id="skyBase"></div>
   <div class="stars" id="stars"><div class="hero-frame"><div id="night-sky-host"></div></div></div>
@@ -347,6 +356,7 @@
   <div class="person-hit" id="personHit" role="button" aria-label="Say hello"></div>
   <div class="say" id="say" aria-live="polite"></div>
   <div class="scrim"></div>
+  <div class="veil" id="veil"></div>
   <div class="wordmark"><span class="wm-name">Keeda's idea-isms</span><span class="wm-line"></span></div>
   <div id="pstars"></div>
   <div class="local-time" id="localTime"></div>
@@ -1182,7 +1192,7 @@ void main(){
 const cloudCanvas = document.getElementById("clouds");
 const worldCanvas = document.getElementById("world");
 const cgl = makeGL(cloudCanvas), wgl = makeGL(worldCanvas);
-if (!cgl || !wgl) { document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:40%;width:100%;text-align:center'>This preview needs WebGL.</p>"); return; }
+if (!cgl || !wgl) { document.body.classList.remove("veiled", "unnamed"); document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:40%;width:100%;text-align:center'>This preview needs WebGL.</p>"); return; }
 const cu = program(cgl, CLOUD_FRAG);
 const stormSky = { ready: 0, amount: 0, zoom: 1.16 };
 const wuPaint = program(wgl, WORLD_FRAG, WVERT);
@@ -1208,28 +1218,35 @@ function sizeCanvases() {
 
 const small = innerWidth < 820;
 const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-Promise.all([load(small ? PLATE + "-s.webp" : PLATE + ".webp"), load(MASKS + ".png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
+const sized = (name) => { const [mine, other] = small ? ["-s", ""] : ["", "-s"]; return load(name + mine + ".webp").catch(() => load(name + other + ".webp")); };   // a picture that can't be had is asked for once more, in its other size
+// What the opening waits for. "" is still on its way; "loaded" and "fallback" (a stand-in) can both be drawn correctly; "failed" can't.
+// Nothing here goes by the clock: a slow picture just stays "".
+const ARRIVED = { sea: "", light: "", world: WORLD3D ? "" : "loaded" }, drawable = (state) => state === "loaded" || state === "fallback";
+const LIT = !params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14;   // the sea in its painted light, or the day painting tinted in code
+const lights = LIT ? Promise.all(["night", "dawn", "dusk", "storm"].map((k) => sized(`${PLATE}-${k}`)).concat(load(WORLD3D ? "plate5-ratio.png" : "plate3-ratio.png"))) : null;
+if (lights) lights.catch(() => {});
+Promise.all([sized(PLATE), load(MASKS + ".png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
   texture(wgl, 0, plate);
   texture(wgl, 1, masks);
   texture(wgl, 4, boat);
   wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.BOATM, 4); wgl.uniform1i(wuPaint.PLATE, 0); wgl.uniform1i(wuPaint.MASK, 1); wgl.uniform1i(wuPaint.SEA, 2); wgl.uniform1i(wuPaint.SPARK, 3); wgl.uniform1i(wuPaint.PATCH, 6); wgl.uniform1i(wuPaint.PMASK, 7);
   layout();
+  ARRIVED.sea = "loaded";
   requestAnimationFrame(frame);
   load(small ? "storm-sky-s.webp" : "storm-sky.webp").then((img) => { texture(cgl, 1, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYS, 1); stormSky.ready = 1; }).catch(() => {});
-  // painted light: loaded after the scene is running; until then the day painting is tinted in code
-  if (!params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14) {
+  if (LIT) {
     const sfx = small ? "-s" : "";
-    if (wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 16) Promise.all([load(`struct${sfx}.webp`), load("struct-mask.png")]).then(([a, m]) => {
+    if (!TREE_MODE && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 16) Promise.all([load(`struct${sfx}.webp`), load("struct-mask.png")]).then(([a, m]) => {
       texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.STRUCT, 14); wgl.uniform1i(wuPaint.SMASK, 15); SETTLE.ready = 1;
     }).catch(() => {});
-    if (!params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.VILT, 13); villager.ready = 1; }).catch(() => {});
-    Promise.all(["night", "dawn", "dusk", "storm"].map((k) => load(`${PLATE}-${k}${sfx}.webp`)).concat(load(WORLD3D ? "plate5-ratio.png" : "plate3-ratio.png"))).then((imgs) => {
+    if (!TREE_MODE && !params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.VILT, 13); villager.ready = 1; }).catch(() => {});
+    lights.then((imgs) => {
       imgs.forEach((img, i) => texture(wgl, 8 + i, img));
       wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.PN, 8); wgl.uniform1i(wuPaint.PA, 9); wgl.uniform1i(wuPaint.PD, 10); wgl.uniform1i(wuPaint.PS, 11); wgl.uniform1i(wuPaint.RATIO, 12);
-      relitReady = 1;
-    }).catch(() => {});
-  }
-});
+      relitReady = 1; ARRIVED.light = "loaded";
+    }).catch(() => { ARRIVED.light = "fallback"; });
+  } else ARRIVED.light = "fallback";
+}).catch((e) => { ARRIVED.sea = "failed"; console.warn("sea", e); });
 let relitReady = 0;
 // ---------- the settlement: the island starts as bare rock and its tree, and each piece of work adds a structure ----------
 // order of arrival: the home hut and canoe, then one structure per project (a star each, except home)
@@ -2222,9 +2239,9 @@ const moonEvents = () => [superMoon.ev, meeting.ev].filter(Boolean);
 // a preview looks the same on any date: a full moon for a supermoon, a bright waning one for a meeting
 const shownAge = () => (superMoon.ev ? (superMoon.ev.preview ? SYNODIC / 2 : moonAge()) : meeting.ev && meeting.ev.preview ? SYNODIC * .62 : moonAge());
 // the real face of the moon: a public-domain NASA/USGS albedo map (equirectangular, near side in the middle)
-let MOONMAP = null;
+let MOONMAP = null, MOONFACE = "";
 { const im = new Image(); im.onload = () => { const W = 512, H = 256, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, W, H);   // at about the moon's size on screen: no speckle
-    MOONMAP = { w: W, h: H, d: x.getImageData(0, 0, W, H).data }; moonDrawnFor = -1; drawMoon(); }; im.src = "moon.jpg"; }
+    MOONMAP = { w: W, h: H, d: x.getImageData(0, 0, W, H).data }; moonDrawnFor = -1; drawMoon(); MOONFACE = "loaded"; }; im.onerror = () => { MOONFACE = "fallback"; }; im.src = "moon.jpg"; }   // without it, a moon with seas drawn in code
 function drawMoon() {
   const age = shownAge(), lum = Math.round(superMoon.k * 6) / 6, key = Math.round(age * 48) + (south() ? 1000 : 0) + lum * 60000;   // lum: a supermoon shines, its seas soft in the glare
   if (key === moonDrawnFor) return; moonDrawnFor = key;
@@ -2758,6 +2775,7 @@ function placeStructureHits() {
   }
 }
 function placeStars(w) {
+  document.documentElement.classList.toggle("bright", (w[2] + .6 * (w[1] + w[3])) * (1 - storm.level) > .5);
   placeStructureHits();
   const ox = OX, oy = OY, narrow = innerWidth < 700;
   // brightest at night; by day they still show, faint, the way Venus does
@@ -2794,6 +2812,37 @@ function placeStars(w) {
 }
 const STRUCT_TOP = [null, [.482, .25], [.655, .35], [.745, .37]];   // the top of the tower, the ropes' tripod and the bamboo frame, in the frame
 
+// ---------- the opening ----------
+// One sequence decides what a visitor sees first, and each step starts only from the one before it:
+//   "dark"    nothing yet
+//   "names"   the projects, once each has its place and its typeface. They need no picture, so they can be reached however long the rest takes
+//   "scene"   the sea in its light and the textured stones, together, once both have been drawn under the sheet (stepOpening, after each frame)
+//   "tree"    the sheet has gone; only now does the tree start its fade (TREE.frame, world.js)
+// If the sea or the stones can't be had at all, it stays on "names".
+let opening = "dark";
+const veil = document.getElementById("veil");
+function stepOpening() {
+  if (WORLD3D && !ARRIVED.world && window.TREE) ARRIVED.world = TREE.stone;
+  const moon = MOONFACE || moonPos.vis < .01;
+  if (opening === "names" && moon && [ARRIVED.sea, ARRIVED.light, ARRIVED.world].every(drawable)) { opening = "scene"; document.body.classList.remove("veiled"); }
+  else if (opening === "scene" && getComputedStyle(veil).opacity === "0") { opening = "tree"; veil.remove(); }
+}
+function openNames() {
+  const place = () => { if (!frameN) placeStars(weights(phase)); };   // until the scene's own frames take over
+  layout(); place(); addEventListener("resize", place);
+  // Their typefaces come from another site, which may be slow or never answer. They have 2 s; after that they are dropped for this
+  // visit, so the names keep the plain face they opened in.
+  const link = document.getElementById("faces");
+  const faces = new Promise((ok) => { if (link.dataset.here) ok(); else ["load", "error"].forEach((e) => link.addEventListener(e, ok)); }).then(() => {
+    link.media = "all";
+    return Promise.all([...document.querySelectorAll(".pname, .wm-name, .wm-line")].map((el) => { const c = getComputedStyle(el); return document.fonts.load(`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`, el.textContent || "a"); }));
+  });
+  Promise.race([faces.then(() => true, () => false), new Promise((ok) => setTimeout(ok, 2000, false))]).then((here) => {
+    if (!here) link.remove();
+    opening = "names"; document.body.classList.remove("unnamed");
+  });
+}
+
 // ---------- the frame loop ----------
 let resizeNext = false, clock = 0, cloudClock = 0, last = performance.now(), slowFrames = 0, frameN = 0;
 const dropData = new Float32Array(MAX_DROPS * 4);
@@ -2821,7 +2870,6 @@ function frame(t) {
     `radial-gradient(60% 40% at ${OX + sunGlowX * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,170,100,${(w[3] * 0.55).toFixed(3)}), rgba(255,170,100,0) 70%),` +
     `radial-gradient(70% 45% at ${OX + .3 * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,190,170,${(w[1] * 0.45).toFixed(3)}), rgba(255,190,170,0) 70%),` +
     `linear-gradient(to bottom, ${rgb(top.map((x) => x * (OY > 0 ? .78 : 1)))} 0px, ${rgb(top)} ${Math.max(0, OY)}px, ${rgb(mid)} ${OY + HZ * .62 * STAGE_H * scale}px, ${rgb(hz)} ${OY + HZ * STAGE_H * scale}px, ${rgb(hz)} 100%)`;
-  document.documentElement.classList.toggle("bright", (w[2] + .6 * (w[1] + w[3])) * (1 - st) > .5);
   document.getElementById("stars").style.opacity = (Math.pow(night, 1.3) * (1 - st)).toFixed(3);
   const moonPath = placeMoon(w, st);
   placeSpots(); placeStars(w);
@@ -2903,7 +2951,7 @@ function frame(t) {
     if (storm.rain) { let li = 0; for (let z = .5; z < 10; z += .5) li += rainAt(storm.rain, z) * .5;
       rainO = Object.assign({}, storm.rain, { wet: storm.wet, veilIsl: 1 - Math.exp(-li * .09) }); }
     else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
-    if (window.TREE) TREE.frame({ mirror: SEAC && SEAC.on ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
+    if (window.TREE) TREE.frame({ opening, mirror: SEAC && SEAC.on ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
   }
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
@@ -2925,6 +2973,7 @@ function frame(t) {
   if (dt > 0.045) slowFrames++; else slowFrames = Math.max(0, slowFrames - 0.5);
   if (slowFrames > 40 && quality > 0.55) { quality *= 0.85; cloudQuality = Math.max(0.3, cloudQuality * 0.85); slowFrames = 0; resizeNext = true; }
 
+  stepOpening();
   updateClock();
   requestAnimationFrame(frame);
 }
@@ -3097,8 +3146,10 @@ const AMB = window.AMB = (() => {
 }
 if (TREE_MODE) {
   const add = (src) => new Promise((ok, no) => { const el = document.createElement("script"); el.src = src; el.onload = ok; el.onerror = no; document.head.appendChild(el); });
-  add("three.min.js").then(() => add(WORLD3D ? "world.js" : "tree.js")).catch(() => {});
+  const twice = (src) => add(src).catch(() => add(src));
+  twice("three.min.js").then(() => twice(WORLD3D ? "world.js" : "tree.js")).catch(() => {}).then(() => { if (WORLD3D && !window.TREE) ARRIVED.world = "failed"; });
 }
+openNames();
 })();
 </script>
 <script src="night-sky.js"></script>
