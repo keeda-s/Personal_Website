@@ -1,34 +1,9 @@
 {
   "version": 1,
-  "updated": "2026-12-22T22:45:24Z",
+  "updated": "2026-12-24T22:45:43Z",
   "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
-    {
-      "id": "starship-flight16-full-recovery",
-      "kind": "launch",
-      "title": "Starship caught whole",
-      "blurb": "After about a day in orbit, SpaceX's Starship flew back to Texas and was caught by its launch tower. The booster was caught the day before, so for the first time a whole orbital rocket has come home.",
-      "when": "Caught Wed 23 Dec, about 3:45 am",
-      "start": "2026-12-22T19:46:00Z",
-      "end": "2026-12-24T22:00:00Z",
-      "peak": "2026-12-22T19:46:00Z",
-      "strength": 0.9,
-      "scene": { "at": [0.72, 0.2] },
-      "source": "https://www.teslarati.com/spacex-completes-first-ever-double-catch-starship-booster-16/"
-    },
-    {
-      "id": "supermoon-2026-12",
-      "kind": "supermoon",
-      "title": "Christmas Eve supermoon",
-      "blurb": "The nearest full Moon since 2018, about 356,700 km away. From Perth it rises in the east around sunset on the 23rd and 24th, looking its biggest just after it clears the horizon.",
-      "when": "23 and 24 Dec, from sunset",
-      "start": "2026-12-23T08:00:00Z",
-      "end": "2026-12-25T00:00:00Z",
-      "peak": "2026-12-24T01:28:00Z",
-      "strength": 0.7,
-      "source": "https://watchers.news/epicenter/decembers-supermoon-will-be-the-closest-full-moon-since-2018-but-the-difference-from-a-regular-full-moon-is-subtle/"
-    },
     {
       "id": "moon-jupiter-2026-12-27",
       "kind": "conjunction",
@@ -41,6 +16,18 @@
       "peak": "2026-12-27T15:42:00Z",
       "strength": 0.6,
       "source": "https://sky-tonight.com/object/close-approach/Jupiter-Moon-2026-12-27"
+    },
+    {
+      "id": "voyager-1-science-returns-2026-12",
+      "kind": "notable",
+      "title": "Voyager 1 speaks again",
+      "blurb": "The farthest thing people have ever made stopped sending data on 14 November. Its science data is reaching Earth again from about 25.9 billion km away, so far that each radio signal takes a full day to arrive.",
+      "when": "Data back since 19 Dec",
+      "start": "2026-12-24T22:00:00Z",
+      "end": "2026-12-28T22:00:00Z",
+      "strength": 0.6,
+      "scene": { "at": [0.3, 0.2] },
+      "source": "https://science.nasa.gov/blogs/voyager/2026/12/22/nasas-voyager-1-returns-science-data-to-earth-again/"
     }
   ]
 }
