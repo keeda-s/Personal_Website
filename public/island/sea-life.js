@@ -338,7 +338,7 @@
 
   // ---------- one shader for all of it ----------
   const VERT = () => `
-attribute vec3 aP, aN; attribute vec4 aC; attribute vec2 aW;
+${EXPLORE.GLSL}attribute vec3 aP, aN; attribute vec4 aC; attribute vec2 aW;
 uniform float MODE, T;  // 0: coral, fixed in the world; 1: an animal
 uniform vec4 POS;       // x, z, heading x, heading z
 uniform vec4 BODY;      // length, swim phase, bend, depth below the surface
@@ -370,9 +370,9 @@ void main(){
     N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   }
   wy = w.y;
-  float Z = max(w.z, .3);
-  float u = .5 + w.x / (A * F * Z), v = HZ + (1. - w.y) / (F * Z);
-  gl_Position = vec4((u * 2. - 1.) * Z, (1. - v * 2.) * Z, (Z / 20. - 1.) * Z, Z);
+  vec2 e = toEye(w.xz - EYE.xy);        // from where we are looking (explore.js)
+  float Z = e.y;
+  gl_Position = vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - w.y) / F, (Z / 20. - 1.) * Z, Z);
   lit = clamp(dot(N, LIGHT), 0., 1.) * .8 + .2 * clamp(N.y, 0., 1.);
   c = aC;
 }`;
@@ -408,7 +408,7 @@ void main(){
     prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT())); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     U = {}; ["aP", "aN", "aC", "aW"].forEach((k) => (U[k] = gl.getAttribLocation(prog, k)));
-    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
+    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "EYE", "TURN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
 
     // Growing the reef takes a moment of work, so it is done a piece at a time once the page is up and drawing,
     // never in the way of the first paint; when all of it is there it fades in.
@@ -576,7 +576,7 @@ void main(){
   function begin(light) {
     gl.useProgram(prog);
     [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.enableVertexAttribArray(a));
-    gl.uniform1f(U.T, T); gl.uniform3fv(U.LIGHT, light); gl.uniform4f(U.WCOL, 0.13, 0.33, 0.37, 1.25);
+    EXPLORE.set(gl, U); gl.uniform1f(U.T, T); gl.uniform3fv(U.LIGHT, light); gl.uniform4f(U.WCOL, 0.13, 0.33, 0.37, 1.25);
     gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0); gl.uniform1f(U.FADE, fade);
   }
   function end() { [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.disableVertexAttribArray(a)); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); }

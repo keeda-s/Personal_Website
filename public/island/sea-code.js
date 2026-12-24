@@ -1,6 +1,6 @@
-// The sea, drawn in code: no painting. An alternative to the painted sea (plate5*.webp), behind a switch:
-// ?sea=code opens with it, ?sea=paint opens with the painting, and either shows the small Painted / Coded button.
-// Without ?sea this file is not even loaded. index.html loads it and calls SEACODE.uniforms(), frame() and mirror().
+// The sea, drawn in code: the one every visitor sees. The painted sea (plate5*.webp) stays as the fallback, fetched only when
+// this one can't be built. ?sea=paint opens with the painting; ?sea=code or paint also shows a small Painted / Coded button.
+// index.html loads this file and calls SEACODE.uniforms(), frame() and mirror().
 //
 // How it works, in the scene's own units (the eye is 1 above the water, the sand .7 below it):
 //   waves     a tile of real waves (each length travels at its own speed), drawn every frame into a texture
@@ -61,9 +61,9 @@ uniform vec4 W;                 // night, dawn, day, dusk
 uniform vec4 D[${MAX_DROPS}], C, C2, SUN, WX, RAIN, RP;   // as in the painted sea's shader
 uniform vec3 GR[${GROUND.length}];
 uniform vec3 HAZE, MOON, STRIKE, SKT, SKM, SUNC, AMBC;
-uniform float RFAT;
+uniform float RFAT, DAWNX;
 const float HZ = ${f(HZ)}, F = ${f(F)}, A = ${f(A)}, BED = .7;
-${NOISE}
+${window.EXPLORE.GLSL}${NOISE}
 // the rain band and its rings, as in the painted sea's shader
 float rDens(float z){ float u = (z - RAIN.x) / max(RAIN.y - RAIN.x, .001); if (u < 0. || u > 1.) return 0.;
   float e = smoothstep(0., .03, u) * (1. - smoothstep(.78, 1., u));
@@ -99,15 +99,23 @@ float isles(float x){
   h = max(h, max(hump(x, .953, .022, .0164), max(hump(x, .986, .022, .0152), hump(x, .968, .05, .0100))));
   return h * (.86 + .28 * n2(vec2(x * 170., 3.)));
 }
+// the same islands, by direction: they stand ahead of where the page opens, and a few more behind it
+float islesAt(float x){
+  vec2 d = toWorld(vec2((x - .5) * A * F, 1.));
+  if (d.y > .3 * abs(d.x)) return isles(.5 + d.x / d.y / (A * F)) * d.y;
+  if (d.y < -.3 * abs(d.x)) return isles(.5 + d.x / d.y / (A * F)) * -d.y * .8;
+  return 0.;
+}
 void main(){
   float up = HZ - v.y;
   if (up > 0.) {                                    // above the horizon only the far islands are drawn
-    float isl = isles(v.x), a = smoothstep(-PX, PX, isl - up) * step(PX * .5, isl);
+    float isl = islesAt(v.x), a = smoothstep(-PX, PX, isl - up) * step(PX * .5, isl);
     vec3 far = mix(HAZE * vec3(.42, .52, .70), HAZE * .85, .25 + .3 * WX.x) * (1. - .55 * W.x - .25 * W.w);
     gl_FragColor = vec4(far * a, a); return;
   }
   float q = max(-up, .0004) * F;                    // how steeply we look down here; 1 / q is how far away it is
-  vec2 P = vec2((v.x - .5) * A * F / q, 1. / q);
+  float away0 = EYE.z / q;                          // how far off this bit of sea is
+  vec2 P = EYE.xy + toWorld(vec2((v.x - .5) * A * F, 1.) * away0);
   float storm = WX.x, day = W.z + .8 * W.y + .6 * W.w + .05 * W.x;
 
   // ---- the surface
@@ -128,15 +136,16 @@ void main(){
       rp += (w / r) * am * exp(-x * x / (s * s)) * (-sin(k * x) - 2. * x / (s * s * k) * cos(k * x));
     }
   }
-  float rd = rDens(P.y);
+  float rd = rDens(away0);
   if (rd > .01) { rp += rainRings(P) * min(rd, 1.3) * smoothstep(.18, .6, q) * .7; lost += .004 * min(rd, 1.5); }
   sl += rp * C.y * .20;
+  vec2 se = toEye(sl);                              // the same slope, as we face it
   float rough = sqrt(lost * .5 + .00004);
 
   // ---- what we see through it: the sand, bent by the surface
-  vec2 bend = vec2(sl.x * .5, sl.y) * (.05 + .13 * min(q, 1.));
+  vec2 bend = vec2(se.x * .5, se.y) * (.05 + .13 * min(q, 1.));
   float ub = clamp(q + bend.y * F * .6, .02, 4.);
-  vec2 B = vec2((v.x + bend.x - .5) * A * F, 1.) * (1. + BED) / ub;              // where that is on the sand
+  vec2 B = EYE.xy + toWorld(vec2((v.x + bend.x - .5) * A * F, 1.) * (EYE.z + BED) / ub);              // where that is on the sand
   float deep = BED + .06 * max(B.y - 3., 0.) + 1.5 * smoothstep(5., 17., B.y + B.x * .55 + 2.5 * n2(B * .22)) + 3. * smoothstep(12., 40., B.y);
   float path = deep * 1.0 * (1. + min(1.27, .9 / (.35 + q)) * .5);
   float fine = smoothstep(.12, .6, q);
@@ -180,7 +189,7 @@ void main(){
   under = mix(under, mix(under, vec3(.90, .91, .84) * (day * .92 + .05), .85), smoothstep(0., .9, sk.a) * .8);
 
   // ---- what it reflects: sky, island, sun and moon
-  vec3 dir = normalize(vec3((v.x - .5) * A * F, -q, 1.)), n = normalize(vec3(-sl.x, 1., -sl.y));
+  vec3 dir = normalize(vec3((v.x - .5) * A * F, -q, 1.)), n = normalize(vec3(-se.x, 1., -se.y));
   float facing = dot(-dir, n), away = 1. - sqrt(facing * facing * step(0., facing) + rough * rough * .9 + .0004);
   float fres = .03 + .97 * pow(clamp(away, 0., 1.), 3.9);   // a little more mirror than real water: it is what makes a calm sea read as calm
   vec3 r = reflect(dir, n); r.y = abs(r.y) + rough * .55;
@@ -188,7 +197,7 @@ void main(){
   vec3 refl = sky(at.y);
   refl = mix(refl, HAZE * vec3(1., .98, .97), .12);
   refl += vec3(1., .52, .26) * W.w * .30 * (1. - storm) * exp(-pow(length((at - vec2(SUN.x, HZ)) * vec2(1., 1.6)) / .22, 2.));
-  refl += vec3(1., .72, .62) * W.y * .10 * exp(-pow(length((at - vec2(.3, HZ)) * vec2(1., 1.6)) / .3, 2.));
+  refl += vec3(1., .72, .62) * W.y * .10 * exp(-pow(length((at - vec2(DAWNX, HZ)) * vec2(1., 1.6)) / .3, 2.));
   refl += vec3(.030, .075, .125) * W.x * (1. - storm);        // starlight: the far sea stays blue, not black
   float shade = 0.; vec3 stone = vec3(0.);
   if (MIRON > .5) {                                  // the island, drawn out downwards by the waves we cannot make out
@@ -204,8 +213,8 @@ void main(){
   vec3 c = mix(under, refl, fres);
   c = mix(c, stone / max(shade, .01), shade * .30 * (1. - smoothstep(.22, .55, q)) * (1. - .6 * storm));   // the island's reflection, a little stronger than life
   // the moon's path: broken bars of light all the way to us, wider as they come
-  { float gl = n2(vec2(P.x * 4.2, P.y * 13.) + sl * 3. + vec2(T * .30, -T * .95)) * n2(vec2(P.x * 2.6, P.y * 8.) + sl * 3. + vec2(-T * .22, T * .55) + 7.3);
-    float mc = exp(-pow((v.x - MOON.x + sl.x * .05) / (.008 + .10 * (min(v.y, 1.) - HZ)), 2.));
+  { vec2 G = toEye(P); float gl = n2(vec2(G.x * 4.2, G.y * 13.) + sl * 3. + vec2(T * .30, -T * .95)) * n2(vec2(G.x * 2.6, G.y * 8.) + sl * 3. + vec2(-T * .22, T * .55) + 7.3);
+    float mc = exp(-pow((v.x - MOON.x + se.x * .05) / (.008 + .10 * (min(v.y, 1.) - HZ)), 2.));
     c += vec3(.72, .80, .95) * smoothstep(.12, .5, gl) * mc * MOON.z * 1.25 * (1. - storm) * (1. - .4 * smoothstep(.98, 1.4, v.y)); }
   // the sun and moon break into sparks on every facing wave
   { vec2 g = vec2(A * F, F); float s2 = rough * rough * 3.2 + .0040;
@@ -222,7 +231,7 @@ void main(){
   c = mix(c, vec3(.78, .85, .90) * (W.z + .6 * (W.y + W.w) + .2 * W.x) * .8, cap * .75 * (1. - smoothstep(.16, .42, q)));
   c += (c * .85 + vec3(.04, .05, .08)) * WX.y * .6;
   if (RAIN.z > .001) {
-    float Z = 1. / max(q, .002), len = 0.;
+    float Z = EYE.z / max(q, .002), len = 0.;
     c = mix(c, c * .62 + HAZE * vec3(.82, .88, .96) * .14, min(rDens(Z), 1.) * .75);
     for (int k = 0; k < 10; k++) { float dz = .1 * (min(Z, 60.) - .5); len += rDens(.5 + float(k) * dz) * dz; }
     float streak = .85 + .3 * n2(vec2((v.x * A + (v.y - HZ) * RAIN.w * 2.) * 60., T * 2.));
@@ -230,7 +239,7 @@ void main(){
   }
   if (STRIKE.z > .001) {
     c += vec3(.80, .85, 1.) * STRIKE.z * exp(-length((v - STRIKE.xy) * vec2(A, 4.)) * 70.) * 1.4;
-    c += vec3(.75, .80, 1.) * STRIKE.z * exp(-pow((v.x - STRIKE.x + sl.x * .02) / .0035, 2.)) * step(STRIKE.y, v.y) * exp(-(v.y - STRIKE.y) * 18.) * (.5 + .5 * n2(vec2(v.y * 700., T * 9.))) * .8;
+    c += vec3(.75, .80, 1.) * STRIKE.z * exp(-pow((v.x - STRIKE.x + se.x * .02) / .0035, 2.)) * step(STRIKE.y, v.y) * exp(-(v.y - STRIKE.y) * 18.) * (.5 + .5 * n2(vec2(v.y * 700., T * 9.))) * .8;
   }
   // ---- night: living light where the water is disturbed
   c += vec3(.9, .96, 1.) * sk.b * (1.6 * day + .4);
@@ -240,10 +249,10 @@ void main(){
   gl_FragColor = vec4(c, 1.);
 }`;
 
-  const SC = (window.SEACODE = { on: false, asked: false });
-  { const q = new URLSearchParams(location.search).get("sea"); SC.asked = q === "code" || q === "paint"; SC.on = q === "code"; }
+  const SC = (window.SEACODE = { on: true, asked: false });
+  { const q = new URLSearchParams(location.search).get("sea"); SC.asked = q === "code" || q === "paint"; SC.on = q !== "paint"; }
 
-  let gl = null, prog = null, uni = null, failed = null, small = false, waveP, lightP, waveT, lightT, mirT, grid, gridN = 0, mirReady = 0, mirKey = "", mirAt = -1e9, born = 0;
+  let gl = null, prog = null, uni = null, failed = null, small = false, waveP, lightP, waveT, lightT, mirT, grid, gridN = 0, mirReady = 0, mirKey = "", mirEye = "", mirAt = -1e9, born = 0;
 
   function link(vert, frag) {
     const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
@@ -315,11 +324,12 @@ void main(){
   };
 
   // the island's reflection is a second picture of it, so it is only taken again when something changed:
-  // the light, the weather, the window; often in the first seconds, while its textures arrive; and every 15 s for the tree's growth
+  // the light, the weather, the window, the tree fading in; often in the first seconds, while its textures arrive; every 15 s for the tree's growth;
+  // and every frame while the visitor moves, or it would trail behind the stones
   SC.mirror = function (w, storm) {
-    const now = performance.now(), key = [...w.map((x) => Math.round(x * 25)), Math.round(storm * 12), innerWidth, innerHeight].join();
-    if (now - mirAt < (key !== mirKey ? 300 : now - born < 20000 ? 1500 : 15000)) return null;
-    mirKey = key; mirAt = now;
+    const now = performance.now(), key = [...w.map((x) => Math.round(x * 25)), Math.round(storm * 12), Math.round((window.TREE ? TREE.shown : 1) * 4), innerWidth, innerHeight].join(), eye = [EXPLORE.turn, EXPLORE.h].join();
+    if (eye === mirEye && now - mirAt < (key !== mirKey ? 300 : now - born < 20000 ? 1500 : 15000)) return null;
+    mirKey = key; mirAt = now; mirEye = eye;
     return { ...MIRROR, take(canvas) {
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, mirT);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
