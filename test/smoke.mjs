@@ -161,36 +161,40 @@ try {
         await page.close()
       }
   }
-  // The first screen of /villa must not wait for scripts: with every script file blocked it still shows its words, its
-  // buttons and, where it fits beside them, the phone picture. A slow phone sees this until the scripts have run.
+  // The words of a page must not wait for scripts. With every script file blocked, /villa still shows its first screen: its
+  // words, its buttons and, where it fits beside them, the phone picture. A slow phone sees this until the scripts have run.
+  // With JavaScript off, so that lines inside the HTML don't run either, /villa shows the same and /tides its labels.
   const villaUnscripted = async () => {
+    const hero = { heading: ["header h1", 1], text: ["header h1 + p", 1], buttons: ["header a", 2] }
+    const picture = { "phone picture": ["header ul", 1], "phone messages": ["header ul > *", 6] }
+    const labels = { tabs: [".hero-moon-bento-header button", 2], "card labels": [".hero-moon-bento-panel:first-child .hero-card-title", 4] }
     for (const [size, viewport] of Object.entries(sizes)) {
-      const where = `/villa (${size}), its scripts blocked`
-      const page = await browser.newPage({ viewport })
-      let blocked = 0
-      await page.route("**/*", (r) => (r.request().resourceType() === "script" ? (blocked++, r.abort()) : r.continue()))
-      await page.goto(`${base}/villa`, { waitUntil: "load", timeout: 45_000 })
-      // Next sends the page in a hidden box that a line inside the HTML opens a moment after load. A faded-out heading
-      // counts as there for this wait, so it only waits for the box; the look below is what catches the fade.
-      await page.waitForSelector("header h1", { timeout: 30_000 }).catch(() => {})
-      const wrong = await page.evaluate((desktop) => {
-        const visible = (el) => {
-          const box = el.getBoundingClientRect()
-          if (!box.width || !box.height || box.top >= innerHeight || box.bottom <= 0) return false
-          for (let e = el; e; e = e.parentElement) if (Number(getComputedStyle(e).opacity) < 1) return false
-          return getComputedStyle(el).visibility === "visible"
-        }
-        const parts = { heading: ["header h1", 1], text: ["header h1 + p", 1], buttons: ["header a", 2] }
-        if (desktop) Object.assign(parts, { "phone picture": ["header ul", 1], "phone messages": ["header ul > *", 6] })
-        return Object.entries(parts).flatMap(([name, [selector, least]]) => {
-          const found = [...document.querySelectorAll(selector)]
-          return found.length >= least && found.every(visible) ? [] : [name]
-        })
-      }, size === "desktop")
-      if (!blocked) problems.push(`${where}: no script file was blocked, so this proves nothing`)
-      if (wrong.length) problems.push(`${where}: the first screen does not show its ${wrong.join(", ")}`)
-      else console.log(`${where}: the first screen is there`)
-      await page.close()
+      const villa = size === "desktop" ? { ...hero, ...picture } : hero
+      for (const [path, off, parts] of [["/villa", false, villa], ["/villa", true, villa], ["/tides", true, labels]]) {
+        const where = `${path} (${size}), ${off ? "JavaScript off" : "its scripts blocked"}`
+        const page = await browser.newPage({ viewport, javaScriptEnabled: !off })
+        let blocked = 0
+        if (!off) await page.route("**/*", (r) => (r.request().resourceType() === "script" ? (blocked++, r.abort()) : r.continue()))
+        await page.goto(base + path, { waitUntil: "load", timeout: 45_000 })
+        const wrong = await page.evaluate((parts) => {
+          // the panel on /tides fades in by CSS alone: jump to the end of it
+          for (const a of document.getAnimations()) if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish()
+          const visible = (el) => {
+            const box = el.getBoundingClientRect()
+            if (!box.width || !box.height || box.top >= innerHeight || box.bottom <= 0) return false
+            for (let e = el; e; e = e.parentElement) if (Number(getComputedStyle(e).opacity) < 1) return false
+            return getComputedStyle(el).visibility === "visible"
+          }
+          return Object.entries(parts).flatMap(([name, [selector, least]]) => {
+            const found = [...document.querySelectorAll(selector)]
+            return found.length >= least && found.every(visible) ? [] : [name]
+          })
+        }, parts)
+        if (!off && !blocked) problems.push(`${where}: no script file was blocked, so this proves nothing`)
+        if (wrong.length) problems.push(`${where}: the first screen does not show its ${wrong.join(", ")}`)
+        else console.log(`${where}: the first screen is there`)
+        await page.close()
+      }
     }
   }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
