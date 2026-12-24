@@ -408,7 +408,7 @@
 </div>
 
 <script src="sea-life.js"></script>
-<script src="sea-code.js"></script>
+<script>if (/[?&]sea=(code|paint)(&|$)/.test(location.search)) document.write('<script src="sea-code.js"><\/script>')</script>
 <script>
 (() => {
 "use strict";
@@ -2969,7 +2969,7 @@ if (params.has("fish")) setTimeout(() => startSchool(clock, true), 300);
 if (params.has("shark")) setTimeout(() => startShark(clock), 300);
 if (params.has("catch")) setTimeout(() => startShark(clock, true), 300);
 if (params.has("controls")) document.getElementById("controls").open = true;
-if (params.has("debug")) window.__island = { get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
+if (params.has("debug")) window.__island = { get frames() { return frameN; }, get shark() { return shark; }, get whale() { return whale; }, dolphins, sparks, drops, flecks, puffs, fish, storm, get moonPos() { return moonPos; }, get sea() { return sea; }, place, lost: () => [wgl.isContextLost(), cgl.isContextLost()], flashNow(strike) { storm.hold = true; const t = storm.t; lightning(!!strike); storm.flashes = [{ t: clock, b: 1 }]; storm.nextFlash = clock + 999; }, readSpark() { const W = sparkTarget.w, H = sparkTarget.h, px = new Uint8Array(W * H * 4); wgl.bindFramebuffer(wgl.FRAMEBUFFER, sparkTarget.fb); wgl.readPixels(0, 0, W, H, wgl.RGBA, wgl.UNSIGNED_BYTE, px); wgl.bindFramebuffer(wgl.FRAMEBUFFER, null); const m = [0, 0, 0, 0]; for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 4; k++) m[k] = Math.max(m[k], px[i + k]); return m; } };
 
 // header options for keeda to choose between: ?header=a (name and a line), b (ideas, in italic glass), c (a quiet mark)
 { const h = params.get("header") || "c", wm = document.querySelector(".wordmark"), mw = document.querySelector(".mywork");

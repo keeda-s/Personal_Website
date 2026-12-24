@@ -105,8 +105,9 @@ try {
       // the coded sea falls back to the painting when it can't be built, which would look fine and hide the fault
       if (path === CODED_SEA && !(await page.evaluate(() => window.SEACODE?.on))) problems.push(`${where}: the coded sea fell back to the painting`)
       if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
+      await page.close()
       const probe = await browser.newPage()
-      const count = (data) => probe.evaluate(async (data) => {
+      const colours = await probe.evaluate(async (data) => {
         const img = new Image()
         img.src = `data:image/png;base64,${data}`
         await img.decode()
@@ -118,18 +119,31 @@ try {
         const seen = new Set()
         for (let i = 0; i < px.length; i += 4) seen.add(`${px[i] >> 3},${px[i + 1] >> 3},${px[i + 2] >> 3}`)
         return seen.size
-      }, data)
-      let colours = await count(shot)
-      // Pages that fade their content in can still be empty after 2.5 seconds on a busy runner: blank means it stays blank.
-      for (let i = 0; colours < 8 && i < 10; i++) {
-        await page.waitForTimeout(2000)
-        colours = await count((await page.screenshot({ timeout: 45_000 })).toString("base64"))
-      }
+      }, shot)
       await probe.close()
-      await page.close()
       if (colours < 8) problems.push(`${where}: the screen is blank (${colours} colours)`)
       console.log(`${where}: ${colours} colours`)
     }
+  }
+  // When any part of the coded sea can't be built, the painting takes over and keeps moving, and Coded can't be chosen again.
+  const seaFallback = async () => {
+    const where = "/island/index.html?sea=code, its wave shader broken"
+    const page = await browser.newPage({ viewport: sizes.phone })
+    page.on("pageerror", (e) => problems.push(`${where}: script error: ${e.message}`))
+    await page.addInitScript(() => {
+      const gl = WebGLRenderingContext.prototype, source = gl.shaderSource
+      gl.shaderSource = function (shader, text) { source.call(this, shader, /WAVE_SLOPES/.test(text) ? "broken" : text) }
+    })
+    await page.goto(`${base}/island/index.html?time=day&sea=code&debug`, { waitUntil: "load", timeout: 45_000 })
+    const code = page.locator('[data-sea="code"]')
+    await code.waitFor({ timeout: 30_000 }).catch(() => {})
+    await code.evaluate((b) => b.click()).catch(() => {})
+    const state = await page.evaluate(() => ({ on: window.SEACODE?.on, off: document.querySelector('[data-sea="code"]')?.disabled, painted: document.querySelector('[data-sea="paint"]')?.getAttribute("aria-pressed") }))
+    if (state.on !== false || !state.off || state.painted !== "true") problems.push(`${where}: ${JSON.stringify(state)}`)
+    const from = await page.evaluate(() => window.__island.frames)
+    await page.waitForFunction((n) => window.__island.frames > n + 3, from, { timeout: 45_000 }).catch(() => problems.push(`${where}: the scene froze`))
+    console.log(`${where}: ${JSON.stringify(state)}`)
+    await page.close()
   }
   const crew = async () => {
     for (const [size, viewport] of Object.entries(sizes))
@@ -148,7 +162,7 @@ try {
       }
   }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)), visitor(each(pages)).then(crew)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback), visitor(each(pages)).then(crew)])
 } catch (e) {
   problems.push(String(e.message || e))
 } finally {
