@@ -1370,6 +1370,18 @@
   }
   const toScreen = (v) => { const p = v.clone().project(camera); return [(p.x * .5 + .5) * lastW, (-p.y * .5 + .5) * lastH]; };
 
+  // the island seen from as far under the sea as we are above it: flipped, that is its reflection (for the coded sea, sea-code.js)
+  const mirCam = new THREE.PerspectiveCamera(30, 1, .05, 400);
+  function drawMirror(m) {
+    const n = mirCam.near, X = (u) => (u - .5) * A * F * n, Y = (v) => (HZ - v) * F * n;
+    mirCam.position.set(CAM0.x, -CAM0.y, CAM0.z);
+    mirCam.projectionMatrix.makePerspective(X(m.u0), X(m.u1), Y(m.v0), Y(m.v1), n, mirCam.far);
+    mirCam.projectionMatrixInverse.copy(mirCam.projectionMatrix).invert(); mirCam.updateMatrixWorld();
+    const rain = (window.__rainMeshes || []).filter((r) => r.visible); rain.forEach((r) => (r.visible = false));
+    renderer.render(scene, mirCam); m.take(renderer.domElement);
+    rain.forEach((r) => (r.visible = true));
+  }
+
   // ---------- each frame ----------
   let built = "";
   window.TREE = {
@@ -1483,6 +1495,7 @@
       for (const m of window.__rainMeshes || []) m.visible = !!(rn && rn.I > .001 && rn.zB > 0);
       UR.uRes.value.set(w * dpr / 2, h * dpr / 2); UR.uPx.value = dpr;
       if (window.__CAMDBG) { const c = window.__CAMDBG; camera.position.set(...c.p); camera.lookAt(...c.t); camera.updateMatrixWorld(); }   // test hook: close-up shots
+      if (o.mirror && !intro.on) drawMirror(o.mirror);
       renderer.render(scene, camera);
     },
   };

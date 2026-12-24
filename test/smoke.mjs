@@ -11,7 +11,8 @@ const base = `http://localhost:${port}`
 const SUPERMOON = "/?time=night&skyevent=supermoon"
 const CONJUNCTION = "/?time=night&skyevent=conjunction"
 const ADVANCE = "/?time=day&skyevent=advance"
-const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", "/?time=night&skyevent=rollout", SUPERMOON, CONJUNCTION, ADVANCE]
+const CODED_SEA = "/?time=day&sea=code"
+const scenes = ["/", "/island/index.html?time=night", "/?time=night&skyevent=launch", "/?time=night&skyevent=rollout", SUPERMOON, CONJUNCTION, ADVANCE, CODED_SEA]
 const pages = ["/kitchen", "/tides", "/villa", "/villa/onboarding"]
 // A seat that moved to a newer model signed its work with two labels. It is one worker: working while the seat is
 // heard under either label, and in the alerts only when the whole seat went quiet with a ticket waiting.
@@ -101,6 +102,8 @@ try {
       }
       if (path === SUPERMOON) await page.waitForFunction(() => Number(document.getElementById("moonGlow")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the supermoon never lit up`))
       if (path === CONJUNCTION) await page.waitForFunction(() => Number(document.getElementById("moonPlanet")?.style.opacity) > 0.2, null, { timeout: 30_000 }).catch(() => problems.push(`${where}: the planet never showed beside the moon`))
+      // the coded sea falls back to the painting when it can't be built, which would look fine and hide the fault
+      if (path === CODED_SEA && !(await page.evaluate(() => window.SEACODE?.on))) problems.push(`${where}: the coded sea fell back to the painting`)
       if (path === ADVANCE) await dayLook(page).catch((e) => e.message.split("\n")[0]).then((wrong) => wrong && problems.push(`${where}: ${wrong}`))
       await page.close()
       const probe = await browser.newPage()
@@ -122,6 +125,26 @@ try {
       console.log(`${where}: ${colours} colours`)
     }
   }
+  // When any part of the coded sea can't be built, the painting takes over and keeps moving, and Coded can't be chosen again.
+  const seaFallback = async () => {
+    const where = "/island/index.html?sea=code, its wave shader broken"
+    const page = await browser.newPage({ viewport: sizes.phone })
+    page.on("pageerror", (e) => problems.push(`${where}: script error: ${e.message}`))
+    await page.addInitScript(() => {
+      const gl = WebGLRenderingContext.prototype, source = gl.shaderSource
+      gl.shaderSource = function (shader, text) { source.call(this, shader, /WAVE_SLOPES/.test(text) ? "broken" : text) }
+    })
+    await page.goto(`${base}/island/index.html?time=day&sea=code&debug`, { waitUntil: "load", timeout: 45_000 })
+    const code = page.locator('[data-sea="code"]')
+    await code.waitFor({ timeout: 30_000 }).catch(() => {})
+    await code.evaluate((b) => b.click()).catch(() => {})
+    const state = await page.evaluate(() => ({ on: window.SEACODE?.on, off: document.querySelector('[data-sea="code"]')?.disabled, painted: document.querySelector('[data-sea="paint"]')?.getAttribute("aria-pressed") }))
+    if (state.on !== false || !state.off || state.painted !== "true") problems.push(`${where}: ${JSON.stringify(state)}`)
+    const from = await page.evaluate(() => window.__island.frames)
+    await page.waitForFunction((n) => window.__island.frames > n + 3, from, { timeout: 45_000 }).catch(() => problems.push(`${where}: the scene froze`))
+    console.log(`${where}: ${JSON.stringify(state)}`)
+    await page.close()
+  }
   const crew = async () => {
     for (const [size, viewport] of Object.entries(sizes))
       for (const [name, want] of Object.entries(crews)) {
@@ -139,7 +162,7 @@ try {
       }
   }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)), visitor(each(pages)).then(crew)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback), visitor(each(pages)).then(crew)])
 } catch (e) {
   problems.push(String(e.message || e))
 } finally {
