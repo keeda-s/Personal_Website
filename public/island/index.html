@@ -417,8 +417,9 @@
   </details>
 </div>
 
+<script src="explore.js"></script>
 <script src="sea-life.js"></script>
-<script>if (/[?&]sea=(code|paint)(&|$)/.test(location.search)) document.write('<script src="sea-code.js"><\/script>')</script>
+<script src="sea-code.js"></script>
 <script>
 (() => {
 "use strict";
@@ -477,9 +478,11 @@ function applyView() {
   const w = innerWidth, h = innerHeight, Z = window.ISLAND_ZOOM;
   scale = BASE.scale; OX = BASE.OX; OY = BASE.OY;
   if (Z && Z.z > 1.0001) {
+    if (Z.user) { scale *= Z.z; OX = OX * Z.z + Z.x; OY = OY * Z.z + Z.y; }          // the visitor's zoom (explore.js), towards where they point
+    else {
     const ax = OX + Z.u * STAGE_W * scale, ay = OY + Z.v * STAGE_H * scale;          // the anchor where it normally is
     const sx = ax + (w / 2 - ax) * Z.k, sy = ay + (h * (Z.vy || .52) - ay) * Z.k;     // drifts to the middle of the screen while close
-    scale = BASE.scale * Z.z; OX = sx - Z.u * STAGE_W * scale; OY = sy - Z.v * STAGE_H * scale;
+    scale = BASE.scale * Z.z; OX = sx - Z.u * STAGE_W * scale; OY = sy - Z.v * STAGE_H * scale; }
   }
   stage.style.transform = `translate(${OX}px, ${OY}px) scale(${scale})`;
   { const b = Z && Z.blur > .2 ? `blur(${Z.blur.toFixed(1)}px)` : "";            // the close-up's shallow focus
@@ -610,7 +613,7 @@ uniform vec3 FLASH; // lightning: x, y, brightness
 uniform vec4 CELL;  // the storm cloud: x in the frame, size, boiling time, how much of it there is
 uniform sampler2D SKYS;  // a painted storm sky (a shelf cloud rolling over), from the top of the frame to just below the horizon
 uniform vec4 RV;         // rain: how much hangs between us and the horizon, how much is falling on us, the wind
-uniform vec4 SKYP;       // x: how much of it has formed, y: how close it has come (zoom), z: loaded
+${EXPLORE.GLSL}uniform vec4 SKYP;       // x: how much of it has formed, y: how close it has come (zoom), z: loaded
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
 ${NOISE}
 float fbm2(vec2 p){ float s=0., a=.5; for(int i=0;i<4;i++){ s+=a*n2(p); p=p*2.02+vec2(3.1,1.7); a*=.5; } return s; }
@@ -625,7 +628,7 @@ void main(){
   float h = HZ - v.y;
   if (h <= 0.) { gl_FragColor = vec4(0.); return; }
   float q = h * F;
-  vec2 P = vec2((v.x - .5) * A / q, 1. / q) * 1.9;
+  vec2 P = toWorld(vec2((v.x - .5) * A * F, 1.) / q) * vec2(1.9 / F, 1.9);   // the clouds stay put as we turn
   P += vec2(T * .022, T * .006);                       // wind
   float detail = clamp(q * 3.2, 0., 1.) * LOD;           // far clouds lose fine detail, as the eye does
   vec2 w = vec2(fbm2(P*.7 + vec2(0., T*.003)), fbm2(P*.7 + vec2(5.2, 1.3) - T*.0025)) * .8;
@@ -847,6 +850,16 @@ uniform vec3 STRIKE;            // where lightning hits the sea, and how bright
 uniform float EXT, MIRK;        // how far the world reaches below the painting, and how the painting's near water is folded down to fill it
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
 ${NOISE}
+${EXPLORE.GLSL}// the painting is the view from the front: which point of it lies where we are looking now
+vec2 frame(){ return v; }
+vec2 inPainting(){
+  if (EYE.z == 1. && TURN.y == 0.) return v;
+  float d = (v.y - HZ) * F;
+  vec2 r = toWorld(vec2((v.x - .5) * A * F, 1.)), at;
+  if (d > 0.) { vec2 P = EYE.xy + r * EYE.z / d; P.y = max(P.y, .4); at = vec2(.5 + P.x / (A * F * P.y), HZ + 1. / (F * P.y)); }
+  else at = vec2(.5 + r.x / r.y / (A * F), HZ + d / r.y / F);
+  return vec2(abs(mod(at.x + 1., 2.) - 1.), at.y);      // past its sides it goes on, mirrored
+}
 vec2 mir(vec2 x) { return vec2(x.x, x.y > .99 ? .99 - (x.y - .99) * MIRK : x.y); }
 vec2 wave(vec2 P, float q, vec2 dir, float lam, float spd, float amp, float off){
   float fade = smoothstep(.0025, .012, lam * q * q / F);
@@ -902,6 +915,7 @@ float sAlpha(vec2 uv){
   return max(max(mk.r, mk.g), max(mk.b, mk.a));
 }
 void main(){
+  vec2 fr = frame(), v = inPainting();                  // fr: where on screen; v: where in the painting
   vec4 mk = texture2D(MASK, mir(v));
   float sav = sAlpha(v);
   float m = mk.r * (1. - sav), skyA = mk.g * (1. - sav), shore = mk.b * (1. - sav);
@@ -1043,7 +1057,7 @@ void main(){
 
   if (m > .004) {
     // fish, sharks, dolphins and the whale shark, seen through the moving surface
-    vec2 ua = mix(v, u, .55);                     // the animals bend with the surface, a little less than the sand
+    vec2 ua = fr + (u - v) * .55;                     // the animals bend with the surface, a little less than the sand
     vec4 f = texture2D(SEA, vec2(ua.x, 1. - ua.y));   // render targets are stored upside down
     float fa = f.a * m * smoothstep(.02, .10, q) * step(ua.y, 1.);
     vec3 animal = f.rgb / max(f.a, .001);
@@ -1096,18 +1110,18 @@ void main(){
 
   if (m > .004) {
     // glitter under the low sun
-    float col = exp(-pow((v.x - SUN.x) / (.012 + .22 * (v.y - HZ)), 2.));
+    float col = exp(-pow((fr.x - SUN.x) / (.012 + .22 * (fr.y - HZ)), 2.));
     vec2 Gl = P + slope * .05;
     float n = n2(vec2(Gl.x * 4.2, Gl.y * 13.) + vec2(T * .30, -T * .95)) * n2(vec2(Gl.x * 2.6, Gl.y * 8.) + vec2(-T * .22, T * .55) + 7.3);
     float glint = smoothstep(.22, .5, n);
     c += vec3(1., .78, .46) * glint * col * SUN.z * .55 * m * (1. - WX.x);
     // the moon's path on the water
-    float mc = exp(-pow((v.x - MOON.x) / (.007 + .10 * (min(v.y, 1.) - HZ)), 2.));
+    float mc = exp(-pow((fr.x - MOON.x) / (.007 + .10 * (min(fr.y, 1.) - HZ)), 2.));
     c += vec3(.72, .80, .95) * smoothstep(.12, .5, n) * mc * MOON.z * 1.5 * m * (1. - WX.x) * (1. - .4 * smoothstep(.98, 1.4, v.y));
     // the night sky's faint light on the water
     c += vec3(.05, .08, .14) * NIGHT * m * (.4 + .6 * smoothstep(.0, .2, -slope.y + .05)) * (1. - smoothstep(.0, .3, q));
     // phosphorescence: each speck, and the light it throws on the sand, fish and whale shark around it
-    vec4 sk = texture2D(SPARK, vec2(u.x, 1. - u.y)) * step(u.y, 1.);
+    vec4 sk = texture2D(SPARK, vec2(fr.x + u.x - v.x, 1. - fr.y - u.y + v.y)) * step(fr.y + u.y - v.y, 1.);
     vec3 murk = mix(c, vec3(.90, .91, .84) * (day * .92 + .05), .85);
     c = mix(c, murk, smoothstep(0., .9, sk.a) * .8 * m);                                                 // stirred-up sand
     c += vec3(.9, .96, 1.) * sk.b * (1.6 * day + .4) * m;                                            // loose scales catching the light
@@ -1128,9 +1142,9 @@ void main(){
   }
   // a strike on the sea: a burst of light where it lands, and its reflection running towards us
   if (STRIKE.z > .001 && m > .004) {
-    vec2 sd = (v - STRIKE.xy) * vec2(A, 4.);
+    vec2 sd = (fr - STRIKE.xy) * vec2(A, 4.);
     c += vec3(.80, .85, 1.) * STRIKE.z * exp(-length(sd) * 70.) * 1.4;
-    float ref = exp(-pow((v.x - STRIKE.x + slope.x * .004) / .0035, 2.)) * step(STRIKE.y, v.y) * exp(-(v.y - STRIKE.y) * 18.);
+    float ref = exp(-pow((fr.x - STRIKE.x + slope.x * .004) / .0035, 2.)) * step(STRIKE.y, fr.y) * exp(-(fr.y - STRIKE.y) * 18.);
     c += vec3(.75, .80, 1.) * STRIKE.z * ref * (.5 + .5 * n2(vec2(v.y * 700., T * 9.))) * .8;
   }
   // a hovered star: its structure flares with a warm halo, the rest of the island steps back
@@ -1197,13 +1211,14 @@ const cu = program(cgl, CLOUD_FRAG);
 const stormSky = { ready: 0, amount: 0, zoom: 1.16 };
 const wuPaint = program(wgl, WORLD_FRAG, WVERT);
 let wu = wuPaint;                // the sea on show: the painting's program, or the coded sea's (sea-code.js)
-const SEAC = WORLD3D && window.SEACODE && SEACODE.asked ? SEACODE : null;
+const SEAC = WORLD3D && window.SEACODE ? SEACODE : null;
+const codedSea = () => wu !== wuPaint;
 function pickSea() {
   if (!SEAC) return;
-  try { wu = SEAC.on ? SEAC.uniforms(wgl, { program, vert: WVERT, NOISE, HZ, F, A, MAX_DROPS, small: innerWidth < 820 }) : wuPaint; }
-  catch (e) { console.warn("coded sea", e); SEAC.on = false; wu = wuPaint; }   // the painting is always there to fall back on
+  if (SEAC.on) try { wu = SEAC.uniforms(wgl, { program, vert: WVERT, NOISE, HZ, F, A, MAX_DROPS, small: innerWidth < 820 }); return; }
+    catch (e) { console.warn("coded sea", e); SEAC.on = false; }                 // the painting is there to fall back on
+  loadPainting().then(() => { if (!SEAC.on) wu = wuPaint; }).catch(() => {});   // the painting can't be had: what is on show stays
 }
-if (SEAC) { pickSea(); SEAC.button(pickSea); }
 
 let quality = 1, cloudQuality = 0.5;
 function sizeCanvases() {
@@ -1223,31 +1238,40 @@ const sized = (name) => { const [mine, other] = small ? ["-s", ""] : ["", "-s"];
 // Nothing here goes by the clock: a slow picture just stays "".
 const ARRIVED = { sea: "", light: "", world: WORLD3D ? "" : "loaded" }, drawable = (state) => state === "loaded" || state === "fallback";
 const LIT = !params.has("tint") && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 14;   // the sea in its painted light, or the day painting tinted in code
-const lights = LIT ? Promise.all(["night", "dawn", "dusk", "storm"].map((k) => sized(`${PLATE}-${k}`)).concat(load(WORLD3D ? "plate5-ratio.png" : "plate3-ratio.png"))) : null;
-if (lights) lights.catch(() => {});
-Promise.all([sized(PLATE), load(MASKS + ".png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
-  texture(wgl, 0, plate);
-  texture(wgl, 1, masks);
-  texture(wgl, 4, boat);
-  wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.BOATM, 4); wgl.uniform1i(wuPaint.PLATE, 0); wgl.uniform1i(wuPaint.MASK, 1); wgl.uniform1i(wuPaint.SEA, 2); wgl.uniform1i(wuPaint.SPARK, 3); wgl.uniform1i(wuPaint.PATCH, 6); wgl.uniform1i(wuPaint.PMASK, 7);
+let relitReady = 0;
+// the painted sea's pictures, fetched only when it is the one shown
+let painting = null;
+const loadPainting = () => painting || (painting = paint());
+function paint() {
+  const lights = LIT ? Promise.all(["night", "dawn", "dusk", "storm"].map((k) => sized(`${PLATE}-${k}`)).concat(load(WORLD3D ? "plate5-ratio.png" : "plate3-ratio.png"))) : null;
+  if (lights) lights.catch(() => {});
+  return Promise.all([sized(PLATE), load(MASKS + ".png"), load("boat-mask4.png")]).then(([plate, masks, boat]) => {
+    texture(wgl, 0, plate);
+    texture(wgl, 1, masks);
+    texture(wgl, 4, boat);
+    wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.BOATM, 4); wgl.uniform1i(wuPaint.PLATE, 0); wgl.uniform1i(wuPaint.MASK, 1); wgl.uniform1i(wuPaint.SEA, 2); wgl.uniform1i(wuPaint.SPARK, 3); wgl.uniform1i(wuPaint.PATCH, 6); wgl.uniform1i(wuPaint.PMASK, 7);
+    ARRIVED.sea = "loaded";
+    if (LIT) {
+      const sfx = small ? "-s" : "";
+      if (!TREE_MODE && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 16) Promise.all([load(`struct${sfx}.webp`), load("struct-mask.png")]).then(([a, m]) => {
+        texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.STRUCT, 14); wgl.uniform1i(wuPaint.SMASK, 15); SETTLE.ready = 1;
+      }).catch(() => {});
+      if (!TREE_MODE && !params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.VILT, 13); villager.ready = 1; }).catch(() => {});
+      lights.then((imgs) => {
+        imgs.forEach((img, i) => texture(wgl, 8 + i, img));
+        wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.PN, 8); wgl.uniform1i(wuPaint.PA, 9); wgl.uniform1i(wuPaint.PD, 10); wgl.uniform1i(wuPaint.PS, 11); wgl.uniform1i(wuPaint.RATIO, 12);
+        relitReady = 1; ARRIVED.light = "loaded";
+      }).catch(() => { ARRIVED.light = "fallback"; });
+    } else ARRIVED.light = "fallback";
+  });
+}
+pickSea(); if (SEAC && SEAC.asked) SEAC.button(pickSea);
+if (codedSea()) ARRIVED.sea = ARRIVED.light = "loaded";      // it needs no pictures, and makes its own light
+(codedSea() ? Promise.resolve() : loadPainting()).then(() => {
   layout();
-  ARRIVED.sea = "loaded";
   requestAnimationFrame(frame);
   load(small ? "storm-sky-s.webp" : "storm-sky.webp").then((img) => { texture(cgl, 1, img); cgl.useProgram(cu.__prog); cgl.uniform1i(cu.SKYS, 1); stormSky.ready = 1; }).catch(() => {});
-  if (LIT) {
-    const sfx = small ? "-s" : "";
-    if (!TREE_MODE && wgl.getParameter(wgl.MAX_TEXTURE_IMAGE_UNITS) >= 16) Promise.all([load(`struct${sfx}.webp`), load("struct-mask.png")]).then(([a, m]) => {
-      texture(wgl, 14, a); texture(wgl, 15, m); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.STRUCT, 14); wgl.uniform1i(wuPaint.SMASK, 15); SETTLE.ready = 1;
-    }).catch(() => {});
-    if (!TREE_MODE && !params.has("novillager")) load(`vil-atlas${sfx}.webp`).then((img) => { texture(wgl, 13, img); wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.VILT, 13); villager.ready = 1; }).catch(() => {});
-    lights.then((imgs) => {
-      imgs.forEach((img, i) => texture(wgl, 8 + i, img));
-      wgl.useProgram(wuPaint.__prog); wgl.uniform1i(wuPaint.PN, 8); wgl.uniform1i(wuPaint.PA, 9); wgl.uniform1i(wuPaint.PD, 10); wgl.uniform1i(wuPaint.PS, 11); wgl.uniform1i(wuPaint.RATIO, 12);
-      relitReady = 1; ARRIVED.light = "loaded";
-    }).catch(() => { ARRIVED.light = "fallback"; });
-  } else ARRIVED.light = "fallback";
 }).catch((e) => { ARRIVED.sea = "failed"; console.warn("sea", e); });
-let relitReady = 0;
 // ---------- the settlement: the island starts as bare rock and its tree, and each piece of work adds a structure ----------
 // order of arrival: the home hut and canoe, then one structure per project (a star each, except home)
 const SETTLE = { box: [0.452398, 0.244141, 0.329578, 0.440755],
@@ -1348,7 +1372,7 @@ addEventListener("resize", layout);
 // ---------- the sea's life ----------
 // Everything lives on the water plane: x across, z away from the camera (the island is at z = 9).
 // Animals are textured meshes that bend along a spine, drawn by WebGL at full screen resolution.
-const projUV = (X, Z) => { const qq = 1 / Math.max(Z, 0.45); return [0.5 + X * qq / (A * F), HZ + qq / F]; };
+const projUV = (X, Z) => { if (EXPLORE.moved) return EXPLORE.frameAt(X, Z) || [-9, -9]; const qq = 1 / Math.max(Z, 0.45); return [0.5 + X * qq / (A * F), HZ + qq / F]; };
 const rand = (a, b) => a + Math.random() * (b - a);
 const halfWidth = (Z) => 0.5 * A * F * Z;
 
@@ -1630,7 +1654,7 @@ function stepSparks(dt, night) {
       const w = shoreWaves[i];
       if (sparkClock > w.next) { w.next = sparkClock + rand(2.5, 9); const [X, Z] = uvToPlane(pt[0], pt[1] + 0.003); spawn(X, Z, 0.05 * Z, 5 + ((Math.random() * 8) | 0), 0.8); }
     });
-    if (Math.random() < dt * 6) { const Z = rand(1.3, 12), X = rand(-halfWidth(Z), halfWidth(Z)); spawn(X, Z, 0.02, 1 + ((Math.random() * 3) | 0), 0.6); }
+    if (Math.random() < dt * 6) { const Z = rand(1.3, 12), X = rand(-halfWidth(Z), halfWidth(Z)); spawn(...EXPLORE.toWorld(X, Z), 0.02, 1 + ((Math.random() * 3) | 0), 0.6); }
     // a splash wakes the water: sparks along each ring as it spreads
     // the water lights up where it is disturbed: along the rings a passing cursor leaves, more for a splash
     for (const d of drops) {
@@ -1712,7 +1736,7 @@ seaTarget.depth = wgl.createRenderbuffer();
 const MESH3D = { shark: { file: "sea3d-shark", depth: -0.32 }, whale: { file: "sea3d-whale", depth: -0.7 },
   dolphin: { file: "sea3d-dolphin", depth: -0.3 }, fish: { file: "sea3d-fish", depth: -0.15 }, fish2: { file: "sea3d-fish2", depth: -0.15 } };
 const M3_VERT = `
-attribute vec3 aP; attribute vec4 aN; attribute vec2 aT;
+${EXPLORE.GLSL}attribute vec3 aP; attribute vec4 aN; attribute vec2 aT;
 uniform vec4 POS;     // x, z, heading x, heading z
 uniform vec4 BODY;    // length, swim phase, bend, depth below the surface
 uniform vec4 SHAD;    // shadow: offset x, z, 1 = shadow pass
@@ -1729,9 +1753,9 @@ void main(){
   float y = aP.z * len + BODY.w;
   wy = y;
   if (SHAD.z > .5) { p += SHAD.xy * (y - BODY.w + .6); y = BODY.w - .5; }
-  float Z = max(p.y, .3);
-  float u = .5 + p.x / (A * F * Z), v = HZ + (1. - y) / (F * Z);
-  gl_Position = vec4((u * 2. - 1.) * Z, (1. - v * 2.) * Z, (Z / 20. - 1.) * Z, Z);
+  vec2 e = toEye(p - EYE.xy);           // from where we are looking
+  float Z = e.y;
+  gl_Position = vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - y) / F, (Z / 20. - 1.) * Z, Z);
   vec3 N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   lit = clamp(dot(N, LIGHT), 0., 1.);
   t = aT;
@@ -1763,7 +1787,7 @@ const m3P = (() => {
   const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, M3_VERT)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, M3_FRAG)); gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   const u = { prog: p, aP: gl.getAttribLocation(p, "aP"), aN: gl.getAttribLocation(p, "aN"), aT: gl.getAttribLocation(p, "aT") };
-  ["POS", "BODY", "SHAD", "LIGHT", "S", "K", "CLIP", "TINT", "WCOL", "SHINE"].forEach((k) => (u[k] = gl.getUniformLocation(p, k)));
+  ["POS", "BODY", "SHAD", "LIGHT", "S", "K", "CLIP", "TINT", "WCOL", "SHINE", "EYE", "TURN"].forEach((k) => (u[k] = gl.getUniformLocation(p, k)));
   return u;
 })();
 const meshes = {};
@@ -1796,7 +1820,7 @@ function drawMesh3D(a, name, shadow, light, clip) {
   gl.bindBuffer(gl.ARRAY_BUFFER, M.uv); gl.enableVertexAttribArray(m3P.aT); gl.vertexAttribPointer(m3P.aT, 2, gl.UNSIGNED_SHORT, true, 0, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, M.idx);
   gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, M.tex); gl.uniform1i(m3P.S, 5);
-  gl.uniform4f(m3P.POS, a.x, a.z, a.vx / v, a.vz / v);
+  EXPLORE.set(gl, m3P); gl.uniform4f(m3P.POS, a.x, a.z, a.vx / v, a.vz / v);
   gl.uniform4f(m3P.BODY, a.len * (a.scale || 1), a.ph, sp.bend, a.depth !== undefined ? a.depth : MESH3D[name].depth);
   gl.uniform1f(m3P.CLIP, clip || 0); gl.uniform3fv(m3P.TINT, airTint);
   gl.uniform4f(m3P.WCOL, .13, .33, .37, 1.25); gl.uniform1f(m3P.SHINE, a.flash || 0);
@@ -1992,7 +2016,7 @@ addEventListener("pointermove", (e) => {
   const r = stage.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1 + EXT) return;
-  const qq = (y - HZ) * F, P = [(x - .5) * A * F / qq, 1 / qq];
+  const P = EXPLORE.seaAt(x, y);
   const now = performance.now() / 1000;
   if (now - lastDrop > 0.12) { lastDrop = now; drops.push([P[0], P[1], clock, 0.55]); if (drops.length > MAX_DROPS) drops.shift(); }
 });
@@ -2001,7 +2025,7 @@ addEventListener("pointerdown", (e) => {
   const r = stage.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (y <= HZ + 0.01 || x < 0 || x > 1 || y > 1 + EXT || e.target.closest(".controls") || e.target.closest(".moon-card") || spotAt(e)) return;
-  const qq = (y - HZ) * F; drops.push([(x - .5) * A * F / qq, 1 / qq, clock, 1.0]); if (drops.length > MAX_DROPS) drops.shift();
+  drops.push([...EXPLORE.seaAt(x, y), clock, 1.0]); if (drops.length > MAX_DROPS) drops.shift();
 });
 
 // ---------- weather: now and then a thunderstorm rolls in ----------
@@ -2390,7 +2414,8 @@ function placeMoon(weightsNow, stormLevel) {
   // the planet keeps to the moon's lower, inner side: right of it as they rise, under it at the top, left of it as they set
   { const a = (20 + 140 * Math.min(1, Math.max(0, t))) * Math.PI / 180; meeting.dx = PLANET_D * Math.cos(a); meeting.dy = PLANET_D * Math.sin(a); }
   if (superMoon.k > 0 || meeting.k > 0) clearOfNames();
-  const vis = up * (0.25 + 0.75 * Math.min(1, weightsNow[0] * 1.3 + 0.35 * (weightsNow[1] + weightsNow[3]))) * (1 - stormLevel);
+  let vis = up * (0.25 + 0.75 * Math.min(1, weightsNow[0] * 1.3 + 0.35 * (weightsNow[1] + weightsNow[3]))) * (1 - stormLevel);
+  if (EXPLORE.moved) { const at = EXPLORE.skyAt(moonPos.x, moonPos.y); if (at && Math.abs(at[0] - .5) < 3) { moonPos.x = at[0]; moonPos.y = at[1]; } else { moonPos.x = -9; vis = 0; } }
   const ox = OX, oy = OY;
   moonCanvas.style.transform = `translate(${ox + (moonPos.x * STAGE_W - moonR * 2) * scale}px, ${oy + (moonPos.y * STAGE_H - moonR * 2) * scale}px) scale(${scale * moonR / MOON_R})`;
   moonCanvas.style.opacity = vis.toFixed(3);
@@ -2851,6 +2876,7 @@ function frame(t) {
   const dt = Math.min(0.1, (t - last) / 1000); last = t; clock += dt; frameN++;
   if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
   if (frameN % 30 === 0) readControls();
+  EXPLORE.sea = codedSea() ? "code" : "paint"; EXPLORE.step(dt);
   // time of day
   if (mode === "now") target = localPhase();
   if (fast) target = (target + dt * 4 / 180) % 4;
@@ -2864,13 +2890,15 @@ function frame(t) {
   // a storm greys the sky; lightning lights it
   const greyed = (c) => { const g = (c[0] + c[1] + c[2]) / 3 * 0.5; const k2 = Math.max(st, storm.build * .45); return c.map((x, k) => x + ((g * [0.74, 0.92, 1.18][k]) - x) * k2 * 0.8 + fl * 60 * near); };
   const top = greyed(mixC(w, SKY_TOP)), mid = greyed(mixC(w, SKY_MID)), hz = greyed(mixC(w, SKY_HZ));
-  const sunGlowX = 0.80;
+  // the glow of dusk and of dawn, and the sun in it, stand in one place in the sky: turn away and they leave the view
+  const inSky = (u) => (EXPLORE.skyAt(u, HZ) || [-9])[0], sunGlowX = inSky(.80), dawnGlowX = inSky(.3);
   const rgb = (c) => `rgb(${c.map((x) => Math.round(x)).join(",")})`;
   skyBase.style.background =
     `radial-gradient(60% 40% at ${OX + sunGlowX * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,170,100,${(w[3] * 0.55).toFixed(3)}), rgba(255,170,100,0) 70%),` +
-    `radial-gradient(70% 45% at ${OX + .3 * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,190,170,${(w[1] * 0.45).toFixed(3)}), rgba(255,190,170,0) 70%),` +
+    `radial-gradient(70% 45% at ${OX + dawnGlowX * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,190,170,${(w[1] * 0.45).toFixed(3)}), rgba(255,190,170,0) 70%),` +
     `linear-gradient(to bottom, ${rgb(top.map((x) => x * (OY > 0 ? .78 : 1)))} 0px, ${rgb(top)} ${Math.max(0, OY)}px, ${rgb(mid)} ${OY + HZ * .62 * STAGE_H * scale}px, ${rgb(hz)} ${OY + HZ * STAGE_H * scale}px, ${rgb(hz)} 100%)`;
   document.getElementById("stars").style.opacity = (Math.pow(night, 1.3) * (1 - st)).toFixed(3);
+  EXPLORE.stars(night);
   const moonPath = placeMoon(w, st);
   placeSpots(); placeStars(w);
 
@@ -2878,6 +2906,7 @@ function frame(t) {
   const sp = phase;
   let sunShow = 0, sunY = 0;
   if (sp > 2.35 && sp < 3.45) { sunY = HZ - 0.30 * (3.32 - sp) / 0.97; sunShow = Math.min(1, (sp - 2.35) / 0.25) * (sp > 3.32 ? Math.max(0, 1 - (sp - 3.32) / 0.13) : 1); }
+  if (EXPLORE.moved) sunY = (EXPLORE.skyAt(.80, sunY) || [0, sunY])[1];
   const sunDir = [0, 1].map((k) => w[0] * SUN_DIR[0][k] + w[1] * SUN_DIR[1][k] + w[2] * SUN_DIR[2][k] + w[3] * SUN_DIR[3][k]);
   const sunC = mixC(w, SUN_COL), ambC = mixC(w, AMB_COL), haze = hz.map((x) => x / 255);
 
@@ -2885,7 +2914,7 @@ function frame(t) {
   cloudClock += dt * controls.cloudSpeed * (1 + st * 1.6);
   const ct = cloudClock + cloudSeed * 50;
   cgl.viewport(0, 0, cloudCanvas.width, cloudCanvas.height);
-  cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 ? 0.5 : 1);
+  EXPLORE.set(cgl, cu); cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 ? 0.5 : 1);
   cgl.uniform3fv(cu.SUNC, sunC); cgl.uniform3fv(cu.AMB, ambC); cgl.uniform3fv(cu.HAZE, haze);
   cgl.uniform2f(cu.SDIR, sunDir[0], sunDir[1]);
   cgl.uniform4f(cu.SUN, sunGlowX, sunY, sunShow * (1 - st), 0.016);
@@ -2916,7 +2945,7 @@ function frame(t) {
   drawSeaLayer();
 
   // world
-  if (SEAC && SEAC.on) SEAC.frame({ clock, quad: wgl.__quad, top, mid, sun: sunC, amb: ambC, height: worldCanvas.height / (1 + EXT) });
+  if (codedSea()) SEAC.frame({ clock, quad: wgl.__quad, top, mid, sun: sunC, amb: ambC, height: worldCanvas.height / (1 + EXT) });
   dropData.fill(0);
   drops.forEach((d, i) => dropData.set(d, i * 4));
   wgl.viewport(0, 0, worldCanvas.width, worldCanvas.height);
@@ -2935,7 +2964,8 @@ function frame(t) {
     wgl.uniform4f(wu.SBOX, SETTLE.box[0], SETTLE.box[1], SETTLE.box[2], SETTLE.box[3]);
     wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
     wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
-  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: 0, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale), isle: [OX + .275 * STAGE_W * scale, OX + .694 * STAGE_W * scale] }, moon: moonPos.vis >= .15 ? moonScreen() : null });   // tonight's sky events (sky-events.js)
+  const skyDX = Math.max(-9, Math.min(9, (EXPLORE.skyAt(.5, HZ) || [9])[0] - .5)) * STAGE_W * scale;   // the events keep their place in the sky too
+  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null });   // tonight's sky events (sky-events.js)
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
   wgl.uniform4f(wu.VBOX, villager.box[0], villager.box[1], villager.box[2], villager.box[3]);
@@ -2945,13 +2975,14 @@ function frame(t) {
     wgl.uniform4f(wu.BOXC, person.box[0], person.box[1], person.box[2], person.box[3]);
     wgl.uniform2f(wu.LOOK, person.look * person.look * (3 - 2 * person.look), person.ready); }
   wgl.uniform4f(wu.W, w[0], w[1], w[2], w[3]);
+  EXPLORE.set(wgl, wu); wgl.uniform1f(wu.DAWNX, dawnGlowX);
   if (TREE_MODE) {
     if (window.ISLAND_ZOOM || zoomWas) { applyView(); zoomWas = !!window.ISLAND_ZOOM; }
     let rainO = null;
     if (storm.rain) { let li = 0; for (let z = .5; z < 10; z += .5) li += rainAt(storm.rain, z) * .5;
       rainO = Object.assign({}, storm.rain, { wet: storm.wet, veilIsl: 1 - Math.exp(-li * .09) }); }
     else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
-    if (window.TREE) TREE.frame({ opening, mirror: SEAC && SEAC.on ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
+    if (window.TREE) TREE.frame({ opening, mirror: codedSea() ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H });
   }
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
