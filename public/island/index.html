@@ -629,6 +629,7 @@ float density(vec2 P, vec2 w, float detail){
   float c = mix(.66, .40, mix(COV, 1.02, STORM));
   return smoothstep(c, c + .17, n + .05*n2(P*7.));
 }
+#ifdef VOLSKY
 // ---- the storm as a real cloud (?stormsky=code): a slab of cloud in the world, moving over the camera, marched through
 // along each line of sight. Its shape comes from a small block of 3D noise (N3, 64 slices laid out 8 x 8); its light from
 // marching again towards the sun and towards the open sky at its nearer edge, so it shadows itself.
@@ -727,6 +728,7 @@ vec4 volSky(vec2 v, float day){
   col += vec3(.62, .68, .95) * FLASH.z * exp(-fl * 3.5) * (1. - tr) * .5;
   return vec4(col, 1. - tr);
 }
+#endif
 // ----
 void main(){
   float h = HZ - v.y;
@@ -846,10 +848,13 @@ void main(){
   // scud races under the lip. Then the lip sweeps overhead and the sky is the dark rain base, until the back edge
   // opens at the horizon. It is solid all the way: nothing behind it (moon, stars) shows through.
   float cleared = 0.;
+#ifdef VOLSKY
   if (CODE > .5) {
     vec4 cs = volSky(v, day2);
     outc = outc * (1. - cs.a) + cs.rgb; outa = outa + cs.a * (1. - outa);
-  } else if (SKYP.z > .5 && SKYP.x > .001) {
+  } else
+#endif
+  if (SKYP.z > .5 && SKYP.x > .001) {
     float t = SKYP.w, g = SKYP.y;                                // g: how near it is (1 = the shelf fills the sky)
     float heavy = smoothstep(.15, 1.1, g), over = smoothstep(1., 5., g);
     float gx = max(1., pow(g, .55));                             // once it fills the sky it widens too, looming over us
@@ -1411,53 +1416,55 @@ const cloudCanvas = document.getElementById("clouds");
 const worldCanvas = document.getElementById("world");
 const cgl = makeGL(cloudCanvas), wgl = makeGL(worldCanvas);
 if (!cgl || !wgl) { document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:40%;width:100%;text-align:center'>This preview needs WebGL.</p>"); return; }
-const cu = program(cgl, CLOUD_FRAG, `attribute vec2 p; varying vec2 v; uniform float VEXT; void main(){ v = vec2(p.x*.5+.5, (.5-p.y*.5) * (1. + VEXT) - VEXT); gl_Position = vec4(p,0.,1.); }`);   // VEXT: how far the layer reaches above the painting's top, in painting heights
-const stormSky = { ready: 0, amount: 0, near: .01 };
 const codeSky = params.get("stormsky") === "code";
+// the coded storm's part of the shader is only compiled when it is asked for, so the ordinary page loads as it always did
+const cu = program(cgl, (codeSky ? "#define VOLSKY\n" : "") + CLOUD_FRAG, `attribute vec2 p; varying vec2 v; uniform float VEXT; void main(){ v = vec2(p.x*.5+.5, (.5-p.y*.5) * (1. + VEXT) - VEXT); gl_Position = vec4(p,0.,1.); }`);   // VEXT: how far the layer reaches above the painting's top, in painting heights
+const stormSky = { ready: 0, amount: 0, near: .01 };
 // a block of 3D noise that repeats in every direction, for the coded storm: r billows (smooth noise carved by cells),
-// g finer cells, b coarse cells, a smooth. 64 slices of 64 x 64 laid out 8 x 8. Built a few slices at a time.
+// g finer cells, b coarse cells, a smooth. 64 slices of 64 x 64 laid out 8 x 8. Drawn once by the graphics chip, in a
+// few milliseconds, the first time a storm needs it (building it in JavaScript held a phone up for seconds).
 const volNoise = { ready: 0 }; let volWas = false, volFrame = 0;
 // where the coded cloud is: its leading edge reaches us at t .46, its back edge at .94 (distances in cloud-base heights)
 function volZ(t) { return [t < .46 ? 205 * Math.pow(.46 - t, 1.6) - .03 : -.03 - (t - .46) * 60, t < .94 ? 205 * Math.pow(.94 - t, 1.6) : -(t - .94) * 60]; }
+const VOL_NOISE_FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+vec3 h33(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+float perlin(vec3 x, float P){ x *= P; vec3 i = floor(x), f = x - i, u = f * f * f * (f * (f * 6. - 15.) + 10.); float r = 0.;
+  for (int k = 0; k < 8; k++) { vec3 o = vec3(mod(float(k), 2.), mod(floor(float(k) / 2.), 2.), floor(float(k) / 4.));
+    vec3 g = normalize(h33(mod(i + o, P) + P * 7.13) * 2. - 1.), w = mix(1. - u, u, o);
+    r += dot(g, f - o) * w.x * w.y * w.z; }
+  return r * .87 + .5; }
+float worley(vec3 x, float P){ x *= P; vec3 i = floor(x), f = x - i; float m = 9.;
+  for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) { vec3 o = vec3(float(a), float(b), float(c));
+    vec3 q = o + h33(mod(i + o, P) + P * 3.7) - f; m = min(m, dot(q, q)); }
+  return 1. - min(1., sqrt(m)); }
+void main(){
+  vec2 st = gl_FragCoord.xy / 512., cell = floor(st * 8.), l = fract(st * 8.);
+  vec3 p = vec3((l * 64. - .5) / 63., (cell.x + cell.y * 8.) / 64.);            // the last texel of a slice repeats the first, so the block tiles
+  float pf = clamp(perlin(p, 4.) * .55 + perlin(p, 8.) * .30 + perlin(p, 16.) * .15, 0., 1.);
+  float w4 = worley(p, 4.), w8 = worley(p, 8.), w16 = worley(p, 16.), w32 = worley(p, 32.);
+  float wf = (w4 * .625 + w8 * .25 + w16 * .125) * .55;
+  gl_FragColor = vec4(clamp(wf + pf * (1. - wf), 0., 1.), w8 * .625 + w16 * .25 + w32 * .125, w4,
+    clamp(perlin(p, 2.) * .6 + perlin(p, 4.) * .28 + perlin(p, 8.) * .12, 0., 1.));
+}`;
 function makeVolNoise() {
-  const N = 64, out = new Uint8Array(512 * 512 * 4);
-  let sd = 1234567; const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const grads = (P) => { const g = new Float32Array(P * P * P * 3); for (let i = 0; i < P * P * P; i++) { const a = rnd() * 6.2832, z = rnd() * 2 - 1, r = Math.sqrt(1 - z * z); g[i * 3] = r * Math.cos(a); g[i * 3 + 1] = r * Math.sin(a); g[i * 3 + 2] = z; } return g; };
-  const pts = (P) => { const g = new Float32Array(P * P * P * 3); for (let i = 0; i < g.length; i++) g[i] = rnd(); return g; };
-  const G = { 2: grads(2), 4: grads(4), 8: grads(8), 16: grads(16) }, W = { 4: pts(4), 8: pts(8), 16: pts(16), 32: pts(32) };
-  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
-  const perlin = (x, y, z, P) => { const g = G[P]; x *= P; y *= P; z *= P; const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz, u = fade(fx), v = fade(fy), w = fade(fz);
-    const d = (dx, dy, dz) => { const i = ((((iz + dz) % P) * P + (iy + dy) % P) * P + (ix + dx) % P) * 3; return g[i] * (fx - dx) + g[i + 1] * (fy - dy) + g[i + 2] * (fz - dz); };
-    const l = (a, b, t) => a + (b - a) * t;
-    return l(l(l(d(0, 0, 0), d(1, 0, 0), u), l(d(0, 1, 0), d(1, 1, 0), u), v), l(l(d(0, 0, 1), d(1, 0, 1), u), l(d(0, 1, 1), d(1, 1, 1), u), v), w) * .87 + .5; };
-  const worley = (x, y, z, P) => { const g = W[P]; x *= P; y *= P; z *= P; const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let m = 9;
-    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const cx = ix + dx, cy = iy + dy, cz = iz + dz, i = ((((cz + P) % P) * P + (cy + P) % P) * P + (cx + P) % P) * 3;
-      const ex = cx + g[i] - x, ey = cy + g[i + 1] - y, ez = cz + g[i + 2] - z, q = ex * ex + ey * ey + ez * ez; if (q < m) m = q; }
-    return 1 - Math.min(1, Math.sqrt(m)); };
-  let zi = 0;
-  const some = () => {
-    const end = Math.min(N, zi + 4);
-    for (; zi < end; zi++) { const ox = (zi % 8) * N, oy = (zi >> 3) * N, z = zi / N;
-      for (let yi = 0; yi < N; yi++) for (let xi = 0; xi < N; xi++) { const x = xi / N, y = yi / N;
-        const pf = Math.min(1, Math.max(0, (perlin(x, y, z, 4) * .55 + perlin(x, y, z, 8) * .30 + perlin(x, y, z, 16) * .15)));
-        const w4 = worley(x, y, z, 4), w8 = worley(x, y, z, 8), w16 = worley(x, y, z, 16), w32 = worley(x, y, z, 32);
-        const wf = w4 * .625 + w8 * .25 + w16 * .125;
-        const o = ((oy + yi) * 512 + ox + xi) * 4;
-        out[o] = 255 * Math.min(1, Math.max(0, wf * .55 + pf * (1 - wf * .55)));     // billows
-        out[o + 1] = 255 * (w8 * .625 + w16 * .25 + w32 * .125);
-        out[o + 2] = 255 * w4;
-        out[o + 3] = 255 * Math.min(1, Math.max(0, perlin(x, y, z, 2) * .6 + perlin(x, y, z, 4) * .28 + perlin(x, y, z, 8) * .12)); } }
-    if (zi < N) { setTimeout(some, 0); return; }
-    const gl = cgl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + 3); gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
-    gl.useProgram(cu.__prog); gl.uniform1i(cu.N3, 3); volNoise.ready = 1;
-  };
-  some();
+  const gl = cgl, gen = program(gl, VOL_NOISE_FRAG), blend = gl.isEnabled(gl.BLEND);
+  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + 3); gl.bindTexture(gl.TEXTURE_2D, t);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 512, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  if (ok) { gl.disable(gl.BLEND); gl.viewport(0, 0, 512, 512); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); if (blend) gl.enable(gl.BLEND); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteProgram(gen.__prog);
+  gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+  gl.useProgram(cu.__prog); gl.enableVertexAttribArray(cu.__loc); gl.vertexAttribPointer(cu.__loc, 2, gl.FLOAT, false, 0, 0);
+  gl.uniform1i(cu.N3, 3); volNoise.ready = ok ? 1 : -1;
 }
-if (codeSky) makeVolNoise();
 // how near the storm has come: it grows out of the horizon, creeps for a long while, then rushes overhead
 // (anything coming straight at you does that: its size goes as one over its distance). 1 = the shelf fills the sky.
 function stormNear(t) { const k = Math.min(1, Math.max(0, t / .06)), u = Math.min(1, Math.max(0, t / .46)); return Math.min(9, .16 * k * k * (3 - 2 * k) * Math.exp(4.03 * Math.pow(u, 1.6))); }   // it gathers pace, but never whips past
@@ -2302,7 +2309,7 @@ if (stormyDay) beginStorm(rand(60, 240), 0, 0, KIND_NAMES[Math.floor(rnd(dayNumb
 if (params.has("storm")) { const st0 = parseFloat(params.get("storm")); beginStorm(0.3, isNaN(st0) ? 200 : 1e6, isNaN(st0) ? 0.42 : st0, params.get("kind") || "thunder"); }   // ?storm=0.6 holds that moment of a storm
 let previewKind = Math.floor(Math.random() * 4);
 function toggleStorm() {
-  if (storm.t >= 0 && storm.t < 1) { storm.t = Math.max(storm.t, .8); }      // hurry it on its way
+  if (storm.t >= 0 && storm.t < 1 && clock >= (storm.startAt || 0)) { storm.t = Math.max(storm.t, .8); }      // hurry it on its way (a storm that is only booked for later today is not one to hurry: play this one from its start)
   else { const k = KIND_NAMES[previewKind++ % KIND_NAMES.length]; beginStorm(clock, { squall: 180, downpour: 250, shower: 170, thunder: 220 }[k], .05, k); }   // the preview still runs quicker than a real one, but slowly enough to watch the cloud work, and a different kind each time
 }
 // the rain band at time t, as distances from us: front, back, how hard it rains now, the wind
@@ -3123,8 +3130,9 @@ function frame(t) {
   const ct = cloudClock + cloudSeed * 50;
   cgl.viewport(0, 0, cloudCanvas.width, cloudCanvas.height);
   cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 || (codeSky && small) ? 0.5 : 1); cgl.uniform1f(cu.VEXT, cloudExt); cgl.uniform1f(cu.CODE, codeSky ? 1 : 0);
+  if (codeSky && storm.t >= 0 && clock >= (storm.startAt || 0) - 5 && !volNoise.ready) makeVolNoise();
   if (codeSky) { const t = stormSky.t || 0, on = storm.t >= 0 && t > 0 && t < 1, [zF, zB] = volZ(t), k = Math.min(1, Math.max(0, (t - .46) / .14)), kk = k * k * (3 - 2 * k);
-    cgl.uniform4f(cu.VOL, zF, zB, on && volNoise.ready ? 1 : 0, zF * (1 - kk) + (zB - 24) * kk); }
+    cgl.uniform4f(cu.VOL, zF, zB, on && volNoise.ready > 0 ? 1 : 0, zF * (1 - kk) + (zB - 24) * kk); }
   cgl.uniform3fv(cu.SUNC, sunC); cgl.uniform3fv(cu.AMB, ambC); cgl.uniform3fv(cu.HAZE, haze);
   cgl.uniform2f(cu.SDIR, sunDir[0], sunDir[1]);
   cgl.uniform4f(cu.SUN, sunGlowX, sunY, sunShow * (1 - st), 0.016);
