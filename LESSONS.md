@@ -6,8 +6,8 @@ Format: `### title (YYYY-MM-DD)`, then `- **Rule:** …` and `- **Tell:** …`.
 
 ## Factory
 
-### One review, one verify pass, then back to the planner (2026-12-12)
-- **Rule:** No PR gets a third review, from any author, threads included. Still blocked after the verify pass: close it and send it back to the planner.
+### Review rounds end (2026-12-12)
+- **Rule:** A PR that keeps getting blocked goes back to the planner, not into another round. How many blocked heads, and what the author does then: docs/factory/BOUNDARY.md, "Way out".
 - **Tell:** One PR collected 217 verdicts, 160 of them BLOCK.
 
 ### The planner runs daily, plus a cheap top-up (2026-11-27)
