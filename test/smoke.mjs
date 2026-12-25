@@ -19,6 +19,7 @@ const scenes = [CODED_SEA, NIGHT, ADVANCE, PAINTED_SEA]
 const nightLooks = {
   launch: {},
   rollout: { drawn: rocketWaits },
+  spacecraft: { drawn: craftShows },
   supermoon: { lit: "moonGlow", dark: "the supermoon never lit up" },
   conjunction: { lit: "moonPlanet", dark: "the planet never showed beside the moon" },
 }
@@ -126,6 +127,36 @@ async function rocketWaits(page) {
       if (!(rocket.right < rocket.isle[0] || rocket.left > rocket.isle[1])) return `the rocket is behind the island ${at} (${JSON.stringify(rocket)})`
     } finally { await page.setViewportSize(size) }
   }
+}
+
+// A craft in space is painted in solid colour on the canvas behind the island (a kind without a look of its own is a glint, which
+// paints nothing there), clear of the projects' names, and opens its own card. By day and in a full storm nothing is painted and
+// nothing answers. All in one go: between two calls the page's own frames bring its own night back.
+async function craftShows(page) {
+  const seen = await page.evaluate(() => {
+    const SKY = window.SKYEVENTS
+    const look = (night, storm) => {
+      for (let i = 0; i < 80; i++) SKY.frame({ dt: 0.1, night, storm })
+      let answers = 0
+      for (let y = 0; y < innerHeight; y += 12) for (let x = 0; x < innerWidth; x += 12) if (SKY.at(x, y)) answers++
+      return { ...window.paintedOn(".skyev-back"), answers }
+    }
+    const night = look(1, 0)
+    if (!night.n) return { night }
+    const over = [...document.querySelectorAll(".pstar .hit, .pstar .pname, .wordmark")].filter((e) => {
+      const r = e.getBoundingClientRect()
+      return r.width && r.left < night.right && r.right > night.left && r.top < night.bottom && r.bottom > night.top
+    }).map((e) => e.closest(".pstar")?.dataset.name || "the wordmark")
+    const x = (night.left + night.right) / 2, y = (night.top + night.bottom) / 2
+    document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: x, clientY: y }))
+    SKY.frame({ dt: 0.1, night: 1, storm: 0 })
+    const card = document.querySelector(".skyev-card.open h3")?.textContent || "no card"
+    return { night, over, card, hidden: { "by day": look(0, 0), "in a full storm": look(1, 1) } }
+  })
+  if (seen.night.n < 800) return `no craft is drawn (${seen.night.n} solid pixels)`
+  if (seen.over.length) return `the craft is over ${seen.over.join(" and ")}`
+  if (seen.card !== "News from a spacecraft") return `pointing at the craft opens: ${seen.card}`
+  for (const [when, { any, answers }] of Object.entries(seen.hidden)) if (any || answers) return `the craft still shows ${when} (${any} pixels, answers at ${answers} places)`
 }
 
 // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The

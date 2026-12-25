@@ -59,6 +59,7 @@ anything smaller or seasonal (`notable`). A rocket is a `launch` or a `rollout`,
 | `supermoon` | the scene's own moon: about twice the size, full, with a warm glow and a brighter path on the water; its card opens with the event | none (it is wherever the moon is) |
 | `conjunction` | with `"moon"` in `bodies`: the planet, bright and in its own colour, right beside the scene's own moon; the moon's card opens with the event. Two planets: a faint glint for now | Moon and planet: none (it is wherever the moon is). Two planets: `at: [x, y]` |
 | `advance` | for a big advance in technology, civilisation or society: a striped hot-air balloon riding quietly in the open sky, by day and by night, when it glows from inside. Hover or tap it. Still with reduced motion | `at: [x, y]`, where it would like to be (default `[0.72, 0.56]`); it settles in the nearest place clear of the names, the buttons, the pads and the island |
+| `spacecraft` | for news from a craft already out in space, a probe, telescope, station or lander that has done something: a small craft with a dish and panels drifting among the stars, now and then sending a faint signal. It is one general craft, never a portrait of the one in the news, so the title must name it. Hover or tap it. Still with reduced motion. A rocket going up is a `launch` or `rollout`; something to go outside and see pass over is an `iss-pass`; a machine on the ground is an `advance` or a plain kind | `at: [x, y]`, where it would like to be (default `[0.36, 0.42]`); it settles in the nearest place clear of the names, the buttons, the moon, the pads and the other events |
 | anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`...) | a faint glint, hover or tap for the blurb (own looks to come) | `at: [x, y]`, where it would like to be; it settles in the nearest place clear of the names, the buttons, the pads, the moon and the other events |
 
 `bodies` is exactly two of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, in lower case. Every `conjunction` must carry it: it alone
@@ -81,7 +82,7 @@ Whether a kind shows by day is set where its look is defined (`day: true` in `KI
 A look that belongs to something the host already draws (the moon) asks `SKYEVENTS.event("supermoon")` or
 `SKYEVENTS.event("conjunction", "moon")` each frame: the event that is on now, or null.
 
-Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `rollout`, `advance`, `supermoon`, `conjunction`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
+Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `rollout`, `advance`, `spacecraft`, `supermoon`, `conjunction`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
 
 ## The scout
 - `BRIEF.md` holds the taste, in keeda's words. Edit it to tune what gets picked.

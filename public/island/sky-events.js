@@ -15,9 +15,9 @@
  * sky.isle is optional: [x0, x1] of the island at the horizon in CSS px, so a launch pad can stand beside it.
  *
  * moon is optional too: [x, y, r], so the moon and an event beside it never both answer one tap (see at).
- * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, in the clear place nearest to where the scout put it, so the
+ * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), "spacecraft" (news from a craft already in space), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, in the clear place nearest to where the scout put it, so the
  * scout can add new kinds before they get their own look.
- * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance) forces a demo, ?noskyevents turns it off.
+ * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance, spacecraft) forces a demo, ?noskyevents turns it off.
  */
 (() => {
   "use strict";
@@ -104,6 +104,29 @@
   // A look belongs to the night unless it says `day: true` here. Drawing, hover, taps and open cards all ask seen(),
   // so a kind can't show by day without answering, or answer without showing.
   const seen = (l) => (l.k.day ? S.open : S.vis);
+  // A look that hangs in open sky finds its own clear place there (findBerth) and drifts about it. It says how much room it needs:
+  // `box`, its half width and height as parts of its size, `full`, its size where there is room, `sway`, how far it drifts,
+  // `moon`, how much it minds being over the moon, and `stone`, the same for being behind the tall stone.
+  const SETTLES = {
+    behind: true,
+    settle(l, at) { l.anchor = [clamp(+at[0], .04, .96), clamp(+at[1], .02, .9)]; l.at = null; l.show = 1; l.look = 0; },
+    step(l, dt, vis, sky) {
+      const key = skyKey(sky), now = performance.now();
+      if (!l.at || l.key !== key) { l.at = findBerth(l, sky); l.key = key; l.next = null; }      // a new screen: no old place to leave from
+      else if (!l.next && now - l.look > 1000) {      // something came to where it is (a launch went live, the moon rose): fade over to a clear spot
+        l.look = now;
+        if (berthCost(this, l.at, keepouts(l, sky), 2)) { const to = findBerth(l, sky); if (Math.hypot(to.x - l.at.x, to.y - l.at.y) > 12) l.next = to; }
+      }
+      l.show = clamp(l.show + (l.next ? -dt : dt) / 1.2, 0, 1);
+      if (l.next && !l.show) { l.at = l.next; l.next = null; }
+    },
+    near(l, x, y) { return !!l.at && l.show > .3 && Math.hypot(x - this.spot(l)[0], y - this.spot(l)[1]) < Math.max(30, l.at.h * .55); },
+    spot(l, sky, still) {      // it drifts a few pixels either way (`sway`); its card belongs to the middle of that
+      if (!l.at) return toPx(l.a, sky);
+      const t = reduced || still ? 0 : performance.now() / 1000;
+      return [l.at.x + this.sway[0] * Math.sin(t * .23), l.at.y + this.sway[1] * Math.sin(t * .31)];
+    },
+  };
   const KINDS = {
     "meteor-shower": {
       init(l) {
@@ -201,29 +224,17 @@
     },
     // a big advance for people is nothing to do with the night: a hot-air balloon hangs in the open sky, and glows after dark
     advance: {
-      day: true, behind: true,
-      init(l) {
-        const a = (l.ev.scene && l.ev.scene.at) || [0.72, 0.56];      // where it would like to be; it settles in the nearest clear sky
-        l.anchor = [clamp(+a[0], .04, .96), clamp(+a[1], .02, .9)];
-        l.at = null; l.show = 1; l.look = 0;
-      },
-      step(l, dt, vis, sky) {
-        const key = skyKey(sky), now = performance.now();
-        if (!l.at || l.key !== key) { l.at = findBerth(l, sky); l.key = key; l.next = null; }      // a new screen: no old place to leave from
-        else if (!l.next && now - l.look > 1000) {      // something came to where it is (a launch went live, the moon rose): fade over to a clear spot
-          l.look = now;
-          if (berthCost(l.at, keepouts(l, sky), sky, 2)) { const to = findBerth(l, sky); if (Math.hypot(to.x - l.at.x, to.y - l.at.y) > 12) l.next = to; }
-        }
-        l.show = clamp(l.show + (l.next ? -dt : dt) / 1.2, 0, 1);
-        if (l.next && !l.show) { l.at = l.next; l.next = null; }
-      },
+      ...SETTLES, day: true, box: [.37, .5], sway: [5, 4], moon: 10, stone: 0,
+      full: (sky) => clamp(Math.min(sky.h * .21, sky.w * .18), 48, 120),
+      init(l) { this.settle(l, (l.ev.scene && l.ev.scene.at) || [0.72, 0.56]); },      // where it would like to be; it settles in the nearest clear sky
       draw(l, ctx, vis, sky) { drawBalloon(ctx, l, this.spot(l, sky), vis * l.show); },
-      near(l, x, y) { return !!l.at && l.show > .3 && Math.hypot(x - this.spot(l)[0], y - this.spot(l)[1]) < Math.max(30, l.at.h * .55); },
-      spot(l, sky, still) {      // it rides the air a few pixels either way; its card belongs to the middle of that
-        if (!l.at) return toPx(l.a, sky);
-        const t = reduced || still ? 0 : performance.now() / 1000;
-        return [l.at.x + 5 * Math.sin(t * .23), l.at.y + 4 * Math.sin(t * .31)];
-      },
+    },
+    // news from a craft already out in space: one general craft among the stars, a picture of none in particular
+    spacecraft: {
+      ...SETTLES, box: [.5, .46], sway: [9, 6], moon: 1000, stone: 1,
+      full: (sky) => clamp(Math.min(sky.h * .27, sky.w * .25), 72, 132),
+      init(l) { this.settle(l, (l.ev.scene && l.ev.scene.at) || [0.36, 0.42]); },
+      draw(l, ctx, vis, sky) { drawCraft(ctx, l, this.spot(l, sky), vis * l.show); },
     },
   };
   // the scene's own moon is the event: the host asks event("supermoon") or event("conjunction", "moon") each frame, and wears the look and the words itself
@@ -443,7 +454,7 @@
 
   // ---------- a clear place in the sky ----------
   const skyKey = (sky) => [sky.x, sky.y, sky.w, sky.h].map(Math.round).join();
-  // What a balloon or a glint keeps clear of, as [x0, y0, x1, y1, weight]: names, buttons and pads weigh most, then other things to tap, then the island.
+  // What a look that settles keeps clear of, as [x0, y0, x1, y1, weight]: names, buttons and pads weigh most, then other things to tap, then the island.
   function keepouts(l, sky) {
     const out = [], hz = sky.y + sky.h, add = (x0, y0, x1, y1, w) => out.push([x0, y0, x1, y1, w]);
     for (const e of document.querySelectorAll(".pstar .hit, .pstar .pname, .pstar .pline, .wordmark, .mywork, .local-time, .sound, .fleet-pill, .controls")) {
@@ -454,15 +465,16 @@
       if (o.k === KINDS.launch || o.k === KINDS.rollout) {
         const f = o.k.pad ? o.k.pad(o, sky) : flight(o, sky); add(f.px - Math.max(46, f.size), hz - Math.max(90, f.size * 1.8), f.px + Math.max(46, f.size), hz, 1000);
         for (let i = 1; f.at && i <= 12; i++) { const [x, y] = f.at(i / 12); add(x - 22, y - 22, x + 22, y + 22, 10); }
-      } else if (o.k === GLINT || o.k === KINDS.advance) {      // where it settled, or is on its way to; one that has yet to settle on this screen will keep clear by itself
+      } else if (o.k === GLINT || o.k.box) {      // where it settled, or is on its way to; one that has yet to settle on this screen will keep clear by itself
         const glint = o.k === GLINT, to = o.next || o.at;
         if (!to || o.key !== (glint ? innerWidth + "," + innerHeight : skyKey(sky))) continue;
-        const [x, y] = glint ? toPx(to, sky) : [to.x, to.y], q = glint ? TAP + 6 : Math.max(30, to.h * .55) + 5; add(x - q, y - q, x + q, y + q, 1000);
+        const [x, y] = glint ? toPx(to, sky) : [to.x, to.y], q = glint ? TAP + 6 : Math.max(30, to.h * .55) + o.k.sway[0]; add(x - q, y - q, x + q, y + q, 1000);
       } else { const [x, y] = toPx(o.a, sky); add(x - 74, y - 74, x + 74, y + 74, 1000); }
     }
-    if (S.moon) { const [x, y, r] = S.moon, q = l.k === GLINT ? Math.max(r, 22) : r; add(x - q, y - q, x + q, y + q, 10); }
+    if (S.moon) { const [x, y, r] = S.moon, q = l.k === GLINT ? Math.max(r, 22) : r; add(x - q, y - q, x + q, y + q, l.k.moon || 10); }
     const [i0, i1] = sky.isle || [0, 0], iw = i1 - i0;
     if (iw > 0) { add(i0, hz - iw * .24, i1, hz, 1); add(i0 + iw * .15, hz - iw * .62, i0 + iw * .55, hz, 1); }      // the rock, and the tree on it
+    if (iw > 0 && l.k.stone) add(i0 + iw * .5, hz - iw * .44, i0 + iw * .8, hz, l.k.stone);
     return out;
   }
   // For a glint, everything but the island is out of bounds for its whole tap circle; the island only makes a place less wanted.
@@ -478,25 +490,27 @@
     }
     return best;
   }
-
-  // ---------- a hot-air balloon ----------
-  const berthCost = (at, keep, sky, gap) => {
-    const hw = at.h * .37 + 5 + gap, hh = at.h * .5 + 4 + gap;
+  // For a look with a size: how much of the box it needs is taken, by weight.
+  const room = (k, h) => [h * k.box[0] + k.sway[0], h * k.box[1] + k.sway[1]];      // half the width and height it takes up, drift included
+  const berthCost = (k, at, keep, gap) => {
+    const [w, h] = room(k, at.h), hw = w + gap, hh = h + gap;
     return keep.reduce((sum, [x0, y0, x1, y1, w]) => sum + w * Math.max(0, Math.min(at.x + hw, x1) - Math.max(at.x - hw, x0)) * Math.max(0, Math.min(at.y + hh, y1) - Math.max(at.y - hh, y0)), 0);
   };
-  function findBerth(l, sky) {      // the clear place nearest to where it would like to be; on a crowded screen a smaller balloon, then the least bad place
-    const keep = keepouts(l, sky), [wx, wy] = toPx(l.a, sky), full = clamp(Math.min(sky.h * .21, sky.w * .18), 48, 120);
+  function findBerth(l, sky) {      // the clear place nearest to where it would like to be; on a crowded screen a smaller size, then the least bad place
+    const keep = keepouts(l, sky), [wx, wy] = toPx(l.a, sky), full = l.k.full(sky);
     let best = null, least = Infinity;
     for (const k of [1, .85, .7]) {
-      const h = full * k, mx = h * .37 + 12, my = h * .5 + 8;
+      const h = full * k, [hw, hh] = room(l.k, h), mx = hw + 7, my = hh + 4;
       for (let y = sky.y + my; y <= sky.y + sky.h - my; y += 8) for (let x = sky.x + mx; x <= sky.x + sky.w - mx; x += 8) {
-        const at = { x, y, h }, c = berthCost(at, keep, sky, 10) * 1e3 + Math.hypot(x - wx, y - wy);
+        const at = { x, y, h }, c = berthCost(l.k, at, keep, 10) * 1e3 + Math.hypot(x - wx, y - wy);
         if (c < least) { least = c; best = at; }
       }
       if (best && least < 1e3 + sky.w) break;
     }
     return best || { x: wx, y: wy, h: full };
   }
+
+  // ---------- a hot-air balloon ----------
   // The picture, by day and lit from inside; drawn once per size and then only copied. 1 unit is its height, 0,0 the top.
   const balloons = {};
   function balloonPic(px, lit) {
@@ -539,6 +553,56 @@
     if (n) { ctx.globalAlpha = a * n; ctx.drawImage(balloonPic(px, true), -h / 2, -h / 2, h, h); }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = "lighter";
     blob(ctx, "255,190,96", 0, h * .27, h * .17, (.25 + .75 * burn) * (.25 + .75 * n) * a);
+    ctx.restore();
+  }
+
+  // ---------- a spacecraft ----------
+  // The picture, sunlit from the upper left; drawn once per size and then only copied. 1 unit is its size, 0,0 its middle: a dish on
+  // top, a foil-wrapped body, a panel on either side and an instrument boom below.
+  const DISH = [0, -.17], FEED = [0, -.345], TILT = .4;
+  let craft = null;
+  function craftPic(px) {
+    if (craft && craft.width === px) return craft;
+    const c = document.createElement("canvas"); c.width = c.height = px;
+    const g = c.getContext("2d"); g.scale(px, px); g.translate(.5, .5); g.lineCap = g.lineJoin = "round";
+    const fade = (x0, y0, x1, y1, stops) => { const q = g.createLinearGradient(x0, y0, x1, y1); stops.forEach((col, i) => q.addColorStop(i / (stops.length - 1), col)); return q; };
+    const shape = (pts, fill) => { g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.closePath(); g.fillStyle = fill; g.fill(); };
+    const rod = (pts, w, col) => { g.beginPath(); pts.forEach(([x, y]) => g.lineTo(x, y)); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
+    rod([[.02, .1], [.05, .4]], .014, "#c3cbdb"); shape([[.026, .385], [.076, .377], [.084, .43], [.034, .438]], "#e9edf6");      // the boom
+    for (const d of [-1, 1]) {
+      const at = (u, v) => [d * (.15 + .33 * u), (v - .5) * .19 - .025 * u * d];      // u along the panel, v across it
+      rod([[d * .07, 0], at(0, .5)], .018, "#aab4c8");
+      shape([at(0, 0), at(1, 0), at(1, 1), at(0, 1)], d < 0 ? fade(-.48, -.1, -.15, .1, ["#7fb0f2", "#3867b4", "#27488c"]) : fade(.15, -.1, .48, .1, ["#4b80d0", "#2c539c", "#1d3873"]));
+      for (let i = 1; i < 4; i++) rod([at(i / 4, 0), at(i / 4, 1)], .006, "rgba(208,226,255,.75)");
+      rod([at(0, .5), at(1, .5)], .006, "rgba(208,226,255,.75)");
+      rod([at(0, 0), at(1, 0), at(1, 1), at(0, 1), at(0, 0)], .01, "#d5dff0");
+    }
+    shape([[-.085, -.1], [.04, -.1], [.04, .12], [-.085, .12]], fade(-.085, -.1, .04, .12, ["#ffe9ae", "#eab755", "#b97a2a"]));      // the body, its lit side and its shaded one
+    shape([[.04, -.1], [.09, -.075], [.09, .1], [.04, .12]], fade(.04, 0, .09, 0, ["#8a5a22", "#5a3a1a"]));
+    for (const [x0, y0, x1, y1] of [[-.085, -.03, -.02, -.055], [-.02, -.055, .04, -.02], [-.085, .06, -.03, .03], [-.03, .03, .04, .065], [-.03, .03, -.02, -.055]]) rod([[x0, y0], [x1, y1]], .006, "rgba(255,246,214,.6)");      // creases in the foil
+    const [dx, dy] = DISH;
+    g.beginPath(); g.moveTo(dx - .175, dy); g.bezierCurveTo(dx - .12, dy + .115, dx + .12, dy + .115, dx + .175, dy); g.fillStyle = fade(dx - .17, 0, dx + .17, 0, ["#f4f6fb", "#b9c2d3", "#68738c"]); g.fill();
+    g.beginPath(); g.ellipse(dx, dy, .175, .058, 0, 0, Math.PI * 2); g.fillStyle = fade(dx - .17, 0, dx + .17, 0, ["#a4aec2", "#e3e8f2", "#ffffff"]); g.fill();
+    g.strokeStyle = "#ffffff"; g.lineWidth = .01; g.stroke();
+    for (const x of [-.12, .12, .02]) rod([[dx + x, dy + (x === .02 ? .045 : -.01)], FEED], .008, "#dfe5f0");      // the feed, held over the dish
+    g.beginPath(); g.arc(FEED[0], FEED[1], .02, 0, Math.PI * 2); g.fillStyle = "#ffffff"; g.fill();
+    return (craft = c);
+  }
+  function drawCraft(ctx, l, [x, y], a) {
+    if (a < .004) return;
+    const h = l.at.h, t = reduced ? 0 : performance.now() / 1000, hot = S.hover === l || S.pinned === l ? 1.4 : 1;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter"; blob(ctx, "150,186,255", x, y, h * .85, .2 * a * hot); ctx.globalCompositeOperation = "source-over";      // a little light around it, so it stands off the stars
+    ctx.translate(x, y); ctx.rotate(TILT + .07 * Math.sin(t * .17));
+    ctx.globalAlpha = a; ctx.drawImage(craftPic(Math.round(h * DPR())), -h / 2, -h / 2, h, h);
+    // now and then a faint signal leaves the dish; with reduced motion one stands still
+    const since = t % 9;
+    ctx.lineWidth = Math.max(1, h * .013); ctx.lineCap = "round";
+    for (let i = 0; i < 3; i++) {
+      const q = reduced ? .25 + i * .22 : (since - i * .55) / 3.2; if (q <= 0 || q >= 1) continue;
+      ctx.globalAlpha = a * .6 * Math.sin(Math.PI * Math.sqrt(q)); ctx.strokeStyle = "#cfe2ff";
+      ctx.beginPath(); ctx.arc(FEED[0] * h, FEED[1] * h, h * (.05 + .27 * q), -Math.PI / 2 - .6, -Math.PI / 2 + .6); ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -647,7 +711,7 @@
   function demo(kind) {
     kind = kind || "meteor-shower";
     const now = Date.now();
-    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", advance: "A big step for people", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
+    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", advance: "A big step for people", spacecraft: "News from a spacecraft", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
       peak: new Date(now).toISOString(), strength: 1, blurb: "A preview of how this looks in the scene.", when: "Preview" };
     if (kind === "conjunction") ev.bodies = ["moon", "jupiter"];
     if (S.events.some((e) => e.id === ev.id)) { S.events = S.events.filter((e) => e.id !== ev.id); }
