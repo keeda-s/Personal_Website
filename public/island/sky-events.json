@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-24T22:45:43Z",
+  "updated": "2026-12-25T22:46:12Z",
   "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
@@ -19,15 +19,26 @@
     },
     {
       "id": "voyager-1-science-returns-2026-12",
-      "kind": "notable",
+      "kind": "spacecraft",
       "title": "Voyager 1 speaks again",
       "blurb": "The farthest thing people have ever made stopped sending data on 14 November. Its science data is reaching Earth again from about 25.9 billion km away, so far that each radio signal takes a full day to arrive.",
       "when": "Data back since 19 Dec",
       "start": "2026-12-24T22:00:00Z",
       "end": "2026-12-28T22:00:00Z",
       "strength": 0.6,
-      "scene": { "at": [0.3, 0.2] },
       "source": "https://science.nasa.gov/blogs/voyager/2026/12/22/nasas-voyager-1-returns-science-data-to-earth-again/"
+    },
+    {
+      "id": "new-year-2027",
+      "kind": "fireworks",
+      "title": "2027 arrives in Perth",
+      "blurb": "At midnight Perth crosses into 2027, six hours after Kiribati, the first country to get there, and eight hours before London. The new year takes 26 hours to reach every time zone on Earth.",
+      "when": "Thu 31 Dec, midnight",
+      "start": "2026-12-31T11:30:00Z",
+      "end": "2026-12-31T20:00:00Z",
+      "peak": "2026-12-31T16:00:00Z",
+      "strength": 0.8,
+      "source": "https://www.timeanddate.com/counters/firstnewyear.html?p0=54"
     }
   ]
 }
