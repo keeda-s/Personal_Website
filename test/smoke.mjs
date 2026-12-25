@@ -20,6 +20,7 @@ const nightLooks = {
   launch: { drawn: sunkenPad },
   rollout: { drawn: rocketWaits },
   spacecraft: { drawn: craftShows },
+  fireworks: { drawn: burstsShow },
   supermoon: { lit: "moonGlow", dark: "the supermoon never lit up" },
   conjunction: { lit: "moonPlanet", dark: "the planet never showed beside the moon" },
 }
@@ -157,6 +158,61 @@ async function craftShows(page) {
   if (seen.over.length) return `the craft is over ${seen.over.join(" and ")}`
   if (seen.card !== "News from a spacecraft") return `pointing at the craft opens: ${seen.card}`
   for (const [when, { any, answers }] of Object.entries(seen.hidden)) if (any || answers) return `the craft still shows ${when} (${any} pixels, answers at ${answers} places)`
+}
+
+// Far-off fireworks are painted in solid colour on the canvas behind the island (a glint paints nothing there), beside it and clear of
+// the names and the moon. The places they open in answer, also while they are dark, and nowhere else does; one opens their card.
+// By day and in a full storm nothing is painted and nothing answers. The clock is stepped here, so a slow runner sees every burst whole.
+async function burstsShow(page) {
+  const seen = await page.evaluate(() => {
+    const SKY = window.SKYEVENTS, now = { t: performance.now() }
+    const run = (frames, night, storm) => { for (let i = 0; i < frames; i++) { now.t += 100; SKY.frame({ dt: 0.1, night, storm }) } }
+    const answers = () => {
+      const at = []
+      for (let y = 0; y < innerHeight; y += 6) for (let x = 0; x < innerWidth; x += 6) if (SKY.at(x, y)) at.push([x, y])
+      return at
+    }
+    performance.now = () => now.t
+    try {
+      run(80, 0, 0)      // by day first: the night then begins with a dark sky
+      const day = { ...window.paintedOn(".skyev-back"), answers: answers().length }
+      for (let i = 0; i < 40 && !answers().length; i++) run(1, 1, 0)
+      const dark = answers()
+      const all = { n: 0, left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
+      run(40, 1, 0)
+      for (let i = 0; i < 20; i++) {
+        run(4, 1, 0)
+        const p = window.paintedOn(".skyev-back")
+        all.n = Math.max(all.n, p.n)
+        for (const side of ["left", "top"]) all[side] = Math.min(all[side], p[side])
+        for (const side of ["right", "bottom"]) all[side] = Math.max(all[side], p[side])
+      }
+      if (!all.n || !dark.length) return { all, dark: dark.length }
+      const { isle, y, h } = SKY.state.sky, moon = SKY.state.moon
+      const over = [...document.querySelectorAll(".pstar .hit, .pstar .pname, .wordmark")].filter((e) => {
+        const r = e.getBoundingClientRect()
+        return r.width && dark.some(([x, y]) => x > r.left && x < r.right && y > r.top && y < r.bottom)
+      }).map((e) => e.closest(".pstar")?.dataset.name || "the wordmark")
+      if (dark.some(([x]) => x > isle[0] && x < isle[1]) || (all.left < isle[1] && all.right > isle[0])) over.push("the island")
+      if (moon && dark.some(([x, y]) => Math.hypot(x - moon[0], y - moon[1]) < moon[2])) over.push("the moon")
+      if (all.bottom > y + h) over.push("the water")
+      const reach = [Math.min(...dark.map((p) => p[0])), Math.min(...dark.map((p) => p[1])), Math.max(...dark.map((p) => p[0])), Math.max(...dark.map((p) => p[1]))]
+      const outside = all.left < reach[0] - 6 || all.top < reach[1] - 6 || all.right > reach[2] + 6 || all.bottom > reach[3] + 6
+      const [px, py] = dark[dark.length >> 1]
+      document.elementFromPoint(px, py).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: px, clientY: py }))
+      run(1, 1, 0)
+      const card = document.querySelector(".skyev-card.open h3")?.textContent || "no card"
+      run(80, 1, 1)
+      const storm = { ...window.paintedOn(".skyev-back"), answers: answers().length }
+      return { all, dark: dark.length, over, outside: outside && { all, reach }, card, hidden: { "by day": day, "in a full storm": storm } }
+    } finally { delete performance.now }
+  })
+  if (!(seen.all.n > 150)) return `no fireworks are drawn (${seen.all.n} solid pixels at most)`
+  if (!seen.dark) return "the fireworks answer nowhere while their sky is dark"
+  if (seen.over.length) return `the fireworks are over ${seen.over.join(" and ")}`
+  if (seen.outside) return `the fireworks are drawn outside of where they answer (${JSON.stringify(seen.outside)})`
+  if (seen.card !== "The turn of the year") return `pointing at the fireworks opens: ${seen.card}`
+  for (const [when, { any, answers }] of Object.entries(seen.hidden)) if (any || answers) return `the fireworks still show ${when} (${any} pixels, answers at ${answers} places)`
 }
 
 // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The

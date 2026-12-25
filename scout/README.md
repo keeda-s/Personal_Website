@@ -60,6 +60,7 @@ anything smaller or seasonal (`notable`). A rocket is a `launch` or a `rollout`,
 | `conjunction` | with `"moon"` in `bodies`: the planet, bright and in its own colour, right beside the scene's own moon; the moon's card opens with the event. Two planets: a faint glint for now | Moon and planet: none (it is wherever the moon is). Two planets: `at: [x, y]` |
 | `advance` | for a big advance in technology, civilisation or society: a striped hot-air balloon riding quietly in the open sky, by day and by night, when it glows from inside. Hover or tap it. Still with reduced motion | `at: [x, y]`, where it would like to be (default `[0.72, 0.56]`); it settles in the nearest place clear of the names, the buttons, the pads and the island |
 | `spacecraft` | for news from a craft already out in space, a probe, telescope, station or lander that has done something: a small craft with a dish and panels drifting among the stars, now and then sending a faint signal. It is one general craft, never a portrait of the one in the news, so the title must name it. Hover or tap it. Still with reduced motion. A rocket going up is a `launch` or `rollout`; something to go outside and see pass over is an `iss-pass`; a machine on the ground is an `advance` or a plain kind | `at: [x, y]`, where it would like to be (default `[0.36, 0.42]`); it settles in the nearest place clear of the names, the buttons, the moon, the pads and the other events |
+| `fireworks` | only for the turn of the year: distant fireworks low over the sea beside the island, a few at a time. Now and then before `peak`, fullest for the few minutes around it, then fading out; without a `peak`, quiet all along. Never more than two bursts open in any second. They are general, far-off fireworks and show no real display. Hover or tap where they open. Two still bursts with reduced motion | `at: [x, y]`, where they would like to be (default `[0.15, 0.68]`); they settle in the nearest places low over the sea, clear of the island, the names, the buttons, the moon, the pads and the other events |
 | anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`...) | a faint glint, hover or tap for the blurb (own looks to come) | `at: [x, y]`, where it would like to be; it settles in the nearest place clear of the names, the buttons, the pads, the moon and the other events |
 
 `bodies` is exactly two of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, in lower case. Every `conjunction` must carry it: it alone
@@ -77,15 +78,16 @@ Self-contained. The host page calls one function per frame:
 SKYEVENTS.frame({ dt, night /*0..1*/, storm /*0..1*/, sky: { x, y, w, h, isle: [x0, x1] } /* open sky and, optionally, the island's sides, CSS px */ });
 ```
 
-Two more optional fields: `moon: [x, y, r]`, so the moon and an event beside it never both answer one tap, and `above: (x, y) => boolean`,
-whether that point of the screen shows sky. Where `above` says no (the island passes its waterline), nothing answers and an open card closes.
+Three more optional fields: `moon: [x, y, r]`, so the moon and an event beside it never both answer one tap, and `above: (x, y) => boolean`,
+whether that point of the screen shows sky. Where `above` says no (the island passes its waterline), nothing answers and an open card closes. And `ahead`, false while the visitor has walked around or zoomed: the fireworks
+keep the places they found from the front until it is true again.
 
 Whether a kind shows by day is set where its look is defined (`day: true` in `KINDS`), never by the event. Drawing, hover, taps and open cards all follow it.
 
 A look that belongs to something the host already draws (the moon) asks `SKYEVENTS.event("supermoon")` or
 `SKYEVENTS.event("conjunction", "moon")` each frame: the event that is on now, or null.
 
-Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `rollout`, `advance`, `spacecraft`, `supermoon`, `conjunction`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
+Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `rollout`, `advance`, `spacecraft`, `fireworks`, `supermoon`, `conjunction`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
 
 ## The scout
 - `BRIEF.md` holds the taste, in keeda's words. Edit it to tune what gets picked.

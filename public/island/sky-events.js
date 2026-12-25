@@ -17,9 +17,10 @@
  * moon is optional too: [x, y, r], so the moon and an event beside it never both answer one tap (see at).
  * above is optional too: (x, y) => whether that point of the screen shows sky at all. Where it says no (under water), nothing
  * answers, and an open card closes. Without it every point does.
- * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), "spacecraft" (news from a craft already in space), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, in the clear place nearest to where the scout put it, so the
+ * ahead is optional too: false while the visitor has walked around or zoomed, so a look that found its place from the front keeps it.
+ * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), "spacecraft" (news from a craft already in space), "fireworks" (far off over the sea, for the turn of the year), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, in the clear place nearest to where the scout put it, so the
  * scout can add new kinds before they get their own look.
- * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance, spacecraft) forces a demo, ?noskyevents turns it off.
+ * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance, spacecraft, fireworks) forces a demo, ?noskyevents turns it off.
  */
 (() => {
   "use strict";
@@ -31,7 +32,7 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   const S = { events: [], live: [], canvas: null, ctx: null, back: null, backCtx: null, card: null, ring: null, sky: { x: 0, y: 0, w: innerWidth, h: innerHeight * .6 },
-    vis: 0, open: 0, hover: null, pinned: null, pointer: null, above: null, off: params.has("noskyevents") };
+    vis: 0, open: 0, hover: null, pinned: null, pointer: null, above: null, ahead: true, off: params.has("noskyevents") };
 
   // ---------- styles: the same glass as the island's moon card ----------
   const css = `
@@ -237,6 +238,60 @@
       full: (sky) => clamp(Math.min(sky.h * .27, sky.w * .25), 72, 132),
       init(l) { this.settle(l, (l.ev.scene && l.ev.scene.at) || [0.36, 0.42]); },
       draw(l, ctx, vis, sky) { drawCraft(ctx, l, this.spot(l, sky), vis * l.show); },
+    },
+    // the turn of the year: far-off fireworks low over the sea beside the island. They open in a few places of their own (`sites`),
+    // and all that is drawn of one stays in its place, so what answers is those places, also while the sky there is dark
+    fireworks: {
+      behind: true,
+      init(l) {
+        const a = (l.ev.scene && l.ev.scene.at) || [0.15, 0.68];      // where they would like to be; they settle in the nearest clear places
+        l.anchor = [clamp(+a[0], .04, .96), clamp(+a[1], .02, .9)];
+        l.sites = null; l.shells = []; l.next = 0; l.left = 0; l.last = -1; l.look = 0;
+      },
+      // how full the display is now: now and then before the peak, fullest from a minute or two before it until five after, then fading out
+      level(l) {
+        const s = clamp(l.ev.strength == null ? .8 : +l.ev.strength, 0, 1), pk = Date.parse(l.ev.peak);
+        if (!pk) return s * .45;
+        const m = (Date.now() - pk) / 6e4, full = Math.exp(-Math.pow((m < 0 ? m : Math.max(0, m - 5)) / (m < 0 ? 4 : 14), 2));
+        return s * (m < 0 ? .22 + .78 * full : .08 + .92 * full);
+      },
+      step(l, dt, vis, sky) {
+        const now = performance.now() / 1000, key = innerWidth + "," + innerHeight;
+        if (!l.sites || l.key !== key || (S.ahead && (l.rough || (now - l.look > 1 && !sitesClear(l, sky))))) {
+          l.sites = findSites(l, sky); l.key = key; l.rough = !S.ahead;      // found from elsewhere: found again once back in front
+        }
+        if (now - l.look > 1 || now < l.look) l.look = now;
+        l.shells = l.shells.filter((b) => now >= b.up && (b.t == null || (now >= b.t && now - b.t < b.life)));
+        if (vis < .05 || reduced) { l.shells = []; l.next = now + .4; l.left = 0; return; }
+        if (l.next > now + 60) l.next = now;
+        // one shell a frame at most, and the next is timed from now: a frame that took ten seconds sends up one, not all it missed
+        if (now >= l.next && l.shells.filter((b) => b.t == null).length < 3) {
+          const lv = this.level(l);
+          if (!l.left) l.left = 1 + Math.floor(rand(0, 1.2 + 2.4 * lv));      // a few at a time
+          l.left--; l.next = now + (l.left ? rand(.65, 1.3) : rand(.75, 1.25) * (1 + 11 * (1 - lv) * (1 - lv)));
+          l.last = (l.last + 1 + Math.floor(rand(0, Math.max(1, l.sites.length - 1)))) % l.sites.length;
+          l.shells.push(shell(l.sites[l.last], now));
+        }
+        const due = l.shells.find((b) => b.t == null && now - b.up >= b.rise);
+        if (due && mayFlash(now)) due.t = now;
+      },
+      draw(l, ctx, vis, sky) {
+        if (vis < .004) return;
+        const now = performance.now() / 1000;
+        if (reduced) STILLS.slice(0, l.sites.length).forEach((b, i) => drawBurst(ctx, { ...b, ...l.sites[i] }, b.at, vis, sky));
+        else for (const b of l.shells) if (b.t == null) drawShell(ctx, b, now - b.up, vis, sky); else drawBurst(ctx, b, now - b.t, vis, sky);
+      },
+      near(l, x, y, sky) {
+        const on = (p) => { const [sx, sy, r] = sitePx(p, sky); return Math.hypot(x - sx, y - sy) < r; };
+        return !!l.sites && (l.sites.slice(0, reduced ? STILLS.length : l.sites.length).some(on) || l.shells.some(on));
+      },
+      spot(l, sky) {      // the middle of them all; its card goes below
+        if (!l.sites) return toPx(l.a, sky);
+        const at = l.sites.slice(0, reduced ? STILLS.length : l.sites.length).map((p) => sitePx(p, sky));
+        const [x0, x1, y0, y1] = [Math.min(...at.map((p) => p[0] - p[2])), Math.max(...at.map((p) => p[0] + p[2])), Math.min(...at.map((p) => p[1] - p[2])), Math.max(...at.map((p) => p[1] + p[2]))];
+        l.at = { h: y1 - y0 };
+        return [(x0 + x1) / 2, (y0 + y1) / 2];
+      },
     },
   };
   // the scene's own moon is the event: the host asks event("supermoon") or event("conjunction", "moon") each frame, and wears the look and the words itself
@@ -454,6 +509,80 @@
     blob(ctx, HOT, ex, ey, 7 * s, vis * Math.max(end, .8 * clamp((1 - k) / .04, 0, 1)));                       // last seen as a star
   }
 
+  // ---------- fireworks ----------
+  // Flashing light can bring on a seizure from more than three flashes a second. Every burst has to ask here before it opens, so
+  // whatever the strength, the peak or a stalled frame, two never open closer than this: two in any second. A burst flashes once
+  // and only fades from there (no crackle, no twinkle), and it lights no more of the sky than its own small place.
+  const APART = .6;      // seconds
+  let flashed = -Infinity;
+  function mayFlash(now) {
+    if (now >= flashed && now - flashed < APART) return false;
+    flashed = now; return true;
+  }
+  // A place is measured from the island: [x, y] from its middle at the horizon and `r`, all in island widths. So it moves and grows with the scene.
+  const frameOf = (sky) => { const [a, b] = sky.isle || [sky.x + sky.w * .29, sky.x + sky.w * .71]; return [(a + b) / 2, sky.y + sky.h, Math.max(1, b - a)]; };
+  const sitePx = (p, sky) => { const [mx, hz, w] = frameOf(sky); return [mx + p.x * w, hz + p.y * w, p.r * w]; };
+  // What a burst keeps clear of: all that a look that settles does, and the island with all the sky above it.
+  const offLimits = (l, sky) => { const k = keepouts(l, sky).filter((b) => b[4] > 1), i = sky.isle; return i && i[1] > i[0] ? [...k, [i[0], sky.y, i[1], sky.y + sky.h, 1000]] : k; };
+  const sitesClear = (l, sky) => { const keep = offLimits(l, sky); return l.sites.every((p) => { const [x, y, r] = sitePx(p, sky); return keep.every((k) => !inCircle(x, y, r, k)); }); };
+  // Up to four places low over the sea, all on one side of the island: the nearest clear ones to where the event would like to be, as large as leaves room for three.
+  // On a narrow phone that is one above the other. With no room at all, the least bad place: a launch's way up gives way first.
+  function findSites(l, sky) {
+    const [mx, hz, w] = frameOf(sky), [wx, wy] = toPx(l.a, sky), full = clamp(sky.h * .135, 42, 80), keep = offLimits(l, sky);
+    let best = [], score = 0, bad = null, least = Infinity;
+    for (const k of [1, .85, .72, .62, .52, .44]) {
+      const r = full * k, spots = [], at = [];
+      for (let y = hz - Math.min(sky.h * .44, 260); y <= hz - r - 6; y += 6) for (let x = sky.x + r + 2; x <= sky.x + sky.w - r - 2; x += 6) {
+        const taken = keep.reduce((sum, b) => sum + inCircle(x, y, r + 1, b) * b[4], 0), far = Math.hypot(x - wx, y - wy);
+        if (!taken) spots.push([far, x, y]); else if (taken * 10 + far < least) { least = taken * 10 + far; bad = [x, y, r]; }
+      }
+      spots.sort((a, b) => a[0] - b[0]);
+      for (const [, x, y] of spots) if (at.length < 4 && (!at.length || x < mx === at[0][0] < mx) && at.every((p) => Math.hypot(p[0] - x, p[1] - y) > r * 1.3)) at.push([x, y, r]);
+      if (Math.min(3, at.length) * r > score) { score = Math.min(3, at.length) * r; best = at; }
+      if (at.length > 2) break;
+    }
+    if (!best.length) best = [bad || [wx, wy, full * .44]];
+    return best.map(([x, y, r]) => ({ x: (x - mx) / w, y: (y - hz) / w, r: r / w }));
+  }
+  const GOLD = ["255,206,120", "255,150,60"], COLOURS = [["255,112,92", "214,60,60"], ["132,236,170", "52,168,120"], ["150,190,255", "78,116,240"], ["226,160,255", "160,84,226"]];      // as it opens, as it fades
+  function sparks(n) {      // evenly over a ball, seen from the side, each a little off
+    return Array.from({ length: n }, (_, i) => {
+      const z = 1 - 2 * (i + .5) / n, a = i * 2.39996 + rand(-.12, .12), q = Math.sqrt(1 - z * z), k = rand(.88, 1);
+      return [Math.cos(a) * q * k, z * k];
+    });
+  }
+  function shell(site, now) {
+    const willow = Math.random() < .35;      // long golden tails that hang; the others are rounder, in colour, some with a gold heart
+    return { ...site, up: now, rise: rand(.8, 1.1), t: null, life: willow ? rand(3, 3.6) : rand(2.1, 2.7), size: rand(.8, 1), willow,
+      col: willow ? GOLD : COLOURS[Math.floor(rand(0, COLOURS.length))], rays: sparks(willow ? 46 : 58), heart: !willow && Math.random() < .5 ? sparks(20) : null };
+  }
+  function drawShell(ctx, b, age, vis, sky) {      // a faint spark climbs into its place
+    const [x, y, r] = sitePx(b, sky), k = clamp(age / b.rise, 0, 1), up = 1 - Math.pow(1 - k, 1.8), y1 = y + r * .95 * (1 - up);
+    line(ctx, x, Math.min(y + r * .95, y1 + r * .3), x, y1, Math.max(.8, r / 48), "rgba(255,196,120,0)", `rgba(255,214,150,${(.5 * Math.min(1, k * 4) * (1 - .6 * k) * vis).toFixed(3)})`);
+  }
+  // Age in seconds since it opened. All of it, its droop too, stays within the place's circle.
+  function drawBurst(ctx, b, age, vis, sky) {
+    const [x, y, R] = sitePx(b, sky), r = R * .84 * b.size, on = Math.min(1, age / .1), q = clamp(age / b.life, 0, 1), px = Math.max(.8, R / 48);
+    const out = (t) => (1 - Math.exp(-(b.willow ? 2.3 : 3.4) * Math.max(0, t))), fall = (t) => R * .15 * Math.pow(clamp(t / b.life, 0, 1), 1.7);
+    const a = on * vis * Math.pow(1 - q, 1.25);
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
+    blob(ctx, b.col[1], x, y, R, .36 * a);                                                 // the haze around it takes its colour
+    blob(ctx, HOT, x, y, R * .42, .8 * on * Math.exp(-age * 5) * vis);
+    const rays = (dirs, k, from, col, w, alpha) => {
+      if (alpha < .004) return;
+      const t0 = Math.max(0, age - from), r0 = r * k * out(t0), r1 = r * k * out(age), y0 = y + fall(t0), y1 = y + fall(age);
+      ctx.strokeStyle = `rgba(${col},${alpha.toFixed(3)})`; ctx.lineWidth = w * px; ctx.beginPath();
+      for (const [dx, dy] of dirs) { ctx.moveTo(x + dx * r0, y0 + dy * r0); ctx.lineTo(x + dx * r1, y1 + dy * r1); }
+      ctx.stroke();
+    };
+    const tail = Math.max(b.willow ? 1 : .42, age * (b.willow ? .6 : .4));
+    rays(b.rays, 1, tail, b.col[1], 1, .34 * a); rays(b.rays, 1, tail * .5, b.col[1], 1.1, .5 * a); rays(b.rays, 1, tail * .16, b.col[0], 1.5, a);      // brighter towards the tip
+    if (b.heart) { rays(b.heart, .42, .3, GOLD[1], 1, .5 * a); rays(b.heart, .42, .08, GOLD[0], 1.4, a); }
+    rays(b.rays, 1, .03, "255,250,236", 1.3, a * Math.exp(-age * 1.6));                            // white-hot at first
+    ctx.restore();
+  }
+  const STILLS = reduced ? [{ ...shell({}, 0), willow: false, col: COLOURS[0], heart: sparks(20), life: 2.6, size: 1, at: .75 }, { ...shell({}, 0), willow: true, col: GOLD, heart: null, life: 3.4, size: 1, at: 1.1 }] : [];      // with reduced motion: two open bursts, standing still
+
   // ---------- a clear place in the sky ----------
   const skyKey = (sky) => [sky.x, sky.y, sky.w, sky.h].map(Math.round).join();
   // What a look that settles keeps clear of, as [x0, y0, x1, y1, weight]: names, buttons and pads weigh most, then other things to tap, then the island.
@@ -471,6 +600,8 @@
         const glint = o.k === GLINT, to = o.next || o.at;
         if (!to || o.key !== (glint ? innerWidth + "," + innerHeight : skyKey(sky))) continue;
         const [x, y] = glint ? toPx(to, sky) : [to.x, to.y], q = glint ? TAP + 6 : Math.max(30, to.h * .55) + o.k.sway[0]; add(x - q, y - q, x + q, y + q, 1000);
+      } else if (o.sites !== undefined) {
+        if (o.sites && o.key === innerWidth + "," + innerHeight) for (const p of o.sites) { const [x, y, r] = sitePx(p, sky); add(x - r, y - r, x + r, y + r, 1000); }
       } else { const [x, y] = toPx(o.a, sky); add(x - 74, y - 74, x + 74, y + 74, 1000); }
     }
     if (S.moon) { const [x, y, r] = S.moon, q = l.k === GLINT ? Math.max(r, 22) : r; add(x - q, y - q, x + q, y + q, l.k.moon || 10); }
@@ -684,7 +815,7 @@
     st = st || {};
     const dt = Math.min(.1, st.dt || 1 / 60);
     if (st.sky) S.sky = st.sky;
-    S.moon = st.moon || null; S.above = st.above || null;
+    S.moon = st.moon || null; S.above = st.above || null; S.ahead = st.ahead !== false;
     // events hide behind a storm, and unless their kind is a day one they show at night only, as the real thing would
     const clear = 1 - clamp(st.storm || 0, 0, 1), ease = Math.min(1, dt * 1.5); S.night = st.night == null ? 1 : st.night;
     S.vis += (clamp(S.night * 1.25 - .25, 0, 1) * clear - S.vis) * ease;
@@ -720,7 +851,7 @@
   function demo(kind) {
     kind = kind || "meteor-shower";
     const now = Date.now();
-    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", advance: "A big step for people", spacecraft: "News from a spacecraft", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
+    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", advance: "A big step for people", spacecraft: "News from a spacecraft", fireworks: "The turn of the year", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
       peak: new Date(now).toISOString(), strength: 1, blurb: "A preview of how this looks in the scene.", when: "Preview" };
     if (kind === "conjunction") ev.bodies = ["moon", "jupiter"];
     if (S.events.some((e) => e.id === ev.id)) { S.events = S.events.filter((e) => e.id !== ev.id); }

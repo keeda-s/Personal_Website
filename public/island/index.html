@@ -3009,7 +3009,7 @@ function frame(t) {
     wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
     wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
   const skyDX = Math.max(-9, Math.min(9, (EXPLORE.skyAt(.5, HZ) || [9])[0] - .5)) * STAGE_W * scale;   // the events keep their place in the sky too
-  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null, above: aboveWater });   // tonight's sky events (sky-events.js)
+  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null, above: aboveWater, ahead: !skyDX && !window.ISLAND_ZOOM });   // tonight's sky events (sky-events.js)
   sinkMoon();
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
