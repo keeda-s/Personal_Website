@@ -59,7 +59,7 @@ anything smaller or seasonal (`notable`). A rocket is a `launch` or a `rollout`,
 | `supermoon` | the scene's own moon: about twice the size, full, with a warm glow and a brighter path on the water; its card opens with the event | none (it is wherever the moon is) |
 | `conjunction` | with `"moon"` in `bodies`: the planet, bright and in its own colour, right beside the scene's own moon; the moon's card opens with the event. Two planets: a faint glint for now | Moon and planet: none (it is wherever the moon is). Two planets: `at: [x, y]` |
 | `advance` | for a big advance in technology, civilisation or society: a striped hot-air balloon riding quietly in the open sky, by day and by night, when it glows from inside. Hover or tap it. Still with reduced motion | `at: [x, y]`, where it would like to be (default `[0.72, 0.56]`); it settles in the nearest place clear of the names, the buttons, the pads and the island |
-| anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`...) | a faint glint, hover for the blurb (own looks to come) | `at: [x, y]` |
+| anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`...) | a faint glint, hover or tap for the blurb (own looks to come) | `at: [x, y]`, where it would like to be; it settles in the nearest place clear of the names, the buttons, the pads, the moon and the other events |
 
 `bodies` is exactly two of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, in lower case. Every `conjunction` must carry it: it alone
 decides whether the event is drawn at the moon, and the validator refuses one without it. For a meeting with anything else (a star, a cluster, a third planet)
