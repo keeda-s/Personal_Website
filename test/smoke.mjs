@@ -14,11 +14,11 @@ const CODED_SEA = "/"
 const PAINTED_SEA = "/?time=day&sea=paint"
 const scenes = [CODED_SEA, NIGHT, ADVANCE, PAINTED_SEA]
 // Opening the island is what takes the time, so the night looks take turns on the one night page. Some looks are worn by the
-// moon: `lit` is the part of the scene that must light up, and `dark` what is wrong when it doesn't.
-// `drawn` looks at what the look has painted, and says what is wrong with it.
+// moon: `lit` is the part of the scene that must light up, and `dark` what is wrong when it doesn't. `drawn` looks at what
+// the look has painted, and says what is wrong with it.
 const nightLooks = {
   launch: {},
-  rollout: {},
+  rollout: { drawn: rocketWaits },
   spacecraft: { drawn: craftShows },
   supermoon: { lit: "moonGlow", dark: "the supermoon never lit up" },
   conjunction: { lit: "moonPlanet", dark: "the planet never showed beside the moon" },
@@ -39,33 +39,94 @@ const fleetDay = (agents) => ({
 })
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
 
+// Runs in every scene page: what a sky canvas has painted, in window pixels. `any` counts every pixel with something on it; the
+// rest is about the solid ones, so that a faint glow doesn't count. Those inside `but` (a box this gave before) are left out.
+function paintedOn(selector, but) {
+  const c = document.querySelector(selector), box = { n: 0, any: 0, left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
+  if (!c || getComputedStyle(c).display === "none") return box
+  const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height), kx = innerWidth / c.width, ky = innerHeight / c.height
+  let sx = 0, sy = 0
+  for (let i = 3; i < data.length; i += 4) {
+    if (!data[i]) continue
+    box.any++
+    if (data[i] <= 200) continue
+    const x = ((i >> 2) % c.width) * kx, y = Math.floor((i >> 2) / c.width) * ky
+    if (but && x > but.left - 12 && x < but.right + 12 && y > but.top - 12 && y < but.bottom + 12) continue
+    box.n++; sx += x; sy += y
+    box.left = Math.min(box.left, x); box.right = Math.max(box.right, x); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y)
+  }
+  return { ...box, x: sx / box.n, y: sy / box.n }
+}
+
 // By day a big advance is really painted, in solid colour (the canvas in front only adds light, which a day sky swallows),
-// and pointing at it opens its card; a night event live at the same time paints nothing and answers nowhere.
+// and pointing at it opens its card. A launch live at the same time paints nothing and answers nowhere until night; then
+// each of the two opens its own card. Both are put there by the test, so today's picks change nothing.
 async function dayLook(page) {
-  const painted = () => page.evaluate(() => {
-    for (let i = 0; i < 80; i++) window.SKYEVENTS.frame({ dt: 0.1, night: 0, storm: 0 })
-    const solid = (c) => {
-      if (!c || getComputedStyle(c).display === "none") return { n: 0 }
-      const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height)
-      let n = 0, any = 0, x = 0, y = 0
-      for (let i = 3; i < data.length; i += 4) {
-        if (data[i]) any++
-        if (data[i] > 200) { n++; x += ((i >> 2) % c.width); y += Math.floor((i >> 2) / c.width) }
-      }
-      return { n, any, x: (x / n) * (innerWidth / c.width), y: (y / n) * (innerHeight / c.height) }
+  const titles = { advance: "A big step for people", launch: "Rocket launch tonight" }
+  await clearSky(page)
+  const both = await page.evaluate(() => {
+    const SKY = window.SKYEVENTS
+    SKY.demo("launch"); SKY.demo("advance")
+    const draw = (night) => { for (let i = 0; i < 80; i++) SKY.frame({ dt: 0.1, night, storm: 0 }) }
+    const answers = () => {
+      const kinds = new Set()
+      for (let y = 0; y < innerHeight; y += 12) for (let x = 0; x < innerWidth; x += 12) { const hit = SKY.at(x, y); if (hit) kinds.add(hit.ev.kind) }
+      return [...kinds].sort().join(" and ")
     }
-    let answers = 0
-    for (let y = 0; y < innerHeight; y += 12) for (let x = 0; x < innerWidth; x += 12) if (window.SKYEVENTS.at(x, y)) answers++
-    return { ...solid(document.querySelector(".skyev-back")), front: solid(document.querySelector(".skyev-canvas")).any, answers }
+    // the page's own frames bring the day back between two calls, so the night is drawn, pointed at and read in this one
+    const cardAt = ({ x, y }) => {
+      const target = document.elementFromPoint(x, y)
+      if (!target) return "nothing to point at"
+      target.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: x, clientY: y }))
+      SKY.frame({ dt: 0.1, night: 1, storm: 0 })
+      return document.querySelector(".skyev-card.open h3")?.textContent || "no card"
+    }
+    draw(0)
+    const day = { ...window.paintedOn(".skyev-back"), answers: answers() }
+    draw(1)
+    const balloon = window.paintedOn(".skyev-back"), rocket = window.paintedOn(".skyev-back", day)
+    const night = { answers: answers(), rocket: rocket.n, advance: balloon.n - rocket.n > 800 ? cardAt(day) : "nothing drawn", launch: rocket.n > 100 ? cardAt(rocket) : "nothing drawn" }
+    draw(0)
+    return { day, night }
   })
-  const look = await painted()
-  if (look.n < 800) return `the advance look is not drawn by day (${look.n} solid pixels)`
-  await page.mouse.move(look.x, look.y)
+  const { day, night } = both
+  if (day.n < 800) return `the advance look is not drawn by day (${day.n} solid pixels)`
+  if (day.answers !== "advance") return `by day, with an advance and a launch live, what answers is: ${day.answers || "nothing"}`
+  await page.mouse.move(day.x, day.y)
   const opened = await page.waitForSelector(".skyev-card.open", { timeout: 20_000 }).catch(() => null)
   if (!opened) return "pointing at the advance by day opens no card"
-  await page.evaluate(() => { window.SKYEVENTS.state.events = []; window.SKYEVENTS.demo("launch") })
-  const night = await painted()
-  if (night.any || night.front || night.answers) return `a launch shows by day (${JSON.stringify(night)})`
+  const title = await page.textContent(".skyev-card h3")
+  if (title !== titles.advance) return `pointing at the advance by day opens "${title}"`
+  if (night.answers !== "advance and launch") return `by night, with an advance and a launch live, what answers is: ${night.answers || "nothing"}`
+  for (const kind of ["advance", "launch"]) if (night[kind] !== titles[kind]) return `pointing at the ${kind} by night, with both live, opens: ${night[kind]} (${JSON.stringify(night)})`
+  const alone = await page.evaluate(() => {
+    window.SKYEVENTS.state.events = []; window.SKYEVENTS.demo("launch")
+    for (let i = 0; i < 80; i++) window.SKYEVENTS.frame({ dt: 0.1, night: 0, storm: 0 })
+    let answers = 0
+    for (let y = 0; y < innerHeight; y += 12) for (let x = 0; x < innerWidth; x += 12) if (window.SKYEVENTS.at(x, y)) answers++
+    return { any: window.paintedOn(".skyev-back").any, front: window.paintedOn(".skyev-canvas").any, answers }
+  })
+  if (alone.any || alone.front || alone.answers) return `a launch shows by day (${JSON.stringify(alone)})`
+}
+
+// The rocket that has not flown stands in solid colour behind the island's canvas, and no part of it is behind the rock. On a
+// phone it is looked at on a 360 px wide one too, where the gap beside the island is too narrow for a launch's pad.
+async function rocketWaits(page) {
+  const size = page.viewportSize()
+  for (const viewport of size.width < 500 ? [size, { width: 360, height: 800 }] : [size]) {
+    const at = `at ${viewport.width}x${viewport.height}`
+    await page.setViewportSize(viewport)
+    try {
+      // the page tells the sky layer where the island is on its next frame
+      await page.waitForFunction((w) => window.SKYEVENTS.state.sky.w === w, viewport.width, { timeout: 30_000 })
+      const rocket = await page.evaluate(() => {
+        for (let i = 0; i < 40; i++) window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 })
+        return { ...window.paintedOn(".skyev-back"), isle: window.SKYEVENTS.state.sky.isle }
+      })
+      if (rocket.n < 100) return `no rocket is drawn ${at} (${rocket.n} solid pixels)`
+      if (!(rocket.right < rocket.isle[0] || rocket.left > rocket.isle[1])) return `the rocket is behind the island ${at} (${JSON.stringify(rocket)})`
+    } finally { await page.setViewportSize(size) }
+  }
 }
 
 // A craft in space is painted in solid colour on the canvas behind the island (a kind without a look of its own is a glint, which
@@ -73,20 +134,12 @@ async function dayLook(page) {
 // nothing answers. All in one go: between two calls the page's own frames bring its own night back.
 async function craftShows(page) {
   const seen = await page.evaluate(() => {
-    const SKY = window.SKYEVENTS, c = document.querySelector(".skyev-back")
+    const SKY = window.SKYEVENTS
     const look = (night, storm) => {
       for (let i = 0; i < 80; i++) SKY.frame({ dt: 0.1, night, storm })
-      const box = { n: 0, any: 0, answers: 0, left: Infinity, top: Infinity, right: 0, bottom: 0 }
-      for (let y = 0; y < innerHeight; y += 12) for (let x = 0; x < innerWidth; x += 12) if (SKY.at(x, y)) box.answers++
-      if (getComputedStyle(c).display === "none") return box
-      const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height), k = innerWidth / c.width
-      for (let i = 3; i < data.length; i += 4) {
-        if (data[i]) box.any++
-        if (data[i] <= 200) continue
-        const x = ((i >> 2) % c.width) * k, y = Math.floor((i >> 2) / c.width) * k
-        box.n++; box.left = Math.min(box.left, x); box.right = Math.max(box.right, x); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y)
-      }
-      return box
+      let answers = 0
+      for (let y = 0; y < innerHeight; y += 12) for (let x = 0; x < innerWidth; x += 12) if (SKY.at(x, y)) answers++
+      return { ...window.paintedOn(".skyev-back"), answers }
     }
     const night = look(1, 0)
     if (!night.n) return { night }
@@ -211,6 +264,7 @@ try {
     page.on("request", (r) => { if (/\/plate5/.test(r.url())) at.paintings++ })
     // drawing the tree without a graphics card is slow, and "/" already checks it: the other scenes open without it
     if (isScene(path) && path !== "/") await page.route("**/island/sakura/**", (r) => r.abort())
+    if (isScene(path)) await page.addInitScript(`window.paintedOn = ${paintedOn}`)
     // a page that can't be opened must not go on drawing beside the next one
     await page.goto(base + path, { waitUntil: "load", timeout: 45_000 }).catch(async (e) => { await page.close(); throw e })
     await page.waitForTimeout(2500)
