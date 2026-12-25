@@ -15,7 +15,7 @@
  * sky.isle is optional: [x0, x1] of the island at the horizon in CSS px, so a launch pad can stand beside it.
  *
  * moon is optional too: [x, y, r], so the moon and an event beside it never both answer one tap (see at).
- * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, so the
+ * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, in the clear place nearest to where the scout put it, so the
  * scout can add new kinds before they get their own look.
  * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance) forces a demo, ?noskyevents turns it off.
  */
@@ -132,7 +132,7 @@
       },
       draw(l, ctx, vis, sky) {
         for (const m of l.meteors) drawMeteor(ctx, m, vis, sky);
-        if (reduced) drawGlint(ctx, l, vis, sky);    // no streaks with reduced motion; a still point to hover instead
+        if (reduced) drawGlint(ctx, l, vis, toPx(l.a, sky));    // no streaks with reduced motion; a still point to hover instead
       },
       near(l, x, y, sky) {      // the radiant, or a streak still in the air
         const [ax, ay] = toPx(l.a, sky);
@@ -208,7 +208,7 @@
         l.at = null; l.show = 1; l.look = 0;
       },
       step(l, dt, vis, sky) {
-        const key = [sky.x, sky.y, sky.w, sky.h].map(Math.round).join(), now = performance.now();
+        const key = skyKey(sky), now = performance.now();
         if (!l.at || l.key !== key) { l.at = findBerth(l, sky); l.key = key; l.next = null; }      // a new screen: no old place to leave from
         else if (!l.next && now - l.look > 1000) {      // something came to where it is (a launch went live, the moon rose): fade over to a clear spot
           l.look = now;
@@ -229,11 +229,31 @@
   // the scene's own moon is the event: the host asks event("supermoon") or event("conjunction", "moon") each frame, and wears the look and the words itself
   const ON_MOON = { init(l) { l.anchor = [0, 0]; }, step() {}, draw() {}, near: () => false };
   const lookOf = (ev) => (ev.kind === "supermoon" || (ev.kind === "conjunction" && has(ev, "moon")) ? ON_MOON : KINDS[ev.kind] || GLINT);
+  const TAP = 34;       // how far from a glint a tap still counts, px
   const GLINT = {       // any kind without a look of its own yet
-    init(l) { const a = (l.ev.scene && l.ev.scene.at) || [0.2 + 0.25 * l.slot, 0.16 + 0.05 * l.slot]; l.anchor = [clamp(+a[0], .04, .96), clamp(+a[1], .02, .9)]; },
-    step() {},
-    draw(l, ctx, vis, sky) { drawGlint(ctx, l, vis, sky); },
-    near(l, x, y, sky) { const [ax, ay] = toPx(l.a, sky); return Math.hypot(x - ax, y - ay) < 34; },
+    init(l) {
+      const a = (l.ev.scene && l.ev.scene.at) || [0.2 + 0.25 * l.slot, 0.16 + 0.05 * l.slot];      // where it would like to be; it settles in the nearest clear place
+      l.anchor = [clamp(+a[0], .04, .96), clamp(+a[1], .02, .9)];
+      l.at = null; l.show = 1; l.look = 0;
+    },
+    // its place is a share of the sky, like the wish, so it moves with the sky as you walk around or zoom
+    step(l, dt, vis, sky) {
+      const key = innerWidth + "," + innerHeight, now = performance.now();
+      if (!l.at || l.key !== key) { l.at = findClear(l, sky); l.key = key; l.next = null; l.look = now; }
+      else if (!l.next && now - l.look > 1000) {      // something came to where it is, or left the place it wanted: fade over
+        l.look = now;
+        const keep = keepouts(l, sky), home = l.at[0] === l.a[0] && l.at[1] === l.a[1];
+        if (!isClear(toPx(l.at, sky), keep) || (!home && isClear(toPx(l.a, sky), keep))) {
+          const to = findClear(l, sky), [x0, y0] = toPx(l.at, sky), [x1, y1] = toPx(to, sky);
+          if (Math.hypot(x1 - x0, y1 - y0) > 12) l.next = to; else l.at = to;
+        }
+      }
+      l.show = clamp(l.show + (l.next ? -dt : dt) / 1.2, 0, 1);
+      if (l.next && !l.show) { l.at = l.next; l.next = null; }
+    },
+    draw(l, ctx, vis, sky) { drawGlint(ctx, l, vis * l.show, this.spot(l, sky)); },
+    near(l, x, y, sky) { const [ax, ay] = this.spot(l, sky); return l.show > .3 && Math.hypot(x - ax, y - ay) < TAP; },
+    spot(l, sky) { return toPx(l.at || l.a, sky); },
   };
   function make(ev, slot) { const l = { ev, slot, k: lookOf(ev), t0: performance.now() }; l.k.init(l); l.a = l.anchor; return l; }
 
@@ -277,8 +297,8 @@
     const g = ctx.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, c0); g.addColorStop(1, c1);
     ctx.strokeStyle = g; ctx.lineWidth = w; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
   }
-  function drawGlint(ctx, l, vis, sky) {
-    const [x, y] = toPx(l.a, sky), t = (performance.now() - l.t0) / 1000;
+  function drawGlint(ctx, l, vis, [x, y]) {
+    const t = (performance.now() - l.t0) / 1000;
     const a = vis * (.55 + .25 * Math.sin(t * 1.3 + l.slot)) * (S.hover === l || S.pinned === l ? 1.4 : 1);
     const g = ctx.createRadialGradient(x, y, 0, x, y, 9); g.addColorStop(0, `rgba(255,250,236,${(a * .9).toFixed(3)})`); g.addColorStop(.3, `rgba(220,232,255,${(a * .3).toFixed(3)})`); g.addColorStop(1, "rgba(220,232,255,0)");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill();
@@ -421,8 +441,9 @@
     blob(ctx, HOT, ex, ey, 7 * s, vis * Math.max(end, .8 * clamp((1 - k) / .04, 0, 1)));                       // last seen as a star
   }
 
-  // ---------- a hot-air balloon ----------
-  // What it keeps clear of, as [x0, y0, x1, y1, weight]: names, buttons and pads weigh most, then other things to tap, then the island.
+  // ---------- a clear place in the sky ----------
+  const skyKey = (sky) => [sky.x, sky.y, sky.w, sky.h].map(Math.round).join();
+  // What a balloon or a glint keeps clear of, as [x0, y0, x1, y1, weight]: names, buttons and pads weigh most, then other things to tap, then the island.
   function keepouts(l, sky) {
     const out = [], hz = sky.y + sky.h, add = (x0, y0, x1, y1, w) => out.push([x0, y0, x1, y1, w]);
     for (const e of document.querySelectorAll(".pstar .hit, .pstar .pname, .pstar .pline, .wordmark, .mywork, .local-time, .sound, .fleet-pill, .controls")) {
@@ -433,13 +454,32 @@
       if (o.k === KINDS.launch || o.k === KINDS.rollout) {
         const f = o.k.pad ? o.k.pad(o, sky) : flight(o, sky); add(f.px - Math.max(46, f.size), hz - Math.max(90, f.size * 1.8), f.px + Math.max(46, f.size), hz, 1000);
         for (let i = 1; f.at && i <= 12; i++) { const [x, y] = f.at(i / 12); add(x - 22, y - 22, x + 22, y + 22, 10); }
-      } else { const [x, y] = toPx(o.a, sky), q = o.k === GLINT ? 40 : 74; add(x - q, y - q, x + q, y + q, 1000); }
+      } else if (o.k === GLINT || o.k === KINDS.advance) {      // where it settled, or is on its way to; one that has yet to settle on this screen will keep clear by itself
+        const glint = o.k === GLINT, to = o.next || o.at;
+        if (!to || o.key !== (glint ? innerWidth + "," + innerHeight : skyKey(sky))) continue;
+        const [x, y] = glint ? toPx(to, sky) : [to.x, to.y], q = glint ? TAP + 6 : Math.max(30, to.h * .55) + 5; add(x - q, y - q, x + q, y + q, 1000);
+      } else { const [x, y] = toPx(o.a, sky); add(x - 74, y - 74, x + 74, y + 74, 1000); }
     }
-    if (S.moon) { const [x, y, q] = S.moon; add(x - q, y - q, x + q, y + q, 10); }
+    if (S.moon) { const [x, y, r] = S.moon, q = l.k === GLINT ? Math.max(r, 22) : r; add(x - q, y - q, x + q, y + q, 10); }
     const [i0, i1] = sky.isle || [0, 0], iw = i1 - i0;
     if (iw > 0) { add(i0, hz - iw * .24, i1, hz, 1); add(i0 + iw * .15, hz - iw * .62, i0 + iw * .55, hz, 1); }      // the rock, and the tree on it
     return out;
   }
+  // For a glint, everything but the island is out of bounds for its whole tap circle; the island only makes a place less wanted.
+  const inCircle = (x, y, r, [x0, y0, x1, y1]) => Math.max(0, r - Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1)));
+  const isClear = ([x, y], keep) => keep.every((k) => k[4] === 1 || !inCircle(x, y, TAP, k));
+  function findClear(l, sky) {      // where it would like to be if that is clear, else the nearest clear place; with none, the least bad
+    const keep = keepouts(l, sky), [wx, wy] = toPx(l.a, sky), m = 42;
+    if (isClear([wx, wy], keep)) return l.a;
+    let best = l.a, least = Infinity;
+    for (let y = sky.y + m; y <= sky.y + sky.h - m; y += 6) for (let x = sky.x + m; x <= sky.x + sky.w - m; x += 6) {
+      const c = keep.reduce((sum, k) => sum + inCircle(x, y, TAP + 4, k) * (k[4] === 1 ? 10 : 1e5), Math.hypot(x - wx, y - wy));
+      if (c < least) { least = c; best = [(x - sky.x) / sky.w, (y - sky.y) / sky.h]; }
+    }
+    return best;
+  }
+
+  // ---------- a hot-air balloon ----------
   const berthCost = (at, keep, sky, gap) => {
     const hw = at.h * .37 + 5 + gap, hh = at.h * .5 + 4 + gap;
     return keep.reduce((sum, [x0, y0, x1, y1, w]) => sum + w * Math.max(0, Math.min(at.x + hw, x1) - Math.max(at.x - hw, x0)) * Math.max(0, Math.min(at.y + hh, y1) - Math.max(at.y - hh, y0)), 0);
@@ -547,7 +587,7 @@
     }
     const [ax, ay] = cardSpot(l), [rx, ry] = l.k.spot ? l.k.spot(l, S.sky, false) : [ax, ay];
     S.ring.style.left = rx + "px"; S.ring.style.top = ry + "px"; S.ring.classList.add("on");
-    const [cx, cy] = placeCard(ax, ay, S.card.offsetWidth || 252, S.card.offsetHeight || 110, l.at ? l.at.h / 2 + 10 : 24);
+    const [cx, cy] = placeCard(ax, ay, S.card.offsetWidth || 252, S.card.offsetHeight || 110, l.at && l.at.h ? l.at.h / 2 + 10 : 24);
     S.card.style.left = cx + "px"; S.card.style.top = cy + "px"; S.card.classList.add("open");
   }
 
