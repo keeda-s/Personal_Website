@@ -15,6 +15,8 @@
  * sky.isle is optional: [x0, x1] of the island at the horizon in CSS px, so a launch pad can stand beside it.
  *
  * moon is optional too: [x, y, r], so the moon and an event beside it never both answer one tap (see at).
+ * above is optional too: (x, y) => whether that point of the screen shows sky at all. Where it says no (under water), nothing
+ * answers, and an open card closes. Without it every point does.
  * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, so the
  * scout can add new kinds before they get their own look.
  * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance) forces a demo, ?noskyevents turns it off.
@@ -29,7 +31,7 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   const S = { events: [], live: [], canvas: null, ctx: null, back: null, backCtx: null, card: null, ring: null, sky: { x: 0, y: 0, w: innerWidth, h: innerHeight * .6 },
-    vis: 0, open: 0, hover: null, pinned: null, pointer: null, off: params.has("noskyevents") };
+    vis: 0, open: 0, hover: null, pinned: null, pinAt: [0, 0], pointer: null, above: null, off: params.has("noskyevents") };
 
   // ---------- styles: the same glass as the island's moon card ----------
   const css = `
@@ -73,6 +75,7 @@
       if (blocked(e)) return;
       const hit = hitTest(e.clientX, e.clientY);
       S.pinned = hit && hit !== S.pinned ? hit : null;
+      if (hit) { const [ax, ay] = cardSpot(hit); S.pinAt = [e.clientX - ax, e.clientY - ay]; }
     });
   }
 
@@ -509,8 +512,13 @@
     return Math.hypot(px - ax - dx * k, py - ay - dy * k);
   }
   const cardSpot = (l) => (l.k.spot ? l.k.spot(l, S.sky, true) : toPx(l.a, S.sky));      // the still point its card belongs to
+  const above = (x, y) => !S.above || S.above(x, y);
+  function sunk(l) {      // a tapped event is gone once both its own place and the part that was tapped are under water
+    const [ax, ay] = cardSpot(l);
+    return !above(ax, ay) && !above(ax + S.pinAt[0], ay + S.pinAt[1]);
+  }
   function hitTest(x, y) {
-    if (y > S.sky.y + S.sky.h) return null;
+    if (y > S.sky.y + S.sky.h || !above(x, y)) return null;
     const l = S.live.find((l) => seen(l) >= .15 && l.k.near(l, x, y, S.sky));
     if (!l) return null;
     if (S.moon) {      // over the moon too: the nearer of the two answers
@@ -546,7 +554,7 @@
       if (l.ev.when) { const w = document.createElement("div"); w.className = "when"; w.textContent = l.ev.when; S.card.appendChild(w); }
     }
     const [ax, ay] = cardSpot(l), [rx, ry] = l.k.spot ? l.k.spot(l, S.sky, false) : [ax, ay];
-    S.ring.style.left = rx + "px"; S.ring.style.top = ry + "px"; S.ring.classList.add("on");
+    S.ring.style.left = rx + "px"; S.ring.style.top = ry + "px"; S.ring.classList.toggle("on", above(rx, ry));
     const [cx, cy] = placeCard(ax, ay, S.card.offsetWidth || 252, S.card.offsetHeight || 110, l.at ? l.at.h / 2 + 10 : 24);
     S.card.style.left = cx + "px"; S.card.style.top = cy + "px"; S.card.classList.add("open");
   }
@@ -572,7 +580,7 @@
     st = st || {};
     const dt = Math.min(.1, st.dt || 1 / 60);
     if (st.sky) S.sky = st.sky;
-    S.moon = st.moon || null;
+    S.moon = st.moon || null; S.above = st.above || null;
     // events hide behind a storm, and unless their kind is a day one they show at night only, as the real thing would
     const clear = 1 - clamp(st.storm || 0, 0, 1), ease = Math.min(1, dt * 1.5); S.night = st.night == null ? 1 : st.night;
     S.vis += (clamp(S.night * 1.25 - .25, 0, 1) * clear - S.vis) * ease;
@@ -596,9 +604,10 @@
       l.k.step(l, dt, seen(l), S.sky); l.k.draw(l, l.k.behind && far ? far : ctx, seen(l), S.sky);
     }
     ctx.restore(); if (far) far.restore();
+    if (S.pointer && !above(S.pointer.x, S.pointer.y)) S.pointer = null;      // a mouse left lying there opens nothing when the water goes down again
     const p = S.pointer;
     S.hover = p && !p.touch ? hitTest(p.x, p.y) : null;
-    if (S.pinned && seen(S.pinned) < .15) S.pinned = null;
+    if (S.pinned && (seen(S.pinned) < .15 || sunk(S.pinned))) S.pinned = null;
     showCard(S.hover || S.pinned);
     const sc = document.getElementById("scene") || document.body;
     if (S.hover) { sc.style.cursor = "pointer"; S.cursor = true; } else if (S.cursor) { sc.style.cursor = ""; S.cursor = false; }

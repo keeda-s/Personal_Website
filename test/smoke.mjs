@@ -84,9 +84,17 @@ const clearSky = (page) => page.evaluate(async () => {
 })
 const firstLine = (e) => String(e.message || e).split("\n")[0]
 
+// Where the advance answers on the screen now, or null.
+const skyAnswers = () => {
+  for (let y = 0; y < innerHeight; y += 8) for (let x = 0; x < innerWidth; x += 8) if (window.SKYEVENTS.at(x, y)?.ev.kind === "advance") return { x, y }
+  return null
+}
+
 // A drag walks around the stones, the wheel zooms towards the pointer (the point under it stays under it),
-// a drag up goes down through the surface, and 0 goes home.
+// a drag up goes down through the surface, and 0 goes home. Under water nothing in the sky answers; back above it does.
 async function walkAround(page, { width, height }) {
+  await page.evaluate(() => window.SKYEVENTS.demo("advance"))
+  if (!(await page.waitForFunction(skyAnswers, null, { timeout: 30_000 }).catch(() => null))) return "the advance answers nowhere above water"
   const goal = () => page.evaluate(() => ({ ...window.EXPLORE.goal }))
   const x = width * 0.7, y = height * 0.62
   await page.mouse.move(x, y)
@@ -110,9 +118,23 @@ async function walkAround(page, { width, height }) {
   if (!under) return `dragging up does not go under water (${JSON.stringify(await goal())})`
   const depth = await page.evaluate(() => ({ h: window.EXPLORE.h, floor: window.SEACODE.floor(window.EXPLORE.x, window.EXPLORE.z) }))
   if (!(depth.h > depth.floor + 0.1)) return `the view sinks into the sea floor (${JSON.stringify(depth)})`
+  const answers = await page.evaluate(skyAnswers)
+  if (answers) return `the advance answers under water (${JSON.stringify(answers)})`
   await page.keyboard.press("0")
   const home = await goal()
   if (home.z !== 1 || home.h !== 1 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
+  if (!(await page.waitForFunction(skyAnswers, null, { timeout: 30_000 }).catch(() => null))) return "the advance does not answer again back above water"
+  // Down once more with its card open. Found and tapped in one go, as the view is still moving; by keyboard, as a drag would close the card.
+  const tapped = await page.evaluate(`(() => {
+    const spot = (${skyAnswers})()
+    for (const type of spot ? ["pointerdown", "pointerup"] : []) document.elementFromPoint(spot.x, spot.y).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 78, pointerType: "touch", clientX: spot.x, clientY: spot.y }))
+    return window.SKYEVENTS.state.pinned?.ev.kind === "advance"
+  })()`)
+  if (!tapped) return "a tap on the advance does not open its card"
+  for (let i = 0; i < 40 && (await goal()).h > -0.3; i++) await page.keyboard.press("ArrowDown")
+  await page.waitForFunction(() => window.EXPLORE.under, null, { timeout: 30_000 })
+  const closed = await page.waitForFunction(() => !window.SKYEVENTS.state.pinned && !document.querySelector(".skyev-card").classList.contains("open"), null, { timeout: 10_000 }).catch(() => null)
+  if (!closed) return "the advance's card stays open under water"
 }
 
 // The painting is a picture from the front, so a flick of any speed, any way, may only lean it: what is asked for and what
