@@ -16,6 +16,8 @@ island scene, and write it to `public/island/sky-events.json`.
    a big advance in technology, civilisation or society is an `advance`, which shows by day too; never use it for something in the sky or for a rocket;
    news from a craft already out in space (a probe, telescope, station or lander that has done something) is a `spacecraft`, and its title names the craft;
    a rocket going up stays a `launch` or `rollout`, something to go outside and see pass over an `iss-pass`, a machine on the ground an `advance` or a plain kind;
+   the turn of the year is `fireworks`, and nothing else is: `start` on the evening of 31 December in Perth, `peak` at midnight there (in 2026 `2026-12-31T16:00:00Z`), `end` before dawn;
+   the look is general, far-off fireworks, so name a public display in the words only if two sources confirm it;
    for anything else (a sky event without a look yet, a season, something smaller) use a plain kind name (it shows as a glint, at night only).
 6. Run `node scout/validate.mjs`. Fix anything it reports.
 7. If nothing changed, stop. Otherwise commit only that file with the message "Scout: <titles>" and push as instructed
