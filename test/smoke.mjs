@@ -17,7 +17,7 @@ const scenes = [CODED_SEA, NIGHT, ADVANCE, PAINTED_SEA]
 // moon: `lit` is the part of the scene that must light up, and `dark` what is wrong when it doesn't. `drawn` looks at what
 // the look has painted, and says what is wrong with it.
 const nightLooks = {
-  launch: {},
+  launch: { drawn: sunkenPad },
   rollout: { drawn: rocketWaits },
   supermoon: { lit: "moonGlow", dark: "the supermoon never lit up" },
   conjunction: { lit: "moonPlanet", dark: "the planet never showed beside the moon" },
@@ -136,6 +136,37 @@ async function drawThrough(page, kind) {
     const from = performance.now()
     try {
       for (let t = 0; t < 80; t += 0.25) { performance.now = () => from + t * 1000; window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 }) }
+    } finally { delete performance.now }
+  })
+}
+// A tapped rocket keeps its card while any of it shows above the water, though its pad is under; once its trail has faded
+// nothing of it does, and the card closes and stays closed. Judged on the page's clock, within one of its frames.
+function sunkenPad(page) {
+  return page.evaluate(() => {
+    const S = window.SKYEVENTS.state, card = document.querySelector(".skyev-card"), open = () => Boolean(S.pinned) && card.classList.contains("open")
+    let now = performance.now(), above
+    const draw = (night) => window.SKYEVENTS.frame({ dt: 0.1, night, storm: 0, above })
+    performance.now = () => now
+    try {
+      for (let i = 0; i < 80; i++) draw(0)
+      for (let i = 0; i < 80; i++) draw(1)
+      const l = S.live.find((l) => l.ev.kind === "launch"), pad = l.k.spot(l, S.sky, true)
+      const until = (t) => { for (let i = 0; i < 1000 && l.t < t; i++) { now += 100; draw(1) } }
+      until(12)
+      for (let y = 0; y < pad[1] - 80 && !S.pinned; y += 8) for (let x = 0; x < innerWidth && !S.pinned; x += 8) {
+        if (window.SKYEVENTS.at(x, y) === l) document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 79, pointerType: "touch", clientX: x, clientY: y }))
+        if (S.pinned) document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 79, pointerType: "touch" }))
+      }
+      draw(1)
+      if (!open()) return "a tap on the rocket in flight opens no card"
+      above = (x, y) => y < pad[1] - 60
+      draw(1)
+      if (!open()) return "the rocket's card closes though it still flies above the water"
+      until(45)
+      if (open()) return "the rocket's card stays open with its pad under water and its trail gone"
+      above = undefined
+      draw(1)
+      if (open()) return "the rocket's card came back by itself"
     } finally { delete performance.now }
   })
 }

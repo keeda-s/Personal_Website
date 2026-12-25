@@ -31,7 +31,7 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   const S = { events: [], live: [], canvas: null, ctx: null, back: null, backCtx: null, card: null, ring: null, sky: { x: 0, y: 0, w: innerWidth, h: innerHeight * .6 },
-    vis: 0, open: 0, hover: null, pinned: null, pinAt: [0, 0], pointer: null, above: null, off: params.has("noskyevents") };
+    vis: 0, open: 0, hover: null, pinned: null, pointer: null, above: null, off: params.has("noskyevents") };
 
   // ---------- styles: the same glass as the island's moon card ----------
   const css = `
@@ -75,7 +75,6 @@
       if (blocked(e)) return;
       const hit = hitTest(e.clientX, e.clientY);
       S.pinned = hit && hit !== S.pinned ? hit : null;
-      if (hit) { const [ax, ay] = cardSpot(hit); S.pinAt = [e.clientX - ax, e.clientY - ay]; }
     });
   }
 
@@ -513,9 +512,10 @@
   }
   const cardSpot = (l) => (l.k.spot ? l.k.spot(l, S.sky, true) : toPx(l.a, S.sky));      // the still point its card belongs to
   const above = (x, y) => !S.above || S.above(x, y);
-  function sunk(l) {      // a tapped event is gone once both its own place and the part that was tapped are under water
-    const [ax, ay] = cardSpot(l);
-    return !above(ax, ay) && !above(ax + S.pinAt[0], ay + S.pinAt[1]);
+  function sunk(l) {      // under water once nothing of it, as it stands now, answers above: its own place first, then the rest of it (a rocket and its trail)
+    if (above(...cardSpot(l))) return false;
+    for (let y = 0; y < Math.min(innerHeight, S.sky.y + S.sky.h); y += 16) for (let x = 0; x < innerWidth; x += 16) if (above(x, y) && l.k.near(l, x, y, S.sky)) return false;
+    return true;
   }
   function hitTest(x, y) {
     if (y > S.sky.y + S.sky.h || !above(x, y)) return null;
