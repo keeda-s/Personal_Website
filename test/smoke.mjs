@@ -175,6 +175,35 @@ const clearSky = (page) => page.evaluate(async () => {
   await window.SKYEVENTS.load()
   Object.assign(window.SKYEVENTS.state, { events: [], live: [] })
 })
+// Two picks without a look of their own, both wished right beside a project's star: each settles where its whole tap circle
+// is clear of the names, and pointing at its middle opens its own card.
+async function plainPicks(page) {
+  await clearSky(page)
+  const picks = await page.evaluate(async () => {
+    const at = (h) => new Date(Date.now() + h * 3600_000).toISOString()
+    const pick = (id, kind) => ({ id, kind, title: `Pick ${id}`, start: at(-1), end: at(9), scene: { at: [0.3, 0.2] } })
+    await window.SKYEVENTS.load(`data:application/json,${JSON.stringify({ events: [pick("one", "notable"), pick("two", "eclipse")] })}`)
+    window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 })
+    const found = { one: [], two: [] }
+    for (let y = 0; y < innerHeight; y += 4) for (let x = 0; x < innerWidth; x += 4) {
+      const hit = window.SKYEVENTS.at(x, y)
+      if (hit) found[hit.ev.id].push([x, y])
+    }
+    const names = [...document.querySelectorAll(".pstar .hit, .pstar .pname")].map((e) => [e.closest(".pstar").dataset.name, e.getBoundingClientRect()])
+    return Object.entries(found).map(([id, points]) => {
+      const [x, y] = [0, 1].map((i) => points.reduce((sum, p) => sum + p[i], 0) / points.length)
+      const taken = names.find(([, b]) => Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom)) < 32)      // its circle is 34; the middle is measured on a grid
+      return { id, x, y, answers: points.length, on: taken && taken[0] }
+    })
+  })
+  for (const { id, x, y, answers, on } of picks) {
+    if (!answers) return `pick ${id} answers nowhere`
+    if (on) return `pick ${id} sits on ${on} (${Math.round(x)}, ${Math.round(y)})`
+    await page.mouse.move(x, y)
+    const opened = await page.waitForFunction((t) => document.querySelector(".skyev-card.open h3")?.textContent === t, `Pick ${id}`, { timeout: 20_000 }).catch(() => null)
+    if (!opened) return `pointing at pick ${id} does not open its card`
+  }
+}
 const firstLine = (e) => String(e.message || e).split("\n")[0]
 
 // Where the advance answers on the screen now, or null.
@@ -349,6 +378,8 @@ try {
         problem(`${where}: ${firstLine(e)}`)
       }
     }
+    at.where = `${night}, picks without a look`
+    await plainPicks(page).catch(firstLine).then((wrong) => wrong && problem(`${at.where}: ${wrong}`))
     await page.close()
   }
   const visitor = async (visits) => {
