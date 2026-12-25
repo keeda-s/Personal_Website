@@ -38,24 +38,28 @@ const fleetDay = (agents) => ({
   projects: [{ repo: "acme/shop", name: "shop", state: "on", backlog: 0, start: [{ n: 1, at: "ready", who: null, since: hours(20) }], events: [], issues: { 1: { title: "A ticket", tier: null, labels: [] } } }],
 })
 const sizes = { desktop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }
+// Drawing the island without a graphics card is what takes the time, so its pages are drawn at half sharpness: a quarter of the
+// pixels, in a window of the same size. What a check counts on a canvas is in window pixels, and means the same at any sharpness.
+const SHARPNESS = 0.5
 
-// Runs in every scene page: what a sky canvas has painted, in window pixels. `any` counts every pixel with something on it; the
-// rest is about the solid ones, so that a faint glow doesn't count. Those inside `but` (a box this gave before) are left out.
+// Runs in every scene page: what a sky canvas has painted, in window pixels (one canvas pixel covers kx by ky of them). `any` counts
+// every pixel with something on it; the rest is about the solid ones, so that a faint glow doesn't count. Those inside
+// `but` (a box this gave before) are left out.
 function paintedOn(selector, but) {
   const c = document.querySelector(selector), box = { n: 0, any: 0, left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
   if (!c || getComputedStyle(c).display === "none") return box
   const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height), kx = innerWidth / c.width, ky = innerHeight / c.height
-  let sx = 0, sy = 0
+  let sx = 0, sy = 0, solid = 0
   for (let i = 3; i < data.length; i += 4) {
     if (!data[i]) continue
-    box.any++
+    box.any += kx * ky
     if (data[i] <= 200) continue
     const x = ((i >> 2) % c.width) * kx, y = Math.floor((i >> 2) / c.width) * ky
     if (but && x > but.left - 12 && x < but.right + 12 && y > but.top - 12 && y < but.bottom + 12) continue
-    box.n++; sx += x; sy += y
-    box.left = Math.min(box.left, x); box.right = Math.max(box.right, x); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y)
+    solid++; box.n += kx * ky; sx += x + (kx - 1) / 2; sy += y + (ky - 1) / 2
+    box.left = Math.min(box.left, x); box.right = Math.max(box.right, x + kx - 1); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y + ky - 1)
   }
-  return { ...box, x: sx / box.n, y: sy / box.n }
+  return { ...box, x: sx / solid, y: sy / solid }
 }
 
 // By day a big advance is really painted, in solid colour (the canvas in front only adds light, which a day sky swallows),
@@ -331,10 +335,11 @@ try {
   browser = await chromium.launch()
   const each = (paths) => Object.entries(sizes).flatMap(([size, viewport]) => paths.map((path) => ({ size, viewport, path })))
   const isScene = (path) => path.startsWith("/?") || path === "/" || path.startsWith("/island")
+  const newScene = (viewport) => browser.newPage({ viewport, deviceScaleFactor: SHARPNESS })
   // Opens a page and reports what goes wrong on it under `at.where`, which the caller may change.
   const open = async ({ size, viewport, path }) => {
     const at = { where: `${path} (${size})`, paintings: 0 }
-    const page = await browser.newPage({ viewport })
+    const page = await (isScene(path) ? newScene(viewport) : browser.newPage({ viewport }))
     page.on("pageerror", (e) => problem(`${at.where}: script error: ${e.message}`))
     page.on("response", (r) => {
       const url = new URL(r.url())
@@ -372,7 +377,12 @@ try {
     if (colours < 8) problem(`${where}: the screen is blank ${when} (${colours} colours)`)
     console.log(`${where}: ${colours} colours ${when}`)
   }
-  const picture = async (page) => (await page.screenshot({ timeout: 45_000 })).toString("base64")
+  // Chromium now and then refuses a picture on a page that is fine, why is not known: it is asked once more.
+  const picture = async (page) => {
+    const take = () => page.screenshot({ timeout: 45_000 })
+    const shot = await take().catch((e) => { if (!/Unable to capture screenshot/.test(e.message)) throw e; return take() })
+    return shot.toString("base64")
+  }
   const skyLayer = async (page, where) => {
     if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problem(`${where}: the sky events layer is not loaded`)
     else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problem(`${where}: the sky events layer never drew`))
@@ -448,7 +458,7 @@ try {
   // When any part of the coded sea can't be built, the painting takes over and keeps moving, and Coded can't be chosen again.
   const seaFallback = async () => {
     const where = "/island/index.html?sea=code, its wave shader broken"
-    const page = await browser.newPage({ viewport: sizes.phone })
+    const page = await newScene(sizes.phone)
     page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
     await page.addInitScript(() => {
       const gl = WebGLRenderingContext.prototype, source = gl.shaderSource
@@ -493,7 +503,7 @@ try {
     const probe = await browser.newPage()
     for (const [name, { file, late, lost, then }] of Object.entries(openings)) {
       const where = `/?time=day (phone), ${name}`
-      const page = await browser.newPage({ viewport: sizes.phone })
+      const page = await newScene(sizes.phone)
       page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
       // every place a project's name was ever visible at
       await page.addInitScript(() => {
@@ -547,7 +557,7 @@ try {
     // while a file never comes, the projects can still be opened; and a typeface that turns up after all changes no name
     for (const [name, file] of Object.entries({ "the sea lost, code and picture": /\/(sea-code\.js|plate5[^/]*\.webp)$/, "the typefaces' stylesheet stalled": "https://fonts.googleapis.com/**" })) {
       const where = `/?time=day (phone), ${name}`
-      const page = await browser.newPage({ viewport: sizes.phone })
+      const page = await newScene(sizes.phone)
       let release
       const released = new Promise((ok) => (release = ok))
       const stalls = name.includes("stalled")
