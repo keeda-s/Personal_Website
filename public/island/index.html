@@ -2546,7 +2546,7 @@ let closing = false;
 const closeCard = (delay) => { clearTimeout(cardTimer); closing = true; cardTimer = setTimeout(() => { closing = false; card.classList.remove("open"); ring.classList.remove("on"); }, delay); };
 // where you point at it, and how far around: with a planet beside it, one circle around the two
 const moonScreen = () => { const mr = moonR * scale, k = meeting.k, s = 2 - .6 * superMoon.k; return [OX + moonPos.x * STAGE_W * scale + meeting.dx * mr * .34 * k, OY + moonPos.y * STAGE_H * scale + meeting.dy * mr * .34 * k, mr * (s + (2.2 - s) * k)]; };
-const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22) && !(window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)); };   // a sky event beside the moon: the nearer one answers, never both
+const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15 || !aboveWater(e.clientX, e.clientY)) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22) && !(window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)); };   // a sky event beside the moon: the nearer one answers, never both
 addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") return;
   const on = overMoon(e);
@@ -2559,6 +2559,11 @@ addEventListener("pointerdown", (e) => {
   if (overMoon(e)) { const [mx, my] = moonScreen(); openCard("moon", mx, my); }
   else if (!card.contains(e.target)) closeCard(0);
 });
+function sinkMoon() {                    // its card goes when the last of it is under water
+  if (cardFrom !== "moon" || closing || !card.classList.contains("open")) return;
+  const [mx, my] = moonScreen(); if (aboveWater(mx, my - moonR * scale)) return;
+  closeCard(0); document.getElementById("scene").style.cursor = "";
+}
 card.addEventListener("pointerenter", () => { clearTimeout(cardTimer); closing = false; });
 card.addEventListener("pointerleave", () => closeCard(350));
 const tickTime = () => { timeBtn.textContent = fmtTime(new Date()); };
@@ -2900,10 +2905,12 @@ const dropData = new Float32Array(MAX_DROPS * 4);
 let zoomWas = false;
 // what is drawn over the sea on canvases of its own (the island, the rain, lightning, sky events) stops at the water on the lens
 let lined = false;
+const waterAt = (x) => !EXPLORE.wet ? Infinity : EXPLORE.under ? -Infinity : OY + EXPLORE.line((x - OX) / (STAGE_W * scale), -TOP, 1 + EXT, clock) * STAGE_H * scale;   // how far down the screen it is, in px
+const aboveWater = (x, y) => y < waterAt(x);   // what is in the sky answers only here, as it is only drawn here
 function waterline() {
   const wet = EXPLORE.wet; if (!wet && !lined) return; lined = wet;
-  const H = STAGE_H * scale, hi = 1 + EXT, P = [];
-  if (wet && !EXPLORE.under) for (let i = 0; i <= 24; i++) { const x = innerWidth * i / 24; P.push([x, OY + EXPLORE.line((x - OX) / (STAGE_W * scale), -TOP, hi, clock) * H]); }
+  const P = [];
+  if (wet && !EXPLORE.under) for (let i = 0; i <= 24; i++) { const x = innerWidth * i / 24; P.push([x, waterAt(x)]); }
   const onScreen = P.length ? `polygon(0 -10px, ${innerWidth}px -10px, ${P.reverse().map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(", ")})` : "";
   for (const c of document.querySelectorAll("canvas.tree, .skyev-canvas")) { c.style.clipPath = onScreen; c.style.visibility = EXPLORE.under ? "hidden" : ""; }
   for (const c of document.querySelectorAll("canvas.rain, canvas.bolt")) c.style.visibility = EXPLORE.h < 0 && wet ? "hidden" : "";
@@ -3002,7 +3009,8 @@ function frame(t) {
     wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
     wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
   const skyDX = Math.max(-9, Math.min(9, (EXPLORE.skyAt(.5, HZ) || [9])[0] - .5)) * STAGE_W * scale;   // the events keep their place in the sky too
-  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null });   // tonight's sky events (sky-events.js)
+  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null, above: aboveWater });   // tonight's sky events (sky-events.js)
+  sinkMoon();
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
   wgl.uniform4f(wu.VBOX, villager.box[0], villager.box[1], villager.box[2], villager.box[3]);

@@ -77,6 +77,9 @@ Self-contained. The host page calls one function per frame:
 SKYEVENTS.frame({ dt, night /*0..1*/, storm /*0..1*/, sky: { x, y, w, h, isle: [x0, x1] } /* open sky and, optionally, the island's sides, CSS px */ });
 ```
 
+Two more optional fields: `moon: [x, y, r]`, so the moon and an event beside it never both answer one tap, and `above: (x, y) => boolean`,
+whether that point of the screen shows sky. Where `above` says no (the island passes its waterline), nothing answers and an open card closes.
+
 Whether a kind shows by day is set where its look is defined (`day: true` in `KINDS`), never by the event. Drawing, hover, taps and open cards all follow it.
 
 A look that belongs to something the host already draws (the moon) asks `SKYEVENTS.event("supermoon")` or
