@@ -15,9 +15,11 @@ const PAINTED_SEA = "/?time=day&sea=paint"
 const scenes = [CODED_SEA, NIGHT, ADVANCE, PAINTED_SEA]
 // Opening the island is what takes the time, so the night looks take turns on the one night page. Some looks are worn by the
 // moon: `lit` is the part of the scene that must light up, and `dark` what is wrong when it doesn't.
+// `drawn` looks at what the look has painted, and says what is wrong with it.
 const nightLooks = {
   launch: {},
   rollout: {},
+  spacecraft: { drawn: craftShows },
   supermoon: { lit: "moonGlow", dark: "the supermoon never lit up" },
   conjunction: { lit: "moonPlanet", dark: "the planet never showed beside the moon" },
 }
@@ -64,6 +66,44 @@ async function dayLook(page) {
   await page.evaluate(() => { window.SKYEVENTS.state.events = []; window.SKYEVENTS.demo("launch") })
   const night = await painted()
   if (night.any || night.front || night.answers) return `a launch shows by day (${JSON.stringify(night)})`
+}
+
+// A craft in space is painted in solid colour on the canvas behind the island (a kind without a look of its own is a glint, which
+// paints nothing there), clear of the projects' names, and opens its own card. By day and in a full storm nothing is painted and
+// nothing answers. All in one go: between two calls the page's own frames bring its own night back.
+async function craftShows(page) {
+  const seen = await page.evaluate(() => {
+    const SKY = window.SKYEVENTS, c = document.querySelector(".skyev-back")
+    const look = (night, storm) => {
+      for (let i = 0; i < 80; i++) SKY.frame({ dt: 0.1, night, storm })
+      const box = { n: 0, any: 0, answers: 0, left: Infinity, top: Infinity, right: 0, bottom: 0 }
+      for (let y = 0; y < innerHeight; y += 12) for (let x = 0; x < innerWidth; x += 12) if (SKY.at(x, y)) box.answers++
+      if (getComputedStyle(c).display === "none") return box
+      const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height), k = innerWidth / c.width
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i]) box.any++
+        if (data[i] <= 200) continue
+        const x = ((i >> 2) % c.width) * k, y = Math.floor((i >> 2) / c.width) * k
+        box.n++; box.left = Math.min(box.left, x); box.right = Math.max(box.right, x); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y)
+      }
+      return box
+    }
+    const night = look(1, 0)
+    if (!night.n) return { night }
+    const over = [...document.querySelectorAll(".pstar .hit, .pstar .pname, .wordmark")].filter((e) => {
+      const r = e.getBoundingClientRect()
+      return r.width && r.left < night.right && r.right > night.left && r.top < night.bottom && r.bottom > night.top
+    }).map((e) => e.closest(".pstar")?.dataset.name || "the wordmark")
+    const x = (night.left + night.right) / 2, y = (night.top + night.bottom) / 2
+    document.elementFromPoint(x, y).dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: x, clientY: y }))
+    SKY.frame({ dt: 0.1, night: 1, storm: 0 })
+    const card = document.querySelector(".skyev-card.open h3")?.textContent || "no card"
+    return { night, over, card, hidden: { "by day": look(0, 0), "in a full storm": look(1, 1) } }
+  })
+  if (seen.night.n < 800) return `no craft is drawn (${seen.night.n} solid pixels)`
+  if (seen.over.length) return `the craft is over ${seen.over.join(" and ")}`
+  if (seen.card !== "News from a spacecraft") return `pointing at the craft opens: ${seen.card}`
+  for (const [when, { any, answers }] of Object.entries(seen.hidden)) if (any || answers) return `the craft still shows ${when} (${any} pixels, answers at ${answers} places)`
 }
 
 // A look runs in stages (a rocket waits, climbs, drops a stage), and only the stage being drawn can throw. The
@@ -205,7 +245,7 @@ try {
   // own drawing for good, so after a look that failed the next one gets a fresh page, and is judged on its own.
   const takeTurns = async (visit, { page, at }) => {
     const night = at.where
-    for (const [kind, { lit, dark }] of Object.entries(nightLooks)) {
+    for (const [kind, { lit, dark, drawn }] of Object.entries(nightLooks)) {
       const where = `${night}, the ${kind} look`
       try {
         const cleared = await clearSky(page).then(() => true, () => false)
@@ -226,6 +266,8 @@ try {
         const shot = await picture(page)
         await skyLayer(page, where)
         if (lit) await light(true).catch(() => problem(`${where}: ${dark}`))
+        const wrong = drawn && (await drawn(page))
+        if (wrong) problem(`${where}: ${wrong}`)
         await notBlank(shot, where, "with the look drawn")
       } catch (e) {
         problem(`${where}: ${firstLine(e)}`)
