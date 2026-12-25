@@ -11,4 +11,4 @@ One line per file worth finding later (AGENTS.md → Record rule). Added or chan
 - [docs/factory/planner.md](factory/planner.md), [builder.md](factory/builder.md), [reviewer.md](factory/reviewer.md): role prompts.
 - [docs/factory/project.json](factory/project.json): this project's settings as bootstrap wrote them.
 - [scout/README.md](../scout/README.md): the daily events file and how the island draws it. [BRIEF.md](../scout/BRIEF.md) is the taste, [PROMPT.md](../scout/PROMPT.md) the daily run.
-- [STATUS.md](../STATUS.md): what is live, what is next, and the settings Vercel needs.
+- [STATUS.md](../STATUS.md): the fleet kitchen and the settings it needs in Vercel, and what is still open.
