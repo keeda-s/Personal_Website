@@ -354,10 +354,21 @@ async function walkAround(page, { width, height }) {
 // whatever the hour, wearing tonight's moon, and says when the moon next rises or sets.
 async function clockCard(page) {
   const card = () => page.evaluate(() => { const c = document.getElementById("moonCard"), b = c.getBoundingClientRect(); return { open: c.classList.contains("open"), words: c.innerText, seen: b.top >= 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight } })
+  // by keyboard: Enter opens it, Tab reaches its button while it shows, Escape closes it and goes back; closed, nothing in it can be reached
+  await page.focus("#localTime")
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Tab")
+  await page.waitForTimeout(500)
+  const inside = await page.evaluate(() => ({ button: document.activeElement.id, open: document.querySelector("#moonCard.open") !== null }))
+  if (!inside.open || !["exactLoc", "seeMoon"].includes(inside.button)) return `Tab does not reach the moon card's button while it is open (${JSON.stringify(inside)})`
+  await page.keyboard.press("Escape")
+  const left = await page.waitForFunction(() => document.activeElement.id === "localTime" && document.getElementById("moonCard").inert && !document.querySelector("#moonCard.open"), null, { timeout: 10_000 }).catch(() => null)
+  if (!left) return "Escape does not close the moon's card and go back to the clock"
   await page.evaluate(() => document.getElementById("localTime").click())
   const { open, words, seen } = await card()
   if (!open || !seen) return `the clock does not open the moon's card on screen (${JSON.stringify({ open, seen })})`
-  if (!/Moon(rise|set)/.test(words)) return `the moon's card does not say when it rises or sets: ${words}`
+  const known = await page.evaluate(() => window.SKYBODIES.placeOf(Intl.DateTimeFormat().resolvedOptions().timeZone).sky !== null)
+  if (/Moon(rise|set)/.test(words) !== known) return `the moon's card ${known ? "does not say when it rises or sets" : "gives a time for a place we only guess at"}: ${words}`
   const drawn = await page.evaluate(() => { const c = document.getElementById("moonBadge"); return c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 200) })
   if (!drawn) return "the clock wears no moon"
   await page.evaluate(() => document.getElementById("scene").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 76, pointerType: "touch", clientX: 5, clientY: innerHeight / 2 })))
@@ -406,7 +417,7 @@ try {
   browser = await chromium.launch()
   const each = (paths) => Object.entries(sizes).flatMap(([size, viewport]) => paths.map((path) => ({ size, viewport, path })))
   const isScene = (path) => path.startsWith("/?") || path === "/" || path.startsWith("/island")
-  const newScene = (viewport) => browser.newPage({ viewport, deviceScaleFactor: SHARPNESS })
+  const newScene = (viewport) => browser.newPage({ viewport, deviceScaleFactor: SHARPNESS, timezoneId: "Australia/Perth" })   // a zone the island has a city for
   // Opens a page and reports what goes wrong on it under `at.where`, which the caller may change.
   const open = async ({ size, viewport, path }) => {
     const at = { where: `${path} (${size})`, paintings: 0 }

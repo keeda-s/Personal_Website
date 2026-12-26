@@ -306,6 +306,7 @@
     opacity: 0; transform: scale(1.04); filter: blur(6px); pointer-events: none;
     transition: opacity .7s ease, transform .7s ease, filter .7s ease;    /* it dissolves away when you move off */
   }
+  .moon-card:focus { outline: none; }
   .moon-card.open { opacity: 1; transform: none; filter: none; pointer-events: auto; transition: opacity .25s, transform .25s, filter .25s; }
   .moon-card h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
   .moon-card .sub { opacity: .7; margin-bottom: 8px; }
@@ -362,7 +363,7 @@
   <div class="veil" id="veil"></div>
   <div class="wordmark"><span class="wm-name">Keeda's idea-isms</span><span class="wm-line"></span></div>
   <div id="pstars"></div>
-  <button class="local-time" id="localTime" type="button" aria-label="Moon and sea conditions"><canvas id="moonBadge" width="96" height="96" aria-hidden="true"></canvas><span></span></button>
+  <button class="local-time" id="localTime" type="button" aria-label="Moon and sea conditions" aria-expanded="false" aria-controls="moonCard"><canvas id="moonBadge" width="96" height="96" aria-hidden="true"></canvas><span></span></button>
   <button class="sound" id="sound" type="button" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" fill-opacity=".85"/><path class="w" d="M10.4 5.9a3 3 0 0 1 0 4.2"/><path class="w w2" d="M12.3 4a5.6 5.6 0 0 1 0 8"/><path class="x" d="M10.6 6.2l3.6 3.6M14.2 6.2l-3.6 3.6"/></svg><span>Sound off</span></button>
   <div class="moon-ring" id="moonRing"></div>
   <div id="spots"></div>
@@ -383,7 +384,7 @@
     <div class="sheet-foot"><span id="sheetLinks"></span><button class="sheet-next" id="sheetNext"></button></div>
   </aside>
   <div class="trainer" id="trainer" role="dialog" aria-modal="true" aria-label="Knot trainer" aria-hidden="true"><div class="trainer-box"><div class="trainer-wait">Loading the rope</div></div></div>
-  <div class="moon-card" id="moonCard" role="dialog" aria-label="Moon and sea conditions"></div>
+  <div class="moon-card" id="moonCard" role="dialog" aria-label="Moon and sea conditions" tabindex="-1" inert></div>
   <details class="controls" id="controls">
     <summary>Preview controls</summary>
     <div class="row"><span class="label">Time</span>
@@ -523,7 +524,7 @@ let mode = params.get("time") in PIN ? "pinned" : "now";
 // night, stands beside the island, on the side from which it moves in over it; `facing` is that compass direction, and stays.
 const SKY = { facing: null, real: null, sun: null, moon: null, at: 0, hour: 0 };   // hour: the one a preview shows
 const PREVIEW_MOON = { az: .85, alt: .45 };   // where an event the moon wears is previewed, whatever the date: right of ahead, and up
-const whereAmI = () => (place.lat != null ? place : { lat: south() ? -33 : 38, lon: -new Date().getTimezoneOffset() / 4 });
+const whereAmI = () => (place.sky || { lat: south() ? -33 : 38, lon: -new Date().getTimezoneOffset() / 4 });
 const skyDir = (az, el) => { if (EXPLORE.skyDir) return EXPLORE.skyDir(az, el); const e = az + EXPLORE.turn; return Math.cos(e) < .1 ? null : [.5 + Math.tan(e) / (STAGE_W / STAGE_H * 2.2), HZ - el / 2.2]; };
 const skyAtHour = (h) => { const p = whereAmI(), d = new Date(); if (h != null) d.setHours(0, 0, Math.round(h * 3600), 0); return SKYBODIES.at(d, p.lat, p.lon); };
 // the hour of today that looks like a phase; the day's light lasts for hours, and its preview is a morning
@@ -539,7 +540,7 @@ function readSky() {
   SKY.at = now; SKY.held = held;
   SKY.real = skyAtHour(held ? SKY.hour : null);
   if (SKY.facing == null) {
-    const b = SKY.real.sun.alt > -.21 ? SKY.real.sun : SKY.real.moon, s0 = STAGE_W * BASE.scale;
+    const b = SKYBODIES.ahead(SKY.real), s0 = STAGE_W * BASE.scale;
     const u = whereAmI().lat < 0 ? Math.min(.77, (innerWidth - BASE.OX) / s0 - .07) : Math.max(.23, -BASE.OX / s0 + .07);
     SKY.facing = b.az - Math.atan((u - .5) * STAGE_W / STAGE_H * 2.2);
   }
@@ -2269,33 +2270,9 @@ const phaseName = (age) => {
   return f < .033 || f > .967 ? "New moon" : f < .216 ? "Waxing crescent" : f < .284 ? "First quarter" : f < .466 ? "Waxing gibbous"
     : f < .534 ? "Full moon" : f < .716 ? "Waning gibbous" : f < .784 ? "Last quarter" : "Waning crescent";
 };
-// rough location from the time zone: the nearest open water to each zone's main city
-const ZONES = {
-  "Australia/Perth": ["Perth", -31.95, 115.70], "Australia/Sydney": ["Sydney", -33.87, 151.30], "Australia/Melbourne": ["Melbourne", -38.40, 144.80],
-  "Australia/Brisbane": ["Brisbane", -27.45, 153.50], "Australia/Adelaide": ["Adelaide", -34.93, 138.45], "Australia/Darwin": ["Darwin", -12.40, 130.78],
-  "Australia/Hobart": ["Hobart", -43.00, 147.45], "Pacific/Auckland": ["Auckland", -36.85, 174.85], "Asia/Manila": ["Manila", 14.55, 120.90],
-  "Asia/Singapore": ["Singapore", 1.22, 103.85], "Asia/Jakarta": ["Jakarta", -6.05, 106.85], "Asia/Makassar": ["Bali", -8.75, 115.15],
-  "Asia/Tokyo": ["Tokyo", 35.30, 139.80], "Asia/Seoul": ["Seoul", 37.45, 126.45], "Asia/Shanghai": ["Shanghai", 31.20, 122.00],
-  "Asia/Hong_Kong": ["Hong Kong", 22.22, 114.20], "Asia/Taipei": ["Taipei", 25.20, 121.40], "Asia/Bangkok": ["Bangkok", 13.30, 100.85],
-  "Asia/Ho_Chi_Minh": ["Ho Chi Minh City", 10.30, 107.10], "Asia/Kuala_Lumpur": ["Kuala Lumpur", 3.00, 101.25], "Asia/Kolkata": ["India", 18.95, 72.75],
-  "Asia/Colombo": ["Colombo", 6.90, 79.80], "Asia/Dubai": ["Dubai", 25.25, 55.20], "Asia/Karachi": ["Karachi", 24.78, 66.95],
-  "Asia/Jerusalem": ["Tel Aviv", 32.08, 34.74], "Indian/Maldives": ["Malé", 4.17, 73.50], "Pacific/Fiji": ["Fiji", -18.15, 178.40],
-  "Pacific/Honolulu": ["Honolulu", 21.25, -157.85], "Europe/London": ["London", 50.80, -0.15], "Europe/Dublin": ["Dublin", 53.33, -6.10],
-  "Europe/Lisbon": ["Lisbon", 38.68, -9.45], "Europe/Madrid": ["Madrid", 41.35, 2.25], "Europe/Paris": ["Paris", 49.50, 0.00],
-  "Europe/Berlin": ["Berlin", 54.10, 8.40], "Europe/Amsterdam": ["Amsterdam", 52.40, 4.50], "Europe/Brussels": ["Brussels", 51.25, 2.90],
-  "Europe/Rome": ["Rome", 41.70, 12.20], "Europe/Athens": ["Athens", 37.90, 23.60], "Europe/Oslo": ["Oslo", 59.85, 10.60],
-  "Europe/Stockholm": ["Stockholm", 59.30, 18.40], "Europe/Copenhagen": ["Copenhagen", 55.70, 12.65], "Europe/Istanbul": ["Istanbul", 41.00, 28.95],
-  "Africa/Johannesburg": ["South Africa", -29.90, 31.10], "Africa/Cairo": ["Cairo", 31.25, 29.90], "Africa/Lagos": ["Lagos", 6.35, 3.40],
-  "Africa/Nairobi": ["Nairobi", -4.07, 39.75], "Africa/Casablanca": ["Casablanca", 33.62, -7.65], "America/New_York": ["New York", 40.55, -73.90],
-  "America/Chicago": ["Chicago", 41.90, -87.55], "America/Denver": ["Denver", 39.74, -104.99], "America/Phoenix": ["Phoenix", 33.45, -112.07],
-  "America/Los_Angeles": ["Los Angeles", 33.95, -118.50], "America/Vancouver": ["Vancouver", 49.30, -123.25], "America/Anchorage": ["Anchorage", 61.15, -150.00],
-  "America/Halifax": ["Halifax", 44.60, -63.50], "America/Toronto": ["Toronto", 43.62, -79.38], "America/Mexico_City": ["Mexico City", 19.43, -99.13],
-  "America/Sao_Paulo": ["São Paulo", -24.00, -46.30], "America/Argentina/Buenos_Aires": ["Buenos Aires", -34.60, -58.30], "America/Lima": ["Lima", -12.10, -77.10],
-  "America/Santiago": ["Santiago", -33.00, -71.65], "America/Costa_Rica": ["Costa Rica", 9.60, -84.65], "America/Puerto_Rico": ["Puerto Rico", 18.48, -66.10],
-};
+// a rough place from the time zone: its main city, whose sky this is, and the nearest open water to it, for the sea (sky-bodies.js)
 const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })();
-let place = ZONES[tz] ? { name: ZONES[tz][0], lat: ZONES[tz][1], lon: ZONES[tz][2], exact: false }
-  : { name: (tz.split("/").pop() || "").replace(/_/g, " "), lat: null, lon: null, exact: false };
+let place = SKYBODIES.placeOf(tz);       // lat, lon: the water; sky: where the visitor stands, when we have an idea of it
 const south = () => (place.lat == null ? new Date().getTimezoneOffset() < 0 && /Australia|Pacific\/Auckland|America\/(Sao|Argentina|Santiago|Lima)|Africa\/Johannesburg/.test(tz) : place.lat < 0);
 
 // draw the moon once a minute: a lit sphere with its seas and craters, the terminator where it really is tonight
@@ -2515,13 +2492,18 @@ async function loadSea() {
   } catch (e) { sea = { state: "blocked" }; }
   if (card.classList.contains("open")) fillCard();
 }
+// The moon's next rise or set where the visitor is, kept until it has happened; far north or south it can be days away. Not for a
+// place we only guess at: a time to the minute would claim more than we know.
+const nextMoon = () => { const p = place.sky, N = nextMoon; if (!p) return null; if (N.p !== p || !N.is || N.is.at < Date.now()) { N.p = p; N.is = SKYBODIES.next(new Date(), p.lat, p.lon); } return N.is; };
+const dayOf = (d) => { const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000); return days < 1 ? "" : days === 1 ? "tomorrow " : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + ", "; };
 function fillCard() {
+  const held = card.contains(document.activeElement) && document.activeElement.id;   // its words are written anew: a button in it keeps the focus
   const age = shownAge(), evs = moonEvents(), lit = Math.round((1 - Math.cos(age / SYNODIC * 6.2832)) / 2 * 100);
   const rows = [];
   if (sea.swell) rows.push(["Swell", `${sea.swell.h.toFixed(1)} m, ${Math.round(sea.swell.p)} s from the ${compass(sea.swell.dir)}`]);
   if (sea.tide) rows.push(["Tide", `${sea.tide.rising ? "Rising, high" : "Falling, low"} around ${fmtTime(new Date(sea.tide.next))}`]);
   if (sea.wind) rows.push(["Wind", `${Math.round(sea.wind.s)} km/h from the ${compass(sea.wind.dir)}, gusts ${Math.round(sea.wind.g)}`]);
-  { const p = whereAmI(), n = p.lat == null ? null : SKYBODIES.next(new Date(), p.lat, p.lon); if (n) rows.push([n.rises ? "Moonrise" : "Moonset", fmtTime(n.at)]); }
+  { const n = nextMoon(); if (n) rows.push([n.rises ? "Moonrise" : "Moonset", dayOf(n.at) + fmtTime(n.at)]); }
   const note = sea.state === "loading" ? "Checking the sea…"
     : sea.state === "blocked" ? "This preview can't reach the weather service. On the site, swell, tide and wind show here."
     : sea.state === "none" ? "No sea nearby to report on." : "";
@@ -2533,12 +2515,13 @@ function fillCard() {
     ${note ? `<div class="note">${esc(note)}</div>` : ""}
     ${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.moon.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeMoon">Look at the moon</button> ` : ""}${place.exact ? "" : `<button type="button" id="exactLoc">Use my exact location</button>`}`;
   if (card.classList.contains("open")) seatCard();
+  if (held) (document.getElementById(held) || card).focus();
   const see = card.querySelector("#seeMoon"); if (see) see.addEventListener("click", () => { closeCard(0); EXPLORE.lookAt(SKY.moon.az, SKY.moon.alt); });
   const b = card.querySelector("#exactLoc");
   if (b) b.addEventListener("click", () => {
     if (!navigator.geolocation) { b.textContent = "Exact location isn't available here"; return; }
     navigator.geolocation.getCurrentPosition((p) => {
-      place = { name: "your spot", lat: +p.coords.latitude.toFixed(2), lon: +p.coords.longitude.toFixed(2), exact: true };
+      const lat = +p.coords.latitude.toFixed(2), lon = +p.coords.longitude.toFixed(2); place = { name: "your spot", lat, lon, sky: { lat, lon }, exact: true };
       SKY.at = -1e9; readSky(); moonDrawnFor = -1; sea = { state: "loading" }; fillCard(); loadSea();
     }, () => { b.textContent = "Exact location isn't available here"; }, { timeout: 8000 });
   });
@@ -2549,7 +2532,7 @@ function openCard(from, x, y) {
   if (sea.state === "idle") loadSea();
   cardFrom = from; fillCard();
   cardAt = [x, y]; seatCard();
-  card.classList.add("open"); ring.classList.toggle("on", from === "moon");
+  card.classList.add("open"); card.inert = false; timeBtn.setAttribute("aria-expanded", from === "clock"); ring.classList.toggle("on", from === "moon");
 }
 let cardAt = [0, 0];
 function seatCard() {                    // again whenever its words change: the sea's rows arrive late and make it taller
@@ -2563,7 +2546,12 @@ function seatCard() {                    // again whenever its words change: the
 }
 const ring = document.getElementById("moonRing");
 let closing = false;
-const closeCard = (delay) => { clearTimeout(cardTimer); closing = true; cardTimer = setTimeout(() => { closing = false; card.classList.remove("open"); ring.classList.remove("on"); }, delay); };
+const closeCard = (delay) => {
+  clearTimeout(cardTimer);
+  if (delay && card.matches(":focus-visible, :has(:focus-visible)")) { closing = false; return; }     // a pointer wandering off doesn't take it from someone using the keyboard in it
+  closing = true;
+  cardTimer = setTimeout(() => { closing = false; card.classList.remove("open"); card.inert = true; timeBtn.setAttribute("aria-expanded", "false"); ring.classList.remove("on"); }, delay);
+};
 // where you point at it, and how far around: with a planet beside it, one circle around the two
 const moonScreen = () => { const mr = moonR * scale, k = meeting.k, s = 2 - .6 * superMoon.k; return [OX + moonPos.x * STAGE_W * scale + meeting.dx * mr * .34 * k, OY + moonPos.y * STAGE_H * scale + meeting.dy * mr * .34 * k, mr * (s + (2.2 - s) * k)]; };
 const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15 || !aboveWater(e.clientX, e.clientY)) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22) && !(window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)); };   // a sky event beside the moon: the nearer one answers, never both
@@ -2591,8 +2579,15 @@ const openFromClock = () => { const b = timeBtn.getBoundingClientRect(); openCar
 timeBtn.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch") openFromClock(); });
 timeBtn.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") closeCard(350); });
 timeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());     // or the page would close what this opens
-timeBtn.addEventListener("click", (e) => { if (cardFrom === "clock" && card.classList.contains("open") && !closing && e.pointerType === "touch") closeCard(0); else openFromClock(); });
-timeBtn.addEventListener("blur", () => { if (cardFrom === "clock" && !card.matches(":hover")) closeCard(200); });
+timeBtn.addEventListener("click", (e) => {
+  if (cardFrom === "clock" && card.classList.contains("open") && !closing && e.pointerType === "touch") return closeCard(0);
+  openFromClock(); if (!e.detail) card.focus();                           // from the keyboard: on into the card, whose buttons come next
+});
+card.addEventListener("focusout", (e) => { if (e.relatedTarget && !card.contains(e.relatedTarget)) closeCard(0); });
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !card.classList.contains("open")) return;
+  const back = card.contains(document.activeElement); closeCard(0); if (back) timeBtn.focus();
+});
 const tickTime = () => { timeBtn.lastElementChild.textContent = fmtTime(new Date()); };
 tickTime(); setInterval(tickTime, 15000);
 drawMoon(); setInterval(drawMoon, 60000);
@@ -2976,7 +2971,7 @@ function frame(t) {
 
   // the sun, all day long. low: how far it is into the colours of dawn and dusk. In the water it lies as a flat mirror shows it,
   // so the shaders of the sea get its height as a lens draws it, not laid out evenly as the sky is
-  const sunAlt = SKY.sun.alt, sunY = sunAt[1], sunShow = Math.max(0, Math.min(1, (sunAlt + .06) / .05)), low = Math.max(0, Math.min(1, 1 - (sunAlt - .02) / .33));
+  const sunAlt = SKY.sun.alt, sunY = sunAt[1], sunShow = Math.max(0, Math.min(1, (sunAlt - SKYBODIES.SUN_GONE) / .05)), low = Math.max(0, Math.min(1, 1 - (sunAlt - .02) / .33));
   const inSea = (b) => HZ - Math.tan(Math.min(1.4, Math.max(0, b.alt))) / (2.2 * Math.max(.1, Math.cos(b.az + EXPLORE.turn)));
   const sunSea = inSea(SKY.sun), sunGlint = sunShow * (1 - st) * (.35 + .65 * low);
   // where the light comes from, in the opening view's own directions (right, up, away): the sun, and by night the moon
