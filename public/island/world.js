@@ -84,7 +84,8 @@
   const texL = new THREE.TextureLoader();
   const tx = (p, srgb) => { const t = texL.load(p); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   // A picture the opening depends on: the first address that answers wins. Says "loaded", or "fallback" for a later address; rejects when none does.
-  const pic = (srgb, ...urls) => { const t = new THREE.Texture(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  const blank = (srgb) => { const t = new THREE.Texture(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const pic = (srgb, ...urls) => { const t = blank(srgb);
     const ask = (i) => new Promise((ok, no) => new THREE.ImageLoader().load(urls[i], ok, undefined, no)).then((im) => { t.image = im; t.needsUpdate = true; return i ? "fallback" : "loaded"; }, (e) => { if (i + 1 < urls.length) return ask(i + 1); throw e; });
     return { t, got: ask(0) }; };
   const gtx = SAK ? () => new THREE.Texture() : tx;   // the generated tree's own textures: not fetched when it isn't the tree
@@ -977,7 +978,29 @@
   // (uShow, a fine dissolve, 0 to 1). Leaves and flowers, the bigger part of the download, follow, and open once they are here.
   const SHOW = { value: 0 }, SHOWF = "if (uShow < .999 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) >= uShow) discard;";
   const sakIn = { bark: false, leaves: false, petals: false }; let sakParts = [];
-  const sakTex = (o) => Promise.all(Object.keys(o).map((k) => { const f = "sakura/" + o[k], p = pic(/_diff$/.test(f), ...(small ? [f + "-s.webp", f + ".webp"] : [f + ".webp", f + "-s.webp"])); p.t.flipY = false; SKT[k] = p.t; return p.got; }));
+  // Nothing can stand in for the tree's files, so each is asked for until it is here, by itself: what has arrived is kept. A try ends when
+  // the file is lost, spoiled, or silent too long (longer each time, for slow lines). The second comes at once, later ones after growing
+  // pauses, cut short when the line comes back or the page is looked at again. Several addresses (sizes of a picture) take turns.
+  const lull = (ms) => new Promise((ok) => {
+    const on = () => { if (document.hidden) return; clearTimeout(t); removeEventListener("online", on); document.removeEventListener("visibilitychange", on); ok(); }, t = setTimeout(on, ms);
+    addEventListener("online", on); document.addEventListener("visibilitychange", on); });
+  const insist = async (urls, make, how) => {
+    for (let n = 0; ; n++) {
+      const url = urls[n % urls.length], stop = new AbortController(); let quiet;
+      const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), Math.min(60, 15 * (n + 1)) * 1000); };
+      try {
+        heard();
+        const r = await fetch(url, { ...how, signal: stop.signal, cache: n ? "reload" : "default" }), bits = [];   // again: past a copy that was kept spoiled
+        if (!r.ok) throw new Error(r.status);
+        for (const from = r.body.getReader(); ; ) { const { done, value } = await from.read(); if (done) break; bits.push(value); heard(); }
+        clearTimeout(quiet);
+        return await make(new Blob(bits, { type: r.headers.get("content-type") || "" }));
+      } catch (e) { clearTimeout(quiet); stop.abort(); console.warn("sakura: asking again for", url, e); }
+      if (n) await lull(Math.min(60_000, 500 * 2 ** (n - 1)));
+    }
+  };
+  const sakTex = (o) => Promise.all(Object.keys(o).map((k) => { const f = "sakura/" + o[k], t = SKT[k] = blank(/_diff$/.test(f)); t.flipY = false;
+    return insist(small ? [f + "-s.webp", f + ".webp"] : [f + ".webp", f + "-s.webp"], async (blob) => { const at = URL.createObjectURL(blob); try { t.image = await new THREE.ImageLoader().loadAsync(at); t.needsUpdate = true; } finally { URL.revokeObjectURL(at); } }, { priority: "low" }); }));
   const unpack = (buf) => {   // the other half of pack-sakura.py: byte planes of zigzagged differences, back to vertex attributes
     const b = new Uint8Array(buf), hl = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + hl))), n = h.n, A = {}; let p = 4 + hl;
     for (const [k, c, bits] of h.streams) {
@@ -991,21 +1014,24 @@
     A.pos = real(A.pos, h.lo, h.hi, (1 << h.bits) - 1); if (A.cen) A.cen = real(A.cen, h.cenlo, h.cenhi, 65535);
     return Object.assign(h, A);
   };
-  const sakGet = (name, again = true) => fetch("sakura/" + name + ".bin").then((r) => { if (!r.ok) throw r.status; return new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); }).then(unpack).catch((e) => { if (again) return sakGet(name, false); throw e; });
+  const sakGet = (name) => insist([`sakura/${name}.bin`], async (blob) => unpack(await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
   if (SAK) (async () => {
+    if (!window.DecompressionStream) throw new Error("this browser can't unpack the tree");   // asking again would not help
     const [bark] = await Promise.all([sakGet("bark"), sakTex({ bd: "bark_diff", bn: "bark_nor", ba: "bark_ao", br: "bark_rough" })]);
     sakTree(bark); await sakShow("bark");
     const pt = sakTex({ pd: "petals_diff", pa: "petals_alpha", pn: "petals_nor" });
-    pt.catch(() => {});
-    for (const k of ["leaves", "petals"]) try { const [h] = await Promise.all([sakGet(k), pt]); sakPart(h); await sakShow(k); } catch (e) { console.warn("sakura", k, e); }   // the wood stays, without that part
+    for (const k of ["leaves", "petals"]) Promise.all([sakGet(k), pt]).then(([h]) => { sakPart(h); return sakShow(k); }).catch((e) => console.warn("sakura", k, e));   // neither waits for the other
   })().catch((e) => console.warn("sakura", e));
-  // what was just built, compiled out of sight, then let into the picture
+  // What was just built, compiled out of sight, then let into the picture. Only its own shaders are waited for: the rest of the scene's (the
+  // sea's take long on a first visit) come and go meanwhile, and one that never reports ready would hold the tree back for good. A driver
+  // that doesn't report these either has 8 s; then they are drawn all the same, at worst with a hitch.
   const sakShow = async (name) => {
-    for (const p of sakParts) p.visible = false;
+    const parts = sakParts; sakParts = [];
+    for (const p of parts) p.visible = false;
     for (const k in SKT) if (SKT[k].isTexture && SKT[k].image) renderer.initTexture(SKT[k]);
-    await renderer.compileAsync(scene, camera).catch(() => {});
-    for (const p of sakParts) p.visible = true;
-    sakParts = []; sakIn[name] = true;
+    await Promise.race([Promise.all(parts.map((p) => renderer.compileAsync(p, camera, scene))).catch(() => {}), new Promise((ok) => setTimeout(ok, 8000))]);
+    for (const p of parts) p.visible = true;
+    sakIn[name] = true;
   };
   function sakTree(bark) {
     // every limb starts bare and fills in toward its project's numbers (stepSakura eases them), so a visit opens on the tree coming into leaf
@@ -1424,6 +1450,7 @@
     replay() { intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
     get shown() { return SAK ? SHOW.value : 1; },   // how far the tree has faded in
     get here() { return SAK ? sakIn.bark && SHOW.value === 1 : true; },   // the tree has arrived (the smoke test waits for it)
+    get parts() { return Object.keys(sakIn).filter((k) => sakIn[k]); },   // of the wood, the leaves and the flowers, those in the picture (also for the smoke test)
     metrics(o) { setTM(o); },
     preview(o) { preview(o); },
     tip(i) { if (sak && sakC) { const l = [0, SKU.uLabOf.value.x, SKU.uLabOf.value.y, SKU.uLabOf.value.z][i]; const c = sakC[l - 1]; return c ? toScreen(sak.localToWorld(c.clone())) : null; }

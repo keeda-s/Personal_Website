@@ -754,8 +754,32 @@ try {
       }
     }
   }
+  // The tree always arrives, whatever goes wrong with it at first: any one of these once left bare stones until a reload.
+  const treeLate = async () => {
+    const where = "/?time=day (phone), the tree's files lost at first and its shaders never reported ready"
+    const page = await newScene(sizes.phone)
+    page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
+    // the wood: a request without an answer, a lost one, a spoiled file, and then the file itself
+    const wood = [() => {}, (r) => r.abort(), (r) => r.fulfill({ body: "not the tree" })]
+    await page.route("**/sakura/bark.bin", (r) => (wood.shift() || ((r) => r.continue()))(r))
+    const asked = {}   // its colour: both sizes lost twice
+    await page.route("**/sakura/bark_diff*", (r) => { const u = r.request().url(); asked[u] = (asked[u] || 0) + 1; return asked[u] > 2 ? r.continue() : r.abort() })
+    await page.route("**/sakura/leaves.bin", (r) => r.abort())   // the leaves for good: the flowers don't wait for them
+    await page.addInitScript(() => {
+      const gl = WebGL2RenderingContext.prototype, ext = gl.getExtension, param = gl.getProgramParameter, DONE = 0x91b1
+      gl.getExtension = function (name) { return name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: DONE } : ext.call(this, name) }
+      gl.getProgramParameter = function (program, what) { return what === DONE ? false : param.call(this, program, what) }
+    })
+    const from = Date.now()
+    await page.goto(`${base}/?time=day`, { waitUntil: "domcontentloaded", timeout: 45_000 })
+    const came = await page.waitForFunction(() => window.TREE?.here && TREE.parts.includes("petals"), null, { timeout: 120_000 }).then(() => true, () => false)
+    if (!came) problem(`${where}: never arrived (there: ${(await page.evaluate(() => window.TREE?.parts?.join(", ")).catch(firstLine)) || "nothing"})`)
+    else if (wood.length || Object.keys(asked).length !== 2) problem(`${where}: the files were not lost as planned, so this proves nothing`)
+    else console.log(`${where}: there after ${Math.round((Date.now() - from) / 1000)} s`)
+    await page.close()
+  }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine), visitor(each(pages)).then(crew).then(villaUnscripted)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
   problem(String(e.message || e))
 } finally {
