@@ -72,15 +72,16 @@ export default function FaqCta() {
             >
               {siteConfig.hero.primaryCta}
             </Link>
-            {/* VERIFY(site-config): placeholder email — set Keeda's real address before deploy. */}
-            <a
-              href={`mailto:${siteConfig.contactEmail}?subject=${encodeURIComponent(
-                `${siteConfig.productName} — villa pilot`,
-              )}`}
-              className="rounded-full border border-white/50 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
-            >
-              Talk to us
-            </a>
+            {siteConfig.contactEmail && (
+              <a
+                href={`mailto:${siteConfig.contactEmail}?subject=${encodeURIComponent(
+                  `${siteConfig.productName} — villa pilot`,
+                )}`}
+                className="rounded-full border border-white/50 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
+              >
+                Talk to us
+              </a>
+            )}
           </div>
         </div>
       </Reveal>

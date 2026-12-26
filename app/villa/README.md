@@ -70,7 +70,7 @@ only place that sets `NEXT_EXPORT=1`.
 
 ## VERIFY (needs Keeda, not the builder)
 
-- Replace the placeholder contact email `hello@example.com` in
-  `site-config.ts` with the real address before deploy.
+- Put the real contact address in `contactEmail` in `site-config.ts`. It is
+  empty until there is one; the "Talk to us" button shows once it is set.
 - Enable GitHub Pages (Settings → Pages → Source: GitHub Actions) and merge the
   PR; the first deploy serves `/villa/`. Do not claim deployed before this.

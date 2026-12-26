@@ -51,10 +51,10 @@ export const siteConfig = {
     "Before a single guest talks to it, the agent must pass a scripted test suite — 90%+ correct across answer / refuse / escalate scenarios.",
 
   /**
-   * VERIFY (needs Keeda, before deploy): replace with the real address.
-   * The placeholder must not be the visible final state.
+   * VERIFY (needs Keeda): the real address, or empty until there is one.
+   * The "Talk to us" button at the end of /villa shows once it is set here.
    */
-  contactEmail: "hello@example.com",
+  contactEmail: "" as string,
 } as const;
 
 export type SiteConfig = typeof siteConfig;

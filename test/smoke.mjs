@@ -572,6 +572,11 @@ try {
       if (path === CODED_SEA) await walkAround(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === PAINTED_SEA) await flickPainting(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === ADVANCE) await dayLook(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
+      // a link that opens an email to a stand-in address: whoever writes there reaches nobody and isn't told
+      if (path.startsWith("/villa")) {
+        const dead = await page.evaluate(() => [...document.querySelectorAll('a[href^="mailto:" i]')].map((a) => decodeURIComponent(a.href)).filter((href) => /[@.]example\.com\b/i.test(href)))
+        if (dead.length) problem(`${where}: a link opens an email that reaches nobody: ${dead.join(", ")}`)
+      }
       if (path !== NIGHT) await page.close()
       for (const [when, shot] of Object.entries(shots)) await notBlank(shot, where, when)
       if (path === NIGHT) await takeTurns(next, { page, at })
