@@ -399,7 +399,15 @@ async function walkAround(page, { width, height }) {
     return window.SKYEVENTS.state.pinned?.ev.kind === "advance"
   })()`)
   if (!tapped) return "a tap on the advance does not open its card"
-  for (let i = 0; i < 40 && (await goal()).h > -0.3; i++) await page.keyboard.press("ArrowDown")
+  // One real press for the browser's own way in (from the start it tilts the view down, before the eye sinks); the rest from
+  // inside the page, where a press doesn't wait for a frame.
+  await page.keyboard.press("ArrowDown")
+  const pressed = await page.evaluate(() => {
+    const goal = window.EXPLORE.goal, first = { ...goal }
+    for (let i = 1; i < 40 && goal.h > -0.3; i++) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }))
+    return first
+  })
+  if (!(pressed.look < home.look || pressed.h < home.h)) return `the down arrow does not look or go down (${JSON.stringify(pressed)})`
   await page.waitForFunction(() => window.EXPLORE.under, null, { timeout: 30_000 })
   const closed = await page.waitForFunction(() => !window.SKYEVENTS.state.pinned && !document.querySelector(".skyev-card").classList.contains("open"), null, { timeout: 10_000 }).catch(() => null)
   if (!closed) return "the advance's card stays open under water"
@@ -590,7 +598,8 @@ try {
       if (path === ADVANCE) await dayLook(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       // a link that opens an email to a stand-in address: whoever writes there reaches nobody and isn't told
       if (path.startsWith("/villa")) {
-        const dead = await page.evaluate(() => [...document.querySelectorAll('a[href^="mailto:" i]')].map((a) => decodeURIComponent(a.href)).filter((href) => /[@.]example\.com\b/i.test(href)))
+        const dead = await page.evaluate(() => [...document.querySelectorAll('a[href^="mailto:" i]')].map((a) => a.href)
+          .filter((href) => href.slice("mailto:".length).split("?")[0].split(",").some((to) => /@([^@]+\.)?example\.com$/i.test(decodeURIComponent(to).trim()))))
         if (dead.length) problem(`${where}: a link opens an email that reaches nobody: ${dead.join(", ")}`)
       }
       if (path !== NIGHT) await page.close()
