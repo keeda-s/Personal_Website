@@ -350,6 +350,21 @@ async function walkAround(page, { width, height }) {
   if (!closed) return "the advance's card stays open under water"
 }
 
+// The swell, the tide and the wind are on the moon's card, and the real moon is down for half of the day: the clock opens the card
+// whatever the hour, wearing tonight's moon, and says when the moon next rises or sets.
+async function clockCard(page) {
+  const card = () => page.evaluate(() => { const c = document.getElementById("moonCard"), b = c.getBoundingClientRect(); return { open: c.classList.contains("open"), words: c.innerText, seen: b.top >= 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight } })
+  await page.evaluate(() => document.getElementById("localTime").click())
+  const { open, words, seen } = await card()
+  if (!open || !seen) return `the clock does not open the moon's card on screen (${JSON.stringify({ open, seen })})`
+  if (!/Moon(rise|set)/.test(words)) return `the moon's card does not say when it rises or sets: ${words}`
+  const drawn = await page.evaluate(() => { const c = document.getElementById("moonBadge"); return c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 200) })
+  if (!drawn) return "the clock wears no moon"
+  await page.evaluate(() => document.getElementById("scene").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 76, pointerType: "touch", clientX: 5, clientY: innerHeight / 2 })))
+  await page.evaluate(() => document.getElementById("scene").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 76, pointerType: "touch", clientX: 5, clientY: innerHeight / 2 })))
+  if (!(await page.waitForFunction(() => !document.getElementById("moonCard").classList.contains("open"), null, { timeout: 10_000 }).catch(() => null))) return "the moon's card stays open after a tap elsewhere"
+}
+
 // The painting is a picture from the front, so a flick of any speed, any way, may only lean it: what is asked for and what
 // is shown both stay within its limits, during the drag and while it glides on.
 async function flickPainting(page, { width, height }) {
@@ -503,6 +518,7 @@ try {
       if (path === CODED_SEA && !(await page.evaluate(() => window.SEACODE?.on))) problem(`${where}: the coded sea fell back to the painting`)
       if (path === CODED_SEA && at.paintings) problem(`${where}: the painted sea is downloaded though it is not shown`)
       if (path === PAINTED_SEA && (!at.paintings || (await page.evaluate(() => window.SEACODE?.on)))) problem(`${where}: the painted sea is not the one shown`)
+      if (path === CODED_SEA) await clockCard(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === CODED_SEA) await walkAround(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === PAINTED_SEA) await flickPainting(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === ADVANCE) await dayLook(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))

@@ -242,7 +242,7 @@ void main(){
   // the sun and moon break into sparks on every facing wave
   { vec2 g = vec2(A * F, F); float s2 = rough * rough * 3.2 + .0040;
     vec2 ds = (at - SUN.xy) * g; float a0 = .0009, vs = a0 + s2;
-    c += vec3(1., .74, .42) * SUN.z * fres * min(26. * a0 / sqrt(a0 * vs), 26.) * exp(-ds.x * ds.x / (2. * (a0 * 3. + s2 * q * q)) - ds.y * ds.y / (2. * vs)) * .22;
+    c += mix(vec3(1., .95, .86), vec3(1., .74, .42), SUN.w) * SUN.z * fres * min(26. * a0 / sqrt(a0 * vs), 26.) * exp(-ds.x * ds.x / (2. * (a0 * 3. + s2 * q * q)) - ds.y * ds.y / (2. * vs)) * .22;
     vec2 dm = (at - MOON.xy) * g; float b0 = .0011, vm = b0 + s2;
     c += vec3(.72, .80, .95) * MOON.z * (fres + .03) * 12. * sqrt(b0 / vm) * exp(-dm.x * dm.x / (2. * (b0 * 3. + s2 * q * q)) - dm.y * dm.y / (2. * vm)) * .26; }
   // light catching the rings
@@ -589,7 +589,7 @@ void main(){
   // the picture below the water line, over whatever of the sea above it is already drawn
   SC.dive = function (o) {
     if (!SC.deep() || !light || !o.far) return;
-    const u = under, w = o.w, h = EXPLORE.h, hi = 1 + o.ext, HZ = shape.HZ, low = w[1] + w[3], s = o.sunDir, up = .95 * w[2] + .5 * low + .8 * w[0], l = Math.hypot(s[0], up, s[1]);
+    const u = under, w = o.w, h = EXPLORE.h, hi = 1 + o.ext, HZ = shape.HZ, s = o.sunDir, up = Math.max(.55, Math.min(4, o.sunUp)), l = Math.hypot(s[0], up, s[1]);
     gl.useProgram(u.__prog); EXPLORE.set(gl, u); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     gl.bindBuffer(gl.ARRAY_BUFFER, light.quad); gl.enableVertexAttribArray(u.__loc); gl.vertexAttribPointer(u.__loc, 2, gl.FLOAT, false, 0, 0);
     gl.activeTexture(gl.TEXTURE4); const was = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, o.far);

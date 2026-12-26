@@ -65,11 +65,11 @@
     dusk: { sun: C(255, 165, 135), si: 4.2, sky: C(150, 120, 190), gnd: C(150, 95, 105), hi: 1.1, haze: C(190, 130, 150), dir: [.8, .3, -.25] },
     storm: { sun: C(150, 170, 185), si: .7, sky: C(110, 128, 140), gnd: C(50, 56, 60), hi: .8, haze: C(80, 96, 106), dir: [-.3, .9, .3] },
   };
-  const lightNow = (w, st) => {
+  const lightNow = (w, st, dir) => {   // dir: where the real sun or moon stands, when the page says so
     const keys = ["night", "dawn", "day", "dusk"], out = {};
     for (const f of ["sun", "sky", "gnd", "haze", "dir"]) {
       const v = [0, 0, 0];
-      keys.forEach((k, i) => { for (let j = 0; j < 3; j++) v[j] += LIGHT[k][f][j] * w[i]; });
+      if (f === "dir" && dir) for (let j = 0; j < 3; j++) v[j] = dir[j]; else keys.forEach((k, i) => { for (let j = 0; j < 3; j++) v[j] += LIGHT[k][f][j] * w[i]; });
       // a storm by night is dark: its light is scaled by how much daylight there is
       const dl = f === "dir" ? 1 : .22 + .78 * (w[2] + .7 * (w[1] + w[3]));
       for (let j = 0; j < 3; j++) v[j] = mix(v[j], LIGHT.storm[f][j] * dl, st);
@@ -1502,7 +1502,7 @@
 
       camera.updateMatrixWorld();
       // light
-      const Lt = lightNow(o.w, o.storm);
+      const Lt = lightNow(o.w, o.storm, o.light);
       sun.color.setRGB(...Lt.sun); sun.intensity = Lt.si;
       sun.position.copy(ISLAND).add(new THREE.Vector3(...norm(Lt.dir)).multiplyScalar(30));
       hemi.color.setRGB(...Lt.sky); hemi.groundColor.setRGB(...Lt.gnd); hemi.intensity = Lt.hi;
