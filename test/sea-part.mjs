@@ -1,6 +1,7 @@
 // `test` for sea-life.test.mjs, so its slow simulations can run side by side: node --test runs files at the same time,
-// but the tests in one file one after another. sea-life-1 to -4 each set globalThis.SEA_PART = [part, parts] and import
+// but the tests in one file one after another. sea-life-1 to -5 each set globalThis.SEA_PART = [part, parts] and import
 // the sea tests; each then registers every parts-th one, so a new test lands in a part by itself. Unset, all register.
+// test:sky says --test-concurrency because node runs one file fewer at a time than there are cores.
 import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

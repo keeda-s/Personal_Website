@@ -147,7 +147,7 @@ for (const [real, seed, queries] of [[true, 5, ["", "turtle", "manta"]], [false,
           if (a === d.turtle || a === d.manta) seen++;
           for (const p of ends(a)) {
             if (inStone(SL, p, -0.1)) near++;
-            assert.ok(!inStone(SL, p, 0.005), `${a.kind || (a === d.turtle ? "turtle" : a === d.manta ? "manta" : "ray")} (middle ${a.x.toFixed(3)}, ${a.y.toFixed(3)}, ${a.z.toFixed(3)}) has a part of it inside a stone at ${p.x.toFixed(3)}, ${p.z.toFixed(3)}, ${now.toFixed(2)} s (${query || "no visitor asked for"})`);
+            if (inStone(SL, p, 0.005)) assert.fail(`${a.kind || (a === d.turtle ? "turtle" : a === d.manta ? "manta" : "ray")} (middle ${a.x.toFixed(3)}, ${a.y.toFixed(3)}, ${a.z.toFixed(3)}) has a part of it inside a stone at ${p.x.toFixed(3)}, ${p.z.toFixed(3)}, ${now.toFixed(2)} s (${query || "no visitor asked for"})`);
           }
         }
       }
