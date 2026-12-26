@@ -1965,7 +1965,7 @@ function drawSeaLayer() {
   const any3d = list.some(([, name]) => meshes[name]);
   seaList = list; seaLight = lgt;
   if (any3d || reefOn() || EXPLORE.wet) gl.clear(gl.DEPTH_BUFFER_BIT);
-  if (EXPLORE.wet && window.TREE) SEAC.stones(TREE.stones, lgt);
+  if ((EXPLORE.wet || reefOn()) && window.TREE) SEAC.stones(TREE.stones, lgt);   // from above too: the reef grows on their walls, and they are seen going down into the deep
   if (reefOn()) REEF.drawReef(lgt);
   for (const [a, name] of list) {
     if (meshes[name]) { if (shadowLook[2] > .01) drawMesh3D(a, name, true, lgt); }
