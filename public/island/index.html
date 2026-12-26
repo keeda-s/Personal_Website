@@ -1807,7 +1807,7 @@ void main(){
   if (SHAD.z > .5) { p += SHAD.xy * (y - BODY.w + .6); y = BODY.w - .5; }
   vec2 e = toEye(p - EYE.xy);           // from where we are looking
   float Z = e.y;
-  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - y) / F, (Z / 20. - 1.) * Z, Z));
+  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - y) / F, toDepth(Z), Z));
   vec3 N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   lit = clamp(dot(N, LIGHT), 0., 1.);
   t = aT;
