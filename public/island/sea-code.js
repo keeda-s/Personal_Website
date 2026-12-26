@@ -307,7 +307,7 @@ vec3 water(vec3 d, float y){
   vec3 c = vec3(.012, .080, .150) * W.x + vec3(.20, .36, .46) * W.y + vec3(.055, .40, .54) * W.z + vec3(.19, .22, .34) * W.w;
   c = mix(c, vec3(.045, .150, .190) * (W.z + .7 * (W.y + W.w) + .25 * W.x), storm * .9);
   float toSun = max(dot(d, SUNW), 0.);
-  c *= mix(.50, 1.30, smoothstep(-.7, .6, d.y)) * exp(y * .16);
+  c *= mix(.50, 1.30, smoothstep(-.7, .6, d.y)) * ${STEEP ? "mix(vec3(.05, .15, .40), vec3(1.), exp(y * .12))" : "exp(y * .16)"};      // over the abyss: never black, a deeper and deeper blue
   return c + SUNC * c * (.5 * toSun * toSun + .5 * pow(toSun, 8.)) * (1. - storm) * day;
 }
 void main(){
@@ -343,11 +343,11 @@ void main(){
     vec3 n = normalize(vec3(floorAt(P.xz - vec2(e, 0.)) - floorAt(P.xz + vec2(e, 0.)), 2. * e, floorAt(P.xz - vec2(0., e)) - floorAt(P.xz + vec2(0., e))));
     ${STEEP ? `{ // the shoal's wall: old reef rock in ledges, crusted pink and green, dark in its cracks
       float steep = smoothstep(.85, .5, n.y); vec2 q = vec2(atan(P.z - 10.2, P.x + .2) * 8.8, P.y);
-      float big = n2(q * vec2(.9, 1.6)), mid = n2(q * vec2(3.1, 4.3) + 7.), fine2 = n2(q * vec2(13., 9.) + 3.), ledge = sin(P.y * 4.2 + big * 5.) * .5 + .5;
+      float big = n2(q * vec2(.9, 1.6)), mid = n2(q * vec2(3.1, 4.3) + 7.), fine2 = n2(q * vec2(13., 9.) + 3.), ledge = sin(P.y * 3.1 + big * 9. + mid * 5.) * .5 + .5;
       vec3 rock = mix(vec3(.50, .46, .40), vec3(.30, .28, .27), smoothstep(.3, .75, mid));
       rock = mix(rock, vec3(.62, .40, .50), smoothstep(.62, .8, big) * .7);                       // coralline crust
       rock = mix(rock, vec3(.36, .46, .26), smoothstep(.55, .8, n2(q * vec2(1.7, 2.3) + 19.)) * .6);   // weed and soft coral
-      rock *= (.74 + .22 * fine2 + .2 * (n2(q * vec2(43., 37.) + 11.) - .5)) * (.72 + .4 * smoothstep(.25, .6, ledge)) * 1.25;
+      rock *= (.74 + .22 * fine2 + .2 * (n2(q * vec2(43., 37.) + 11.) - .5)) * (.84 + .24 * smoothstep(.25, .6, ledge)) * 1.25;
       bed = mix(bed, rock, steep); }` : ""}
     bed *= (.55 + .5 * max(dot(n, SUNW), 0.)) * lightAt(P) * 1.12;
   }

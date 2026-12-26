@@ -57,7 +57,9 @@
   // the shoal: an oval round the island, its edge wandering in and out a little. rimOut: how far outside that edge a
   // place is (negative on the shoal); rimAt: the place at bearing an round it, d outside the edge
   const RIM = { x: -0.2, z: 10.2, rx: 9.8, rz: 7.8 };
-  const rimWob = (an) => 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2);
+  const rimWob = (an) => 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2) + 0.22 * Math.sin(an * 13 + 4) + 0.14 * Math.sin(an * 23 + 0.5);      // bays and points, big and small
+  const rimWide = (an) => 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2);      // how far out the wall's upper part reaches: sheer here, a buttress there
+  const rimAn = (x, z) => Math.atan2((z - RIM.z) / RIM.rz, (x - RIM.x) / RIM.rx + 1e-4);
   const rimOut = (x, z) => { const ex = (x - RIM.x) / RIM.rx, ez = (z - RIM.z) / RIM.rz; return (Math.hypot(ex, ez) - 1) * 8.5 + rimWob(Math.atan2(ez, ex + 1e-4)); };
   const rimAt = (an, d) => { const n = 1 + (d - rimWob(an)) / 8.5; return [RIM.x + Math.cos(an) * RIM.rx * n, RIM.z + Math.sin(an) * RIM.rz * n]; };
   const MAP = (SL.map = {
@@ -82,7 +84,8 @@ float growthAt(vec2 P){ float m = seaEdge(P);
   if (SHOAL) Object.assign(MAP, {
     // 1.3 down at the stones, 1.8 at the edge; then the wall, all but sheer for the first 13, and on down to 60:
     // further than anyone can see or swim
-    floor: (x, z) => { const d = rimOut(x, z); return -(1.3 + 0.5 * ss(-4, 0, d) + 13 * ss(0, 1.5, d) + 45.2 * ss(1.2, 7, d) - 0.3 * bar(x, z)); },
+    // (the wall in two drops with a ledge between, about 6 down)
+    floor: (x, z) => { const d = rimOut(x, z), w = rimWide(rimAn(x, z)); return -(1.3 + 0.5 * ss(-4, 0, d) + 4.5 * ss(0, 0.4 * w, d) + 8.5 * ss(0.7 * w, 1.3 * w, d) + 45.2 * ss(1.2, 7, d) - 0.3 * bar(x, z)); },
     growth(x, z) {
       const d = rimOut(x, z), foot = 0.7 * (1 - ss(1.0, 1.3, feet(x, z)));
       return clamp(Math.max(0.3, 0.9 * ss(-2.5, -0.5, d), foot) * (1 - bar(x, z)) * (1 - ss(0, 1.2, d)), 0, 1);
@@ -91,8 +94,9 @@ float growthAt(vec2 P){ float m = seaEdge(P);
     GLSL: `float seaHump(vec2 P, vec2 c, vec2 r){ vec2 e = (P - c) / r; return exp(-dot(e, e)); }
 float seaBar(vec2 P){ return seaHump(P, vec2(2.6, 3.6), vec2(2.2, 2.)); }
 float seaFeet(vec2 P){ return min(length((P - vec2(-4.3, 10.)) / vec2(4.5, 3.3)), length((P - vec2(3.6, 10.)) / vec2(4.2, 3.1))); }
-float seaRim(vec2 P){ vec2 e = (P - vec2(-.2, 10.2)) / vec2(9.8, 7.8); float an = atan(e.y, e.x + .0001); return (length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.); }
-float floorAt(vec2 P){ float d = seaRim(P); return -(1.3 + .5 * smoothstep(-4., 0., d) + 13. * smoothstep(0., 1.5, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P)); }
+float seaRimAn(vec2 P){ vec2 e = (P - vec2(-.2, 10.2)) / vec2(9.8, 7.8); return atan(e.y, e.x + .0001); }
+float seaRim(vec2 P){ vec2 e = (P - vec2(-.2, 10.2)) / vec2(9.8, 7.8); float an = atan(e.y, e.x + .0001); return (length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5); }
+float floorAt(vec2 P){ float d = seaRim(P), an = seaRimAn(P), w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.); return -(1.3 + .5 * smoothstep(-4., 0., d) + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(.7 * w, 1.3 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P)); }
 float growthAt(vec2 P){ float d = seaRim(P);
   return clamp(max(max(.3, .9 * smoothstep(-2.5, -.5, d)), .7 * (1. - smoothstep(1., 1.3, seaFeet(P)))) * (1. - seaBar(P)) * (1. - smoothstep(0., 1.2, d)), 0., 1.); }
 `,
@@ -511,7 +515,7 @@ float growthAt(vec2 P){ float d = seaRim(P);
   function buildRim(seed, lo, hi) {
     const R = rng(seed), g = new Geo(), pick = (a) => a[(R() * a.length) | 0];
     for (let k = 0, n = small ? 20 : 34; k < n; k++) {
-      const an = (lo + R() * (hi - lo)) * Math.PI / 180, y = -2.1 - Math.pow(R(), 1.4) * 10, kind = R(), ox = Math.cos(an), oz = Math.sin(an);
+      const an = (lo + R() * (hi - lo)) * Math.PI / 180, y = -1.95 - Math.pow(R(), 1.7) * 10, kind = R(), ox = Math.cos(an), oz = Math.sin(an);
       let a = 0, b = 3; for (let i = 0; i < 14; i++) { const m = (a + b) / 2, q = rimAt(an, m); if (MAP.floor(q[0], q[1]) > y) a = m; else b = m; }   // out along this bearing to where the wall is that deep
       const q = rimAt(an, a), p = (off, dy) => [q[0] + ox * off, y + (dy || 0), q[1] + oz * off];
       if (kind < 0.26) { const r = 0.3 + R() * 0.4; table(g, R, p(r * 0.5, -0.08), r, 0.08, pick(TABLE)); }
@@ -783,7 +787,7 @@ void main(){
         if (feet(x, z) < 1.12 || bar(x, z) > 0.35 || FOOT.concat(FRONT).some(([fx, fz, fr]) => Math.hypot(fx - x, fz - z) < (fr + r) * 1.6) || more.some((m) => Math.hypot(m.x - x, m.z - z) < (m.r + r) * 1.6)) continue;
         more.push({ x, z, r: more.length < 3 ? r + 0.12 : r, rich: more.length < 3 ? 0.9 : 0.4 + R() * 0.4, kind: more.length < 3 ? "reef" : "lite" });
       }
-      for (let k = 0, n = small ? 5 : 8; k < n; k++) { const q = rimAt((k + 0.5 * R()) / n * 6.28 + 0.3, 0.25); more.push({ x: q[0], z: q[1], r: 0.4 + R() * 0.12, rich: 0.8, kind: "deep" }); }
+      for (let k = 0, n = small ? 6 : 10; k < n; k++) { const q = rimAt((k + 0.5 * R()) / n * 6.28 + 0.3, 0.12); more.push({ x: q[0], z: q[1], r: 0.4 + R() * 0.12, rich: 0.8, kind: "deep" }); }
     } else {
       WALL.forEach(([x, z, r]) => more.push({ x, z, r, rich: 0.8, kind: "deep" }));
       BACK.forEach((q) => more.push(() => ledge([...q, 0.8], "deep")));

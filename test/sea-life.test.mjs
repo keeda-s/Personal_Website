@@ -195,9 +195,9 @@ test("without ?shoal the sea is the one above; with it the stones stand on a sho
   assert.equal(SL.map.shoal, true);
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // SEALIFE.map.GLSL, by hand
-  const rim = (x, z) => { const ex = (x + 0.2) / 9.8, ez = (z - 10.2) / 7.8, an = Math.atan2(ez, ex + 0.0001); return (Math.hypot(ex, ez) - 1) * 8.5 + 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2); };
-  const floor = (x, z) => { const d = rim(x, z); return -(1.3 + 0.5 * sm(-4, 0, d) + 13 * sm(0, 1.5, d) + 45.2 * sm(1.2, 7, d) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
-  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.)", "-(1.3 + .5 * smoothstep(-4., 0., d) + 13. * smoothstep(0., 1.5, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P))"])
+  const rim = (x, z) => { const ex = (x + 0.2) / 9.8, ez = (z - 10.2) / 7.8, an = Math.atan2(ez, ex + 0.0001); return (Math.hypot(ex, ez) - 1) * 8.5 + 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2) + 0.22 * Math.sin(an * 13 + 4) + 0.14 * Math.sin(an * 23 + 0.5); };
+  const floor = (x, z) => { const d = rim(x, z), an = Math.atan2((z - 10.2) / 7.8, (x + 0.2) / 9.8 + 0.0001), w = 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2); return -(1.3 + 0.5 * sm(-4, 0, d) + 4.5 * sm(0, 0.4 * w, d) + 8.5 * sm(0.7 * w, 1.3 * w, d) + 45.2 * sm(1.2, 7, d) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
+  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5)", "w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.)", "-(1.3 + .5 * smoothstep(-4., 0., d) + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(.7 * w, 1.3 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P))"])
     assert.ok(SL.map.GLSL.includes(k), `the shader still says ${k}`);
   let top = 0, deep = 0;
   for (let x = -40; x <= 40; x += 1.3) for (let z = -30; z <= 50; z += 1.1) {
