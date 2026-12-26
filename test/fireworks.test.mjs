@@ -8,8 +8,10 @@ const code = readFileSync(new URL("../public/island/sky-events.js", import.meta.
 const MIDNIGHT = Date.parse("2026-12-31T16:00:00Z"), MINUTE = 60_000
 
 // The sky layer on a page of nothing, with one fireworks event on. step(ms) moves both clocks and draws a frame.
-async function sky({ from = MIDNIGHT, reduced = false, ...over } = {}) {
-  let ms = 0
+// Its chance is a fixed sequence, picked by seed, so a result only changes when the code does. The real Math.random is left alone.
+async function sky({ from = MIDNIGHT, reduced = false, seed = 7, ...over } = {}) {
+  let ms = 0, s = seed >>> 0
+  const chance = Object.create(Math, { random: { value: () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296 } })
   const noop = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : noop), set: () => true, apply: () => noop })
   const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, parentNode: { insertBefore() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280 }), offsetWidth: 1280 },
     getContext: () => noop, getBoundingClientRect: () => ({ left: 0, top: 0 }), setAttribute() {}, appendChild() {}, insertBefore() {}, clientWidth: 1280, clientHeight: 720 })
@@ -17,7 +19,7 @@ async function sky({ from = MIDNIGHT, reduced = false, ...over } = {}) {
   const event = { id: "new-year", kind: "fireworks", title: "New year", start: "2026-12-31T11:00:00Z", end: "2026-12-31T20:00:00Z", peak: "2026-12-31T16:00:00Z", strength: 1, ...over }
   class Clock extends Date { static now() { return from + ms } }
   const window = {}
-  const host = { window, document, location: { search: "", href: "https://example.org/" }, matchMedia: () => ({ matches: reduced }), performance: { now: () => ms }, Date: Clock, innerWidth: 1280, innerHeight: 720,
+  const host = { window, document, location: { search: "", href: "https://example.org/" }, matchMedia: () => ({ matches: reduced }), performance: { now: () => ms }, Date: Clock, Math: chance, innerWidth: 1280, innerHeight: 720,
     devicePixelRatio: 1, addEventListener() {}, setInterval() {}, fetch: async () => ({ ok: true, json: async () => ({ events: [event] }) }) }
   new Function(...Object.keys(host), code)(...Object.values(host))
   const SKY = window.SKYEVENTS
@@ -37,14 +39,16 @@ const mostInASecond = (times) => Math.max(0, ...times.map((t) => times.filter((u
 for (const [name, frame, stalls] of [["60 frames a second", 16.7, []], ["4 frames a second", 250, []], ["one frame a second", 1000, []],
   ["a frame that stalls for ten seconds, then others", 16.7, [20_000, 21_000, 60_000]], ["a phone asleep for an hour", 33, [40_000]]]) {
   test(`never more than three bursts in a second at full strength: ${name}`, async () => {
-    const s = await sky()
-    for (let t = 0, i = 0; t < 4 * MINUTE; t += frame) {
-      const stall = t >= stalls[i] ? (i++, name.includes("hour") ? 60 * MINUTE : 10_000) : 0
-      s.step(frame + stall)
+    for (const seed of [7, 8, 9]) {      // three displays, as one alone could miss a rare flash
+      const s = await sky({ seed })
+      for (let t = 0, i = 0; t < 4 * MINUTE; t += frame) {
+        const stall = t >= stalls[i] ? (i++, name.includes("hour") ? 60 * MINUTE : 10_000) : 0
+        s.step(frame + stall)
+      }
+      const times = s.opened()
+      assert.ok(times.length > 60, `only ${times.length} bursts in four minutes: this proves nothing (seed ${seed})`)
+      assert.ok(mostInASecond(times) <= 3, `${mostInASecond(times)} bursts in one second (seed ${seed})`)
     }
-    const times = s.opened()
-    assert.ok(times.length > 60, `only ${times.length} bursts in four minutes: this proves nothing`)
-    assert.ok(mostInASecond(times) <= 3, `${mostInASecond(times)} bursts in one second`)
   })
 }
 
