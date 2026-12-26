@@ -62,6 +62,9 @@ float floorAt(vec2 P){ return -(.7 + .06 * max(P.y - 3., 0.) + 1.5 * smoothstep(
   const h21 = (x, y) => { x = fr(x * 123.34); y = fr(y * 456.21); const d = x * (x + 45.32) + y * (y + 45.32); return fr((x + d) * (y + d)); };
   const n2 = (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = ss(0, 1, x - i), b = ss(0, 1, y - j), m = (p, q, k) => p + (q - p) * k;
     return m(m(h21(i, j), h21(i + 1, j), a), m(h21(i, j + 1), h21(i + 1, j + 1), a), b); };
+  // where the dark ground under the coral lies (x, z, how wide): sea-life.js says where its reef is; without it, the old places
+  const groundOf = (o) => { const own = window.SEALIFE && SEALIFE.map && SEALIFE.map.ground;
+    return GROUND.flatMap(([u, v, r], i) => { if (own) return own[i] || [0, -99, .01]; const z = 1.7 / (o.F * (v - o.HZ)); return [(u - .5) * o.A * o.F * z, z, r]; }); };
   const floorOf = (x, z) => (window.SEALIFE && SEALIFE.map && SEALIFE.map.floor ? SEALIFE.map.floor(x, z)
     : -(.7 + .06 * Math.max(z - 3, 0) + 1.5 * ss(5, 17, z + x * .55 + 2.5 * n2(x * .22, z * .22)) + 3 * ss(12, 40, z)));
 
@@ -491,7 +494,7 @@ void main(){
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.useProgram(prog);
     gl.uniform1i(uni.SEA, 2); gl.uniform1i(uni.SPARK, 3); gl.uniform1i(uni.WAVE, 5); gl.uniform1i(uni.LIGHT, 6); gl.uniform1i(uni.MIR, 7);
-    gl.uniform3fv(uni.GR, GROUND.flatMap(([u, v, r]) => { const z = 1.7 / (o.F * (v - o.HZ)); return [(u - .5) * o.A * o.F * z, z, r]; }));
+    gl.uniform3fv(uni.GR, groundOf(o));
     return uni;
   }
 
@@ -546,7 +549,7 @@ void main(){
     try {
       under = shape.program(gl, BELOW(shape), shape.vert);
       gl.uniform1i(under.SEA, 2); gl.uniform1i(under.SPARK, 3); gl.uniform1i(under.WAVE, 5); gl.uniform1i(under.LIGHT, 6); gl.uniform1i(under.MIR, 7); gl.uniform1i(under.FAR, 4);
-      gl.uniform3fv(under.GR, GROUND.flatMap(([u, v, r]) => { const z = 1.7 / (shape.F * (v - shape.HZ)); return [(u - .5) * shape.A * shape.F * z, z, r]; }));
+      gl.uniform3fv(under.GR, groundOf(shape));
       stoneP = link(STONEV(), STONEF());
       for (const k of ["EYE", "TURN", "SPAN", "LIGHT"]) stoneP[k] = gl.getUniformLocation(stoneP.p, k);
       below = true;
@@ -563,8 +566,11 @@ void main(){
         const lo = Math.min(p[i + 1], p[i + 4], p[i + 7]); if (lo > .15 || lo < -.5) continue;
         for (let k = i; k < i + 9; k += 3) out.push(p[k], p[k + 1], -p[k + 2], n[k], n[k + 1], -n[k + 2], .85 + (.45 * c[k] - .3) * Math.min(1, Math.max(0, (p[k + 1] + .34) / .34)));
       }
-      // the model ends a little under the sea. From there each stone's outline goes on down to the floor, wider and more broken
-      for (const cx of [-4.1, 3.4]) {
+      // the model ends a little under the sea. From there each stone goes on down to the floor, wider and more broken.
+      // sea-life.js knows that shape (its coral grows on it); without it, this one
+      const made = window.SEALIFE && SEALIFE.map && SEALIFE.map.wall && SEALIFE.map.wall(dist), skirts = [];
+      if (made) for (const s of made.stones) { const V = []; for (let j = 0; j < made.M; j++) for (let i = 0; i < made.N; i++) V.push(s.at(i, j)); skirts.push({ N: made.N, M: made.M, V }); }
+      else for (const cx of [-4.1, 3.4]) {
         const N = 120, M = 34, ring = [], V = [];
         for (let i = 0; i < N; i++) { const a = i / N * 6.28319; let d = .2; while (d < 6 && dist(cx + Math.cos(a) * d, -.42, -10 - Math.sin(a) * d) < 0) d += .03; ring.push(d); }
         for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) {
@@ -572,6 +578,9 @@ void main(){
           const X = Math.cos(a) * ring[i], Z = Math.sin(a) * ring[i], lump = (n2(X * .9 + y * .7 + 40, Z * .9 - y * .8 + 40) - .5) * .9 + (n2(X * 2.3 - y * 2.1 + 70, Z * 2.3 + y * 1.7 + 70) - .5) * .36;
           const e = 1 + (on * lump + d * .16 - .03) / ring[i]; V.push([cx + X * e, y, 10 + Z * e]);
         }
+        skirts.push({ N, M, V });
+      }
+      for (const { N, M, V } of skirts) {
         const at = (i, j) => V[(i + N) % N + N * j], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], sub = (a, b) => a.map((x, q) => x - b[q]);
         const put = (i, j) => { const m = cross(sub(at(i, Math.min(M - 1, j + 1)), at(i, Math.max(0, j - 1))), sub(at(i + 1, j), at(i - 1, j))), l = Math.hypot(...m) || 1; out.push(...at(i, j), -m[0] / l, -m[1] / l, -m[2] / l, .85); };
         for (let j = 0; j < M - 1; j++) for (let i = 0; i < N; i++) { put(i, j); put(i + 1, j); put(i, j + 1); put(i + 1, j); put(i + 1, j + 1); put(i, j + 1); }
