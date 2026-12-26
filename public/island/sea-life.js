@@ -224,7 +224,7 @@ float growthAt(vec2 P){ float d = seaRim(P);
   Geo.prototype.upload = function (gl) {
     const mk = (target, data) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
     return { f: mk(gl.ARRAY_BUFFER, new Float32Array(this.f)), c: mk(gl.ARRAY_BUFFER, new Uint8Array(this.c)),
-      i: mk(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(this.i)), n: this.i.length };
+      i: mk(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(this.i)), n: this.i.length, verts: this.n };
   };
 
   // ---------- coral ----------
@@ -350,7 +350,8 @@ float growthAt(vec2 P){ float d = seaRim(P);
     const lite = h.kind === "lite", deep = h.kind === "deep";
     // it stands on the sand under it; on a slope, dug in on the uphill side
     // one that grows on a stone's wall (h.ledge: which way is out) is a shelf of reef rock standing out of it at h.fy
-    const FLOOR = h.fy = h.ledge ? h.fy : Math.min(MAP.floor(h.x, h.z), MAP.floor(h.x - h.r, h.z), MAP.floor(h.x + h.r, h.z), MAP.floor(h.x, h.z - h.r), MAP.floor(h.x, h.z + h.r));
+    // (on the shoal, one at the lip is not dug in deeper than 0.3: the wall beside it is no slope to stand on)
+    const FLOOR = h.fy = h.ledge ? h.fy : Math.max(SHOAL ? MAP.floor(h.x, h.z) - 0.3 : -99, Math.min(MAP.floor(h.x, h.z), MAP.floor(h.x - h.r, h.z), MAP.floor(h.x + h.r, h.z), MAP.floor(h.x, h.z - h.r), MAP.floor(h.x, h.z + h.r)));
     const R = rng(seed), g = new Geo(), r = h.r, c = [h.x, FLOOR, h.z], pick = (a) => a[(R() * a.length) | 0];
     const a1 = R() * 6.28, a2 = R() * 6.28, H = r * (0.34 + 0.2 * h.rich);
     // the mound's height at a point on it
@@ -516,19 +517,19 @@ float growthAt(vec2 P){ float d = seaRim(P);
 
   // What grows down the shoal's outer wall, on the part of it from bearing lo to hi (degrees): fans and whips standing
   // out into the current, plate coral like brackets, barrel sponges, thinning out and darkening with depth.
-  function buildRim(seed, lo, hi) {
+  function buildRim(seed, lo, hi, many) {
     const R = rng(seed), g = new Geo(), pick = (a) => a[(R() * a.length) | 0];
-    for (let k = 0, n = small ? 20 : 34; k < n; k++) {
-      const an = (lo + R() * (hi - lo)) * Math.PI / 180, y = -1.95 - Math.pow(R(), 1.7) * 10, kind = R(), ox = Math.cos(an), oz = Math.sin(an);
+    for (let k = 0, n = (small ? 20 : 34) * (many || 1); k < n; k++) {
+      const an = (lo + R() * (hi - lo)) * Math.PI / 180, y = -1.95 - Math.pow(R(), 2.2) * 6.5, kind = R(), ox = Math.cos(an), oz = Math.sin(an);
       let a = 0, b = 3; for (let i = 0; i < 14; i++) { const m = (a + b) / 2, q = rimAt(an, m); if (MAP.floor(q[0], q[1]) > y) a = m; else b = m; }   // out along this bearing to where the wall is that deep
-      const q = rimAt(an, a), p = (off, dy) => [q[0] + ox * off, y + (dy || 0), q[1] + oz * off];
-      if (kind < 0.26) { const r = 0.3 + R() * 0.4; table(g, R, p(r * 0.5, -0.08), r, 0.08, pick(TABLE)); }
+      const q = rimAt(an, a + 0.2), p = (off, dy) => [q[0] + ox * off, y + (dy || 0), q[1] + oz * off];
+      if (kind < 0.26) { const r = 0.3 + R() * 0.4; table(g, R, p(r * 0.75, -0.08), r, 0.08, pick(TABLE)); }
       else if (kind < 0.42) { const r = 0.14 + R() * 0.2; boulder(g, R, p(0), r, r * 0.75, pick(DOME)); }
       else if (kind < 0.64) fan(g, R, p(0.05), 0.5 + R() * 0.5, pick(FAN), an + 1.5708 + (R() - 0.5) * 0.5);
       else if (kind < 0.84) for (let i = 0; i < 3; i++) whip(g, R, p(0.05 + R() * 0.1, R() * 0.1), 0.6 + R() * 0.6, pick(R() < 0.5 ? FAN : STAG[1]));
       else { const col = pick(SPONGE); sponge(g, R, p(0.1), 0.1 + R() * 0.06, 0.3 + R() * 0.25, col); sponge(g, R, p(0.05, -0.05), 0.06, 0.18, col); }
     }
-    for (let k = 0; k < g.n; k++) { const t = 0.5 + 0.5 * clamp(1 + g.f[k * 8 + 1] / 13, 0, 1); for (let q = 0; q < 3; q++) g.c[k * 4 + q] = Math.min(255, g.c[k * 4 + q] * t); }
+    for (let k = 0; k < g.n; k++) { const t = 0.75 + 0.6 * clamp(1 + g.f[k * 8 + 1] / 9, 0, 1); for (let q = 0; q < 3; q++) g.c[k * 4 + q] = Math.min(255, g.c[k * 4 + q] * t + 14); }   // lifted a little: against dark rock, seen from below, coral in its true colours is only a shadow
     const mid = rimAt((lo + hi) * Math.PI / 360, 1);
     return { x: mid[0], z: mid[1], r: 6.5, buf: g.upload(gl), t0: 0 };
   }
@@ -791,8 +792,8 @@ void main(){
         if (feet(x, z) < 1.12 || bar(x, z) > 0.35 || FOOT.concat(FRONT).some(([fx, fz, fr]) => Math.hypot(fx - x, fz - z) < (fr + r) * 1.6) || more.some((m) => Math.hypot(m.x - x, m.z - z) < (m.r + r) * 1.6)) continue;
         more.push({ x, z, r: more.length < 3 ? r + 0.12 : r, rich: more.length < 3 ? 0.9 : 0.4 + R() * 0.4, kind: more.length < 3 ? "reef" : "lite" });
       }
-      [-1.95, -1.6, -1.25, -0.9, -2.3].slice(0, small ? 3 : 5).forEach((an, k) => { const q = rimAt(an, -0.45); more.push({ x: q[0], z: q[1], r: 0.44 + 0.08 * R(), rich: k < 3 ? 0.95 : 0.8, kind: k === 1 ? "reef" : "lite" }); });     // the front lip, the first thing a diver sees: the richest of it
-      for (let k = 0, n = small ? 6 : 10; k < n; k++) { const q = rimAt((k + 0.5 * R()) / n * 6.28 + 0.3, 0.12); more.push({ x: q[0], z: q[1], r: 0.4 + R() * 0.12, rich: 0.8, kind: "deep" }); }
+      [-1.95, -1.6, -1.25, -0.9, -2.3].slice(0, small ? 3 : 5).forEach((an, k) => { const q = rimAt(an, -0.65); more.push({ x: q[0], z: q[1], r: 0.44 + 0.08 * R(), rich: k < 3 ? 0.95 : 0.8, kind: k === 1 ? "reef" : "lite" }); });     // the front lip, the first thing a diver sees: the richest of it
+      for (let k = 0, n = small ? 6 : 10; k < n; k++) { const q = rimAt((k + 0.5 * R()) / n * 6.28 + 0.3, -0.55); more.push({ x: q[0], z: q[1], r: 0.4 + R() * 0.12, rich: 0.8, kind: "deep" }); }
     } else {
       WALL.forEach(([x, z, r]) => more.push({ x, z, r, rich: 0.8, kind: "deep" }));
       BACK.forEach((q) => more.push(() => ledge([...q, 0.8], "deep")));
@@ -827,7 +828,7 @@ void main(){
     if (SHOAL) {
       for (let s = 0; s < 2; s++) jobs.push(() => lawns.push(buildFoot(s, 1777 + s, 0, 180)));
       for (let k = 0; k < 6; k++) jobs.push(() => lawns.push(buildRim(2311 + k, [210, 270, 150, 330, 90, 30][k], [210, 270, 150, 330, 90, 30][k] + 60)));
-      jobs.push(() => lawns.push(buildRim(2399, 235, 305)));                  // and the front of the wall once more    // front left first: where the page opens
+      jobs.push(() => lawns.push(buildRim(2399, 235, 305, 1.5)));                  // and the front of the wall once more    // front left first: where the page opens
     } else for (let s = 0; s < 2; s++) jobs.push(() => lawns.push(buildCrust(s, 733 + s, 10, 170), buildCrust(s, 977 + s, s ? -50 : 130, s ? 50 : 230)));
     jobs.push(() => wider());
     const idle = (f) => setTimeout(f, 50);

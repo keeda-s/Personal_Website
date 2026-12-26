@@ -215,7 +215,7 @@ test("on the shoal: coral only on its top and its lip, nothing swims through the
   const { SL, done } = sea(5, "shoal", true);
   const d0 = SL.debug();
   assert.ok(d0.heads.length > 40 && d0.spots.length === 3 && d0.locals.some((f) => f.kind === "clown"), "the shoal is grown and lived on");
-  for (const h of d0.heads) { assert.ok(SL.map.rim.out(h.x, h.z) < 0.6, `a coral head off the shoal at ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`); assert.ok(h.peak < -0.2, "water over every head"); assert.ok(!inStone(SL, { x: h.x, y: h.fy + 0.1, z: h.z }, 0.05), "no head inside a stone"); }
+  for (const h of d0.heads) { assert.ok(SL.map.rim.out(h.x, h.z) < -0.2, `a coral head off the shoal at ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`); assert.ok(h.peak < -0.2, "water over every head"); assert.ok(h.fy >= SL.map.floor(h.x, h.z) - 0.31 && h.peak > SL.map.floor(h.x, h.z) + 0.1, `the head at ${h.x.toFixed(1)}, ${h.z.toFixed(1)} is buried in the shoal`); assert.ok(!inStone(SL, { x: h.x, y: h.fy + 0.1, z: h.z }, 0.05), "no head inside a stone"); }
   for (let now = 0.05; now < 150; now += 0.05) {
     SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
     const d = SL.debug();
