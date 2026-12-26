@@ -458,6 +458,7 @@ readControls();
 
 // ---------- layout: the stage covers the window ----------
 let scale = 1, OX = 0, OY = 0, EXT = 0, TOP = 0;   // EXT, TOP: how much further than the frame the sea reaches down, and (under water) up
+let HIGH = 0, REST = 0, CTOP = 0;   // how much further up than the frame we can look, how far up the clouds go before we do (upright phones show the sky up to straight overhead), and how far now
 const PORTRAIT_SPAN = .6, PORTRAIT_CX = .445, PORTRAIT_HZ = .62, MAX_EXT = .9;   // upright phones: how much of the frame's width to show, centred on the island
 const layout = () => {
   const w = innerWidth, h = innerHeight;
@@ -471,19 +472,19 @@ const layout = () => {
     OY = Math.max(OY, h - STAGE_H * scale * (1 + MAX_EXT));
     EXT = Math.max(0, (h - OY) / (STAGE_H * scale) - 1);
   } else { scale = cover; OX = w / 2 - STAGE_W * scale / 2; OY = h / 2 - STAGE_H * scale / 2; EXT = 0; }
-  BASE.scale = scale; BASE.OX = OX; BASE.OY = OY;
+  Object.assign(BASE, { scale, OX, OY, EXT, W: STAGE_W, H: STAGE_H }); EXPLORE.base = BASE; HIGH = Math.max(0, EXPLORE.UP() + OY / (STAGE_H * scale)); REST = OY > 0 ? Math.min(HIGH, .22) : 0;
   sizeCanvases();
   applyView();
   placePerson();
 };
 // the view: normally the layout above; during the tree's first-visit intro it starts close on the sprout and eases back
-const BASE = { scale: 1, OX: 0, OY: 0 };
+const BASE = { scale: 1, OX: 0, OY: 0, EXT: 0 };
 let viewBlur = "", cloudFade = "none";
 function applyView() {
   const w = innerWidth, h = innerHeight, Z = window.ISLAND_ZOOM;
   scale = BASE.scale; OX = BASE.OX; OY = BASE.OY;
-  if (Z && Z.z > 1.0001) {
-    if (Z.user) { scale *= Z.z; OX = OX * Z.z + Z.x; OY = OY * Z.z + Z.y; }          // the visitor's zoom (explore.js), towards where they point
+  if (Z && (Z.user || Z.z > 1.0001)) {
+    if (Z.user) { scale *= Z.z; OX = OX * Z.z + Z.x; OY = OY * Z.z + Z.y; }          // the visitor's own view (explore.js): in to the tree, up into the sky
     else {
     const ax = OX + Z.u * STAGE_W * scale, ay = OY + Z.v * STAGE_H * scale;          // the anchor where it normally is
     const sx = ax + (w / 2 - ax) * Z.k, sy = ay + (h * (Z.vy || .52) - ay) * Z.k;     // drifts to the middle of the screen while close
@@ -497,8 +498,10 @@ function applyView() {
   st.setProperty("--sw", STAGE_W * scale + "px"); st.setProperty("--sh", STAGE_H * scale + "px");
   st.setProperty("--ext-h", (ext > 0 ? ext + 2 : 0) + "px");
   // clouds, rain and the storm deck fade out at the painting's top edge instead of stopping there
-  const fade = cloudFade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none";
-  for (const id of ["clouds", "rain"]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = fade; c.style.maskImage = fade; } }
+  // (looking up, the clouds go on above it, and the edge they fade at goes up with them)
+  const fade = ext > 0 ? "linear-gradient(to bottom, transparent 0, #000 14%)" : "none", k = Math.min(1, Math.max(0, EXPLORE.look) / .12), H = 1 + CTOP, from = (CTOP - REST) * (1 - k) / H * 100;
+  cloudFade = !CTOP ? fade : BASE.OY > 0 ? `linear-gradient(to bottom, transparent ${from}%, #000 ${from + 14 / H}%)` : "none";
+  for (const [id, m] of [["clouds", cloudFade], ["rain", fade]]) { const c = document.getElementById(id); if (c) { c.style.webkitMaskImage = m; c.style.maskImage = m; } }
 }
 // the person on the rock: a hit area over them, and where their words appear
 function placePerson() {
@@ -777,10 +780,10 @@ void main(){
     vec2 wv = vec2(fbm2(su * vec2(A * .6, .6) * 5. + vec2(T * .018, 0.)), fbm2(su * vec2(A * .6, .6) * 5. + vec2(4.1, 1.3) - T * .015)) - .5;
     su += wv * .012;
     su.x += .02 * sin(T * .006) + t * .06;
-    vec3 sc = texture2D(SKYS, vec2(su.x, clamp(su.y, .002, .998))).rgb;
+    vec3 sc = texture2D(SKYS, vec2(su.x, clamp(abs(su.y), .002, .998))).rgb;
     float n = fbm2(v * vec2(A, 1.) * 3.2 + vec2(T * .01, 0.));
     // the top of the cloud mass: a billowing edge, not the painting's border
-    float topE = smoothstep(-.02, .16, su.y + (n - .5) * .16);
+    float topE = max(smoothstep(-.02, .16, su.y + (n - .5) * .16), smoothstep(.2, .42, t));   // once it is over us it goes on above the frame, for whoever looks up
     // under the lip, once it is over us: the low dark base, churning and streaked with rain
     float base = smoothstep(.74, 1.06, su.y + (n - .5) * .22) * smoothstep(.25, .6, t) * mix(smoothstep(.1, .55, RV.x + RV.y), 1., smoothstep(.45, .55, t));   // only once the rain is on us
     // the low base overhead, dark and churning, and under it, out to the horizon, the rain: paler with distance, in shafts that drift with the wind
@@ -791,6 +794,7 @@ void main(){
     vec3 bc = mix(bTop, bFar, hzk * (.65 + .35 * shafts));
     bc *= .97 + .06 * n2(vec2((v.x * A + (HZ - v.y) * RV.z) * 300., v.y * 6. + T * 4.));
     sc = mix(sc, bc, base);
+    sc = mix(sc, bTop * vec3(.62, .68, .8) * (.7 + .6 * fbm2(vec2(su.x * A * 1.6, su.y) * 5. + wv * 2.)), (1. - smoothstep(-.12, .3, su.y + (n - .5) * .3)) * smoothstep(.2, .42, t));   // straight overhead: only the dark of it, the painting ends here
     // the trailing edge: clear sky opens at the horizon and climbs, with the cloud's underside lit where it ends
     float backY = HZ + .02 - smoothstep(.70, .98, t) * (HZ + .28);
     float d = v.y - backY + (n - .5) * .07;
@@ -1234,7 +1238,7 @@ const cloudCanvas = document.getElementById("clouds");
 const worldCanvas = document.getElementById("world");
 const cgl = makeGL(cloudCanvas), wgl = makeGL(worldCanvas);
 if (!cgl || !wgl) { document.body.classList.remove("veiled", "unnamed"); document.body.insertAdjacentHTML("beforeend", "<p style='color:#fff;position:fixed;top:40%;width:100%;text-align:center'>This preview needs WebGL.</p>"); return; }
-const cu = program(cgl, CLOUD_FRAG);
+const cu = program(cgl, CLOUD_FRAG, WVERT);
 const stormSky = { ready: 0, amount: 0, zoom: 1.16 };
 const wuPaint = program(wgl, WORLD_FRAG, WVERT);
 let wu = wuPaint;                // the sea on show: the painting's program, or the coded sea's (sea-code.js)
@@ -1254,8 +1258,9 @@ function sizeCanvases() {
   const wW = Math.round(Math.min(px * quality, 3200)), wH = Math.round(wW / A * (1 + EXT + TOP));
   if (worldCanvas.width !== wW || worldCanvas.height !== wH) { worldCanvas.width = wW; worldCanvas.height = wH; }
   worldCanvas.style.height = (100 * (1 + EXT + TOP)).toFixed(3) + "%"; worldCanvas.style.top = (-100 * TOP).toFixed(3) + "%";
-  const cW = Math.round(Math.min(px * cloudQuality, 1600)), cH = Math.round(cW / A);
-  if (cloudCanvas.width !== cW) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
+  const cW = Math.round(Math.min(px * cloudQuality, 1600)), cH = Math.round(cW / A * (1 + CTOP));
+  if (cloudCanvas.width !== cW || cloudCanvas.height !== cH) { cloudCanvas.width = cW; cloudCanvas.height = cH; }
+  cloudCanvas.style.height = (100 * (1 + CTOP)).toFixed(3) + "%"; cloudCanvas.style.top = (-100 * CTOP).toFixed(3) + "%";
 }
 
 const small = innerWidth < 820;
@@ -1932,7 +1937,7 @@ function drawAboveWater() {
   gl.disable(gl.DEPTH_TEST);
 }
 function drawSeaLayer() {
-  const lo = EXPLORE.wet ? -TOP : 0, hi = EXPLORE.wet ? 1 + EXT : 1;   // the frame only, or under water all that is on screen
+  const lo = EXPLORE.wet ? -TOP : 0, hi = EXPLORE.wet || EXPLORE.down ? 1 + EXT : 1;   // the frame only, or under water and looking down all that is on screen
   const gl = wgl, W = worldCanvas.width, H = Math.round(W / A * (hi - lo));
   EXPLORE.cover(lo, hi);
   for (const P of [seaP, sparkP]) { gl.useProgram(P.prog); EXPLORE.set(gl, P); }
@@ -2416,7 +2421,7 @@ function showMoonlight(vis) {
   M.glow.style.transform = at(0); M.rays.style.transform = at(T * .012);
   // it shines through a cloud that drifts across it: the cloud thins there, in the clouds' own (stage) pixels (over the planet as well, evenly)
   M.thin = true;
-  const hx = moonPos.x * STAGE_W + meeting.dx * moonR * .34 * meeting.k, hy = moonPos.y * STAGE_H + meeting.dy * moonR * .34 * meeting.k;
+  const hx = moonPos.x * STAGE_W + meeting.dx * moonR * .34 * meeting.k, hy = (moonPos.y + CTOP) * STAGE_H + meeting.dy * moonR * .34 * meeting.k;
   const hole = `radial-gradient(circle at ${hx.toFixed(1)}px ${hy.toFixed(1)}px, rgba(0,0,0,${(1 - .72 * show).toFixed(3)}) ${(moonR * (1 + 1.1 * meeting.k)).toFixed(1)}px, #000 ${(moonR * (3.6 + .9 * meeting.k)).toFixed(1)}px)`;
   cl.webkitMaskImage = cl.maskImage = cloudFade === "none" ? hole : `${hole}, ${cloudFade}`;
   cl.webkitMaskComposite = "source-in"; cl.maskComposite = "intersect";
@@ -2942,7 +2947,8 @@ function frame(t) {
   if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
   if (frameN % 30 === 0) readControls();
   EXPLORE.sea = codedSea() ? "code" : "paint"; EXPLORE.step(dt);
-  { const up = EXPLORE.wet ? Math.max(0, BASE.OY / (STAGE_H * BASE.scale)) : 0; if (up !== TOP) { TOP = up; sizeCanvases(); } }   // upright phones: under water there is no sky above the frame
+  { const up = EXPLORE.wet ? Math.max(0, BASE.OY / (STAGE_H * BASE.scale)) : 0; const down = BASE.EXT + (EXPLORE.down && !EXPLORE.under ? EXPLORE.DOWN : 0), sky = EXPLORE.up ? HIGH : REST;   // and the sea or the clouds go on past it where we look
+    if (up !== TOP || down !== EXT || sky !== CTOP) { TOP = up; EXT = down; CTOP = sky; sizeCanvases(); } }   // upright phones: under water there is no sky above the frame
   // time of day
   if (fast) SKY.hour = (SKY.hour + dt * 24 / 180) % 24;
   readSky();
@@ -2988,7 +2994,7 @@ function frame(t) {
   cloudClock += dt * controls.cloudSpeed * (1 + st * 1.6);
   const ct = cloudClock + cloudSeed * 50;
   cgl.viewport(0, 0, cloudCanvas.width, cloudCanvas.height);
-  EXPLORE.set(cgl, cu); cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 ? 0.5 : 1);
+  EXPLORE.set(cgl, cu); cgl.uniform1f(cu.TOP, CTOP); cgl.uniform1f(cu.T, ct); cgl.uniform1f(cu.COV, coverage); cgl.uniform1f(cu.SEED, cloudSeed); cgl.uniform1f(cu.LOD, quality < 0.7 ? 0.5 : 1);
   cgl.uniform3fv(cu.SUNC, sunC); cgl.uniform3fv(cu.AMB, ambC); cgl.uniform3fv(cu.HAZE, haze);
   cgl.uniform2f(cu.SDIR, sunDir[0], sunDir[1]);
   cgl.uniform4f(cu.SUN, sunGlowX, sunY, sunShow * (1 - st), 0.016); cgl.uniform1f(cu.LOW, low);
@@ -3038,8 +3044,8 @@ function frame(t) {
     wgl.uniform4f(wu.SBOX, SETTLE.box[0], SETTLE.box[1], SETTLE.box[2], SETTLE.box[3]);
     wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
     wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
-  const skyDX = Math.max(-9, Math.min(9, (EXPLORE.skyAt(.5, HZ) || [9])[0] - .5)) * STAGE_W * scale;   // the events keep their place in the sky too
-  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: 0, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null, above: aboveWater, ahead: !skyDX && !window.ISLAND_ZOOM });   // tonight's sky events (sky-events.js)
+  const skyDX = Math.max(-9, Math.min(9, (EXPLORE.skyAt(.5, HZ) || [9])[0] - .5)) * STAGE_W * scale, skyDY = Math.max(0, EXPLORE.look) * STAGE_H * scale;   // the events keep their place in the sky too
+  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: skyDY, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale - skyDY), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null, above: aboveWater, ahead: !skyDX && !window.ISLAND_ZOOM });   // tonight's sky events (sky-events.js)
   sinkMoon();
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
@@ -3059,7 +3065,7 @@ function frame(t) {
     else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
     if (window.TREE) TREE.frame({ opening, light: [lightDir[0], lightDir[1], .3 - .4 * lightDir[2]], mirror: codedSea() ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H, under: EXPLORE.under });
   }
-  wgl.uniform1f(wu.TOP, TOP); wgl.uniform2f(wu.SEAV, EXPLORE.wet ? -TOP : 0, EXPLORE.wet ? 1 / (1 + EXT + TOP) : 1);
+  wgl.uniform1f(wu.TOP, TOP); wgl.uniform2f(wu.SEAV, EXPLORE.wet ? -TOP : 0, EXPLORE.wet ? 1 / (1 + EXT + TOP) : EXPLORE.down ? 1 / (1 + EXT) : 1);
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
   wgl.uniform4fv(wu.D, dropData);
