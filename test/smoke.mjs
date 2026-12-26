@@ -316,6 +316,22 @@ async function walkAround(page, { width, height }) {
   await page.mouse.up()
   const turned = await goal()
   if (!(turned.turn > 0.1)) return `a drag does not walk around the tree (turned ${turned.turn})`
+  // The wheel the other way steps back from the tree and up, with the tree still on screen, and 0 comes back.
+  await page.mouse.wheel(0, 3000)
+  const out = await page.evaluate(() => {
+    const X = window.EXPLORE, base = X.base; for (let i = 0; i < 60; i++) X.step(0.1)
+    const from = { off: Math.hypot(X.x + 3.9, X.z - 9.7), h: X.h, tree: base.OX + X.frameAt(-3.9, 9.7)[0] * base.W * base.scale }
+    X.home(); for (let i = 0; i < 60; i++) X.step(0.1)
+    return { ...from, home: Math.hypot(X.x, X.z) }
+  })
+  if (!(out.off > 30 && out.h > 3 && Math.abs(out.tree - width / 2) < width * 0.15 && out.home < 0.01)) return `the wheel does not step back from the tree and home again (${JSON.stringify(out)})`
+  for (const back of ["a double tap", "the 0 key"]) {
+    await page.keyboard.press("-")
+    const small = (await goal()).z
+    if (back === "the 0 key") await page.keyboard.press("0"); else await page.mouse.dblclick(x, y)
+    if (!(small < 1 && (await goal()).z === 1)) return `${back} after one step out does not go back to the start (${small}, then ${(await goal()).z})`
+  }
+  await page.evaluate((turn) => { window.EXPLORE.goal.turn = turn }, turned.turn)
   // Wherever the pointer is, the zoom goes to the tree and stays on it from every side; dragging down finds the sky overhead.
   await page.mouse.wheel(0, -500)
   if (!((await goal()).z > 1.5)) return `the wheel does not zoom (${JSON.stringify(await goal())})`

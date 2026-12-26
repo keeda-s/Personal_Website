@@ -1508,7 +1508,7 @@
       hemi.color.setRGB(...Lt.sky); hemi.groundColor.setRGB(...Lt.gnd); hemi.intensity = Lt.hi;
       scene.fog.color.setRGB(...Lt.haze);
       // inside the rain the island greys into it
-      { const vi = o.rain ? o.rain.veilIsl || 0 : 0; scene.fog.near = 0; scene.fog.far = vi > .001 ? Math.min(62, 26 / vi) : 62;   // a little of the sky's haze on the island, as in the painting
+      { const vi = o.rain ? o.rain.veilIsl || 0 : 0; const off = EXPLORE.back; scene.fog.near = off; scene.fog.far = off + (vi > .001 ? Math.min(62, 26 / vi) : 62);   // a little of the sky's haze on the island, as in the painting
         if (vi > .001) scene.fog.color.lerp(new THREE.Color(.5, .54, .6).multiplyScalar(.4 + .6 * (o.w[2] + .6 * (o.w[1] + o.w[3]))), .4 * vi); }
       UG.uDay.value = (.12 + .88 * (o.w[2] + .75 * (o.w[1] + o.w[3]))) * (1 - .6 * o.storm);
       UG.uT.value = o.clock; UG.uWind.value = 1 + o.storm * (2.6 + 1.6 * Math.max(0, Math.sin(o.clock * .37) * Math.sin(o.clock * 1.13))); UG.uFlash.value = o.flash || 0;
