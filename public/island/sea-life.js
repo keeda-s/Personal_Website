@@ -1117,17 +1117,26 @@ void main(){
     }
     // the rays: flat on the sand most of the time; now and then one lifts, ripples a little way over the bottom
     // and settles again
+    // A ray is a disc with a tail, not a point: the sand under all of it counts (nose, wings, middle, tail), and on
+    // the shoal it keeps to the level sand, well inside the lip, where the bottom never rises faster than it can.
+    const under = (r, x, z) => { let m = -99; for (const [f, s] of [[0, 0], [0.5, 0], [-0.5, 0], [-1.1, 0], [0, 0.5], [0, -0.5]]) m = Math.max(m, MAP.floor(x + (r.hx * f - r.hz * s) * r.len, z + (r.hz * f + r.hx * s) * r.len)); return m; };
+    const level = (x, z) => !SHOAL || rimOut(x, z) < -1.2;
     for (const r of rays) {
-      const fy = MAP.floor(r.x, r.z);
-      if (r.state === "rest" && now > r.until && swim) { const an = rand(0, 6.28), d = rand(0.6, 1.8); r.tx = BAR.x + Math.cos(an) * d; r.tz = BAR.z + Math.sin(an) * d * 0.8; r.state = "glide"; }
+      if (r.state === "rest" && now > r.until && swim) {
+        const an = rand(0, 6.28), d = rand(0.6, 1.8); r.tx = BAR.x + Math.cos(an) * d; r.tz = BAR.z + Math.sin(an) * d * 0.8; r.state = "glide";
+        for (let k = 0; k < 8 && !level(r.tx, r.tz); k++) { r.tx += (RIM.x - r.tx) * 0.2; r.tz += (RIM.z - r.tz) * 0.2; }      // a place off the lip: come in towards the shoal's middle until it is not
+      }
       if (r.state === "glide") {
         steer(r, r.tx, r.tz, 1.1, dt);
         if (Math.hypot(r.tx - r.x, r.tz - r.z) < 0.25) { r.state = "rest"; r.until = now + rand(25, 70); }
       }
       const go = r.state === "glide" ? 1 : 0;
       r.speed += (go * 0.2 - r.speed) * Math.min(1, dt * 0.9); r.flap += (go * 0.05 - r.flap) * Math.min(1, dt * 1.2);
-      r.x += r.hx * r.speed * dt; r.z += r.hz * r.speed * dt; r.ph += dt * (1 + r.speed * 22);
-      r.y += clamp(fy + 0.012 + go * 0.07 - r.y, -0.06 * dt, 0.06 * dt);
+      const nx = r.x + r.hx * r.speed * dt, nz = r.z + r.hz * r.speed * dt;
+      if (level(nx, nz) || !level(r.x, r.z)) { r.x = nx; r.z = nz; } else if (r.state === "glide" && !level(r.tx, r.tz)) { r.state = "rest"; r.until = now + rand(25, 70); }   // never out over the lip; a way there ends here
+      r.ph += dt * (1 + r.speed * 22);
+      const fy = under(r, r.x, r.z);
+      r.y = Math.max(r.y + clamp(fy + 0.012 + go * 0.07 - r.y, -0.06 * dt, 0.06 * dt), fy + 0.012);      // it can sink only slowly, but the sand rising under any part of it lifts it at once
     }
     // fusiliers: the ribbon runs the drop-off all day; each fish keeps its own place in it, more or less
     if (stream.length) {
