@@ -30,7 +30,10 @@ const ids = new Set();
   // who is meeting decides where it is drawn (at the scene's moon or not), so it can't be left to the title
   if (e.kind === "conjunction") {
     if (!(Array.isArray(e.bodies) && e.bodies.length === 2 && e.bodies[0] !== e.bodies[1] && e.bodies.every((b) => BODIES.includes(b)))) errs.push(`${at}: a conjunction needs bodies: the two that meet, from ${BODIES.join(", ")}`);
-  } else if (e.bodies != null) errs.push(`${at}: bodies is only for a conjunction`);
+  } else if (e.kind === "planets") {      // what is drawn comes from here alone, so a wrong or missing name would put a wrong planet in the sky
+    const known = BODIES.filter((b) => b !== "moon");
+    if (!(Array.isArray(e.bodies) && e.bodies.length >= 1 && e.bodies.length <= 3 && new Set(e.bodies).size === e.bodies.length && e.bodies.every((b) => known.includes(b)))) errs.push(`${at}: planets needs bodies: one to three different ones, from ${known.join(", ")}`);
+  } else if (e.bodies != null) errs.push(`${at}: bodies is only for a conjunction or planets`);
   if (e.when != null && (typeof e.when !== "string" || e.when.length > 60)) errs.push(`${at}: when must be a short phrase`);
   if (ids.has(e.id)) errs.push(`${at}: duplicate id`); ids.add(e.id);
   if (!iso(e.start) || !iso(e.end)) errs.push(`${at}: start and end must be UTC ISO times`);

@@ -11,7 +11,9 @@ island scene, and write it to `public/island/sky-events.json`.
    at least two sources. Never invent a fact; leave it out if you can't confirm it.
 4. Pick at most three, best first, using the brief. An empty `events` list is fine.
 5. Write the file: set `updated` to now (UTC), `by` to "scout", times in UTC ISO format, `when` in Perth time.
-   Use a kind from the table in `scout/README.md` where one fits, with the fields it asks for (a `conjunction` needs `bodies`);
+   Use a kind from the table in `scout/README.md` where one fits, with the fields it asks for (a `conjunction` and `planets` need `bodies`);
+   a planet at its brightest or nearest, or a line-up of up to three you can go out and see, is `planets`, with exactly the planets you mean in `bodies`; a meeting with the moon stays a `conjunction`;
+   the place in the scene is not a sky map, so its blurb must say where and when to look from Perth;
    a rocket at its pad, or on its way there, that has not flown is a `rollout`, never a `launch`, which shows it flying;
    a big advance in technology, civilisation or society is an `advance`, which shows by day too; never use it for something in the sky or for a rocket;
    news from a craft already out in space (a probe, telescope, station or lander that has done something) is a `spacecraft`, and its title names the craft;

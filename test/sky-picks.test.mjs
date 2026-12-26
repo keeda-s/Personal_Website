@@ -46,6 +46,13 @@ test("a conjunction says who meets, from the bodies the scene knows", () => {
   assert.equal(meet(["moon", "jupiter"], "supermoon"), 1)
 })
 
+test("planets name one to three different planets, and no other kind but a conjunction has bodies", () => {
+  const pick = (bodies, kind = "planets") => { const f = good(); Object.assign(f.events[0], { kind, bodies }); return run(f).status }
+  for (const ok of [["mars"], ["mars", "jupiter"], ["mercury", "venus", "saturn"]]) assert.equal(pick(ok), 0, JSON.stringify(ok))
+  for (const bad of [undefined, null, [], "mars", { 0: "mars", length: 1 }, ["mars", "mars"], ["mars", "venus", "mars"], ["mercury", "venus", "mars", "jupiter"], ["moon"], ["moon", "mars"], ["Mars"], ["uranus"], ["mars", null], ["toString"]]) assert.equal(pick(bad), 1, JSON.stringify(bad))
+  for (const kind of ["notable", "planet-lineup", "spacecraft"]) assert.equal(pick(["mars"], kind), 1, kind)
+})
+
 const { refusal, PICKS } = await import("../.github/scripts/sky-picks.mjs")
 const sha = "a".repeat(40)
 const repo = "o/site"

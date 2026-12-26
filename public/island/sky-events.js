@@ -11,6 +11,7 @@
  *
  *   SKYEVENTS.event("supermoon")      // the event of that kind that is on right now, or null, for looks the host draws itself
  *   SKYEVENTS.event("conjunction", "moon")   // the same, only if the Moon is one of the event's `bodies`
+ *   SKYEVENTS.paintPlanet(canvas, "mars")    // a planet's light, for the host's own moon to wear: the same picture as here
  *
  * sky.isle is optional: [x0, x1] of the island at the horizon in CSS px, so a launch pad can stand beside it.
  *
@@ -18,9 +19,9 @@
  * above is optional too: (x, y) => whether that point of the screen shows sky at all. Where it says no (under water), nothing
  * answers, and an open card closes. Without it every point does.
  * ahead is optional too: false while the visitor has walked around or zoomed, so a look that found its place from the front keeps it.
- * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), "spacecraft" (news from a craft already in space), "fireworks" (far off over the sea, for the turn of the year), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, in the clear place nearest to where the scout put it, so the
+ * Kinds drawn so far: "meteor-shower", "launch", "rollout" (a rocket on its pad that has not flown), "advance" (a big step for people: a hot-air balloon, by day too), "spacecraft" (news from a craft already in space), "planets" (one to three planets at their best, named in the event's `bodies`; a "conjunction" of two planets wears it too), "fireworks" (far off over the sea, for the turn of the year), and "supermoon" and a "conjunction" with the Moon, which the host draws on its own moon. Any other kind shows as a faint glint you can hover, in the clear place nearest to where the scout put it, so the
  * scout can add new kinds before they get their own look.
- * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance, spacecraft, fireworks) forces a demo, ?noskyevents turns it off.
+ * URL switches: ?skyevent=meteor-shower (or launch, rollout, advance, spacecraft, planets, fireworks) forces a demo, ?noskyevents turns it off.
  */
 (() => {
   "use strict";
@@ -239,6 +240,14 @@
       init(l) { this.settle(l, (l.ev.scene && l.ev.scene.at) || [0.36, 0.42]); },
       draw(l, ctx, vis, sky) { drawCraft(ctx, l, this.spot(l, sky), vis * l.show); },
     },
+    // planets at their best: one to three steady points, each in its own colour, near each other as one group. Which ones they are
+    // comes from `bodies` alone (planetsOf). They stand still: what drifts or flickers would read as a craft or a star
+    planets: {
+      ...SETTLES, box: [.55, .45], sway: [0, 0], moon: 1000, stone: 1,
+      full: (sky, l) => clamp(Math.min(sky.h * .3, sky.w * .28), 84, 130) * (l.bodies.length > 1 ? 1 : .7),
+      init(l) { l.bodies = planetsOf(l.ev); this.settle(l, (l.ev.scene && l.ev.scene.at) || [0.64, 0.4]); },
+      draw(l, ctx, vis, sky) { drawPlanets(ctx, l, this.spot(l, sky), vis * l.show, sky); },
+    },
     // the turn of the year: far-off fireworks low over the sea beside the island. They open in a few places of their own (`sites`),
     // and all that is drawn of one stays in its place, so what answers is those places, also while the sky there is dark
     fireworks: {
@@ -296,7 +305,11 @@
   };
   // the scene's own moon is the event: the host asks event("supermoon") or event("conjunction", "moon") each frame, and wears the look and the words itself
   const ON_MOON = { init(l) { l.anchor = [0, 0]; }, step() {}, draw() {}, near: () => false };
-  const lookOf = (ev) => (ev.kind === "supermoon" || (ev.kind === "conjunction" && has(ev, "moon")) ? ON_MOON : KINDS[ev.kind] || GLINT);
+  function lookOf(ev) {
+    if (ev.kind === "supermoon" || (ev.kind === "conjunction" && has(ev, "moon"))) return ON_MOON;
+    if (ev.kind === "planets" || ev.kind === "conjunction") return planetsOf(ev) ? KINDS.planets : GLINT;
+    return KINDS[ev.kind] || GLINT;
+  }
   const TAP = 34;       // how far from a glint a tap still counts, px
   const GLINT = {       // any kind without a look of its own yet
     init(l) {
@@ -630,7 +643,7 @@
     return keep.reduce((sum, [x0, y0, x1, y1, w]) => sum + w * Math.max(0, Math.min(at.x + hw, x1) - Math.max(at.x - hw, x0)) * Math.max(0, Math.min(at.y + hh, y1) - Math.max(at.y - hh, y0)), 0);
   };
   function findBerth(l, sky) {      // the clear place nearest to where it would like to be; on a crowded screen a smaller size, then the least bad place
-    const keep = keepouts(l, sky), [wx, wy] = toPx(l.a, sky), full = l.k.full(sky);
+    const keep = keepouts(l, sky), [wx, wy] = toPx(l.a, sky), full = l.k.full(sky, l);
     let best = null, least = Infinity;
     for (const k of [1, .85, .7]) {
       const h = full * k, [hw, hh] = room(l.k, h), mx = hw + 7, my = hh + 4;
@@ -736,6 +749,49 @@
       ctx.globalAlpha = a * .6 * Math.sin(Math.PI * Math.sqrt(q)); ctx.strokeStyle = "#cfe2ff";
       ctx.beginPath(); ctx.arc(FEED[0] * h, FEED[1] * h, h * (.05 + .27 * q), -Math.PI / 2 - .6, -Math.PI / 2 + .6); ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  // ---------- planets ----------
+  // The one table of them: the colour each shines in, and how much light it has beside the others.
+  const PLANETS = {
+    venus: { tint: [.94, .97, 1], light: 1 }, jupiter: { tint: [1, .90, .72], light: .9 }, mars: { tint: [1, .60, .36], light: .81 },
+    saturn: { tint: [1, .84, .56], light: .72 }, mercury: { tint: [1, .90, .80], light: .63 },
+  };
+  // the planets an event names, or null when its `bodies` is anything but one to three different ones we know: never a guess
+  function planetsOf(ev) {
+    const b = ev.bodies;
+    return Array.isArray(b) && b.length > 0 && b.length < 4 && new Set(b).size === b.length && b.every((n) => Object.keys(PLANETS).includes(n)) ? b : null;
+  }
+  // A planet's light, filling a square canvas: a steady bright point in its own colour, a soft bloom and four fine rays. On black, for
+  // a canvas that is screened over the sky; `clear` gives the same light on nothing, to be drawn among other things.
+  function paintPlanet(cv, name, clear) {
+    const W = cv.width, c = W / 2, { tint } = PLANETS[name] || PLANETS.jupiter, g = cv.getContext("2d"), img = g.createImageData(W, W), d = img.data;
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+      const dx = Math.abs(x + .5 - c) / c, dy = Math.abs(y + .5 - c) / c, u = Math.hypot(dx, dy), i = (y * W + x) * 4; if (u >= 1) continue;
+      const core = Math.min(1, Math.max(0, (.068 - u) / .016)), out = (1 - u) ** 2, n = Math.random();      // the noise keeps the fade from banding
+      const glow = .95 * Math.exp(-u * 14) + .30 * Math.exp(-u * 4.2), ray = .75 * (Math.exp(-dy * 95 - dx * 5.5) + Math.exp(-dx * 95 - dy * 5.5));
+      const rgb = tint.map((t) => Math.min(255, (core * (.35 + .65 * t) + (glow + ray) * t * out) * 255 + n)), a = clear ? Math.max(...rgb) : 255;
+      for (let j = 0; j < 3; j++) d[i + j] = rgb[j] * 255 / a;
+      d[i + 3] = a;
+    }
+    g.putImageData(img, 0, 0);
+  }
+  const planetPics = {};
+  function planetPic(name) {
+    if (planetPics[name]) return planetPics[name];
+    const c = document.createElement("canvas"); c.width = c.height = 256; paintPlanet(c, name, true);
+    return (planetPics[name] = c);
+  }
+  const GROUP = [[[0, 0]], [[-.25, .1], [.25, -.1]], [[-.3, .1], [.02, -.2], [.3, .14]]];      // where one, two or three stand, in parts of the group's size
+  function drawPlanets(ctx, l, [x, y], a, sky) {
+    if (a < .004) return;
+    const reach = clamp(sky.h * .22, 76, 104);      // how far the brightest one's light goes, px. It doesn't shrink with the group: a planet is never as small as a star
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = a;
+    l.bodies.forEach((name, i) => {
+      const [dx, dy] = GROUP[l.bodies.length - 1][i], r = reach * PLANETS[name].light;
+      ctx.drawImage(planetPic(name), x + dx * l.at.h - r, y + dy * l.at.h - r, r * 2, r * 2);
+    });
     ctx.restore();
   }
 
@@ -851,16 +907,17 @@
   function demo(kind) {
     kind = kind || "meteor-shower";
     const now = Date.now();
-    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", advance: "A big step for people", spacecraft: "News from a spacecraft", fireworks: "The turn of the year", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
+    const ev = { id: "demo-" + kind, kind, preview: true, title: { "meteor-shower": "Meteor shower tonight", launch: "Rocket launch tonight", rollout: "Rocket on its pad", advance: "A big step for people", spacecraft: "News from a spacecraft", planets: "Mars and Jupiter tonight", fireworks: "The turn of the year", supermoon: "Supermoon tonight", conjunction: "The Moon meets Jupiter" }[kind] || "Something worth knowing", start: new Date(now - 3.6e6).toISOString(), end: new Date(now + 864e5).toISOString(),
       peak: new Date(now).toISOString(), strength: 1, blurb: "A preview of how this looks in the scene.", when: "Preview" };
     if (kind === "conjunction") ev.bodies = ["moon", "jupiter"];
+    if (kind === "planets") ev.bodies = ["mars", "jupiter"];
     if (S.events.some((e) => e.id === ev.id)) { S.events = S.events.filter((e) => e.id !== ev.id); }
     else S.events.unshift(ev);
     pickLive();
     return S.events.some((e) => e.id === ev.id);
   }
 
-  window.SKYEVENTS = { mount, load, frame, demo, event, at: hitTest, burst(n) { const l = S.live.find((x) => x.meteors); for (let i = 0; l && i < (n || 5); i++) spawnMeteor(l, S.sky, 1); }, get live() { return S.live.map((l) => l.ev); }, get state() { return S; } };
+  window.SKYEVENTS = { mount, load, frame, demo, event, paintPlanet, at: hitTest, burst(n) { const l = S.live.find((x) => x.meteors); for (let i = 0; l && i < (n || 5); i++) spawnMeteor(l, S.sky, 1); }, get live() { return S.live.map((l) => l.ev); }, get state() { return S; } };
   if (!S.off) {
     const start = () => { mount(); load().then(() => { if (params.get("skyevent")) demo(params.get("skyevent")); }); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();

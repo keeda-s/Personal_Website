@@ -37,17 +37,18 @@ and either version of the island (painted or 3D) can read it.
 }
 ```
 
-A `conjunction` also carries `bodies`, the two that meet. It is required there and refused on any other kind:
+A `conjunction` also carries `bodies`, the two that meet, and `planets` the one to three planets it is about. It is required on both and refused on any other kind:
 
 ```json
 { "id": "moon-jupiter-2026-12-27", "kind": "conjunction", "bodies": ["moon", "jupiter"], "title": "Moon brushes Jupiter", ... }
+{ "id": "mars-jupiter-2027-02", "kind": "planets", "bodies": ["mars", "jupiter"], "title": "Mars and Jupiter shine", ... }
 ```
 
 Rules the scene follows: only events whose `start`..`end` includes now are shown; one per kind; three at most, in file order (best first).
 Every kind shows at night only, except `advance`, which shows by day too. All of them hide behind a storm. Unknown kinds still show, as a faint glint you can hover at night.
 
 `advance` is for a step that matters to people beyond its own field and has nothing to do with the night sky: a landmark result, a disease ended, a great
-machine opening. Anything you would look up for keeps its own kind, or a plain one (`eclipse`, `planet-lineup`, `iss-pass`), so it never shows by day; so does
+machine opening. Anything you would look up for keeps its own kind, or a plain one (`eclipse`, `iss-pass`), so it never shows by day; so does
 anything smaller or seasonal (`notable`). A rocket is a `launch` or a `rollout`, however big the step.
 
 ### Kinds
@@ -57,15 +58,19 @@ anything smaller or seasonal (`notable`). A rocket is a `launch` or a `rollout`,
 | `launch` | a rocket on a floodlit pad at the horizon, beside the island; about once a minute one lifts off, drops a stage and arcs away. Hover or tap the pad (any time) or the rocket. A still long exposure with reduced motion | `at: [x, y]`, where the climb ends (default `[0.74, 0.2]`); the pad finds its own place |
 | `rollout` | for a rocket at its pad, or on its way there, that has not flown: it stands on a floodlit pad at the horizon, beside the island, and never lifts off. Hover or tap the pad | `at: [x, y]`, which side of the island the pad stands on (default `[0.26, 0.2]`, the left; a `launch` is on the right by default); the pad finds its own place, in plain sight beside the island and apart from a live launch's pad |
 | `supermoon` | the scene's own moon: about twice the size, full, with a warm glow and a brighter path on the water; its card opens with the event | none (it is wherever the moon is) |
-| `conjunction` | with `"moon"` in `bodies`: the planet, bright and in its own colour, right beside the scene's own moon; the moon's card opens with the event. Two planets: a faint glint for now | Moon and planet: none (it is wherever the moon is). Two planets: `at: [x, y]` |
+| `conjunction` | with `"moon"` in `bodies`: the planet, bright and in its own colour, right beside the scene's own moon; the moon's card opens with the event. Two planets: the look of `planets` | Moon and planet: none (it is wherever the moon is). Two planets: `at: [x, y]` |
+| `planets` | for a planet at its brightest or nearest, or a line-up you can go out and see: the planets in `bodies` shining steadily among the stars, each in its own colour, near each other as one group. A meeting with the moon stays a `conjunction`. The place in the scene is not a sky map, so the blurb must say where and when to look from Perth. Hover or tap the group. A still picture always | `at: [x, y]`, where they would like to be (default `[0.64, 0.4]`); they settle in the nearest place clear of the names, the buttons, the moon, the pads and the other events |
 | `advance` | for a big advance in technology, civilisation or society: a striped hot-air balloon riding quietly in the open sky, by day and by night, when it glows from inside. Hover or tap it. Still with reduced motion | `at: [x, y]`, where it would like to be (default `[0.72, 0.56]`); it settles in the nearest place clear of the names, the buttons, the pads and the island |
 | `spacecraft` | for news from a craft already out in space, a probe, telescope, station or lander that has done something: a small craft with a dish and panels drifting among the stars, now and then sending a faint signal. It is one general craft, never a portrait of the one in the news, so the title must name it. Hover or tap it. Still with reduced motion. A rocket going up is a `launch` or `rollout`; something to go outside and see pass over is an `iss-pass`; a machine on the ground is an `advance` or a plain kind | `at: [x, y]`, where it would like to be (default `[0.36, 0.42]`); it settles in the nearest place clear of the names, the buttons, the moon, the pads and the other events |
 | `fireworks` | only for the turn of the year: distant fireworks low over the sea beside the island, a few at a time. Now and then before `peak`, fullest for the few minutes around it, then fading out; without a `peak`, quiet all along. Never more than two bursts open in any second. They are general, far-off fireworks and show no real display. Hover or tap where they open. Two still bursts with reduced motion | `at: [x, y]`, where they would like to be (default `[0.15, 0.68]`); they settle in the nearest places low over the sea, clear of the island, the names, the buttons, the moon, the pads and the other events |
 | anything else (`notable`, `planet-lineup`, `eclipse`, `iss-pass`...) | a faint glint, hover or tap for the blurb (own looks to come) | `at: [x, y]`, where it would like to be; it settles in the nearest place clear of the names, the buttons, the pads, the moon and the other events |
 
-`bodies` is exactly two of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, in lower case. Every `conjunction` must carry it: it alone
+For a `conjunction`, `bodies` is exactly two of `moon`, `mercury`, `venus`, `mars`, `jupiter`, `saturn`, in lower case. Every `conjunction` must carry it: it alone
 decides whether the event is drawn at the moon, and the validator refuses one without it. For a meeting with anything else (a star, a cluster, a third planet)
 name the closest two of these, or use another kind.
+
+For `planets`, `bodies` is one to three different ones of `mercury`, `venus`, `mars`, `jupiter`, `saturn`, never the moon. It alone decides which planets are
+drawn, never the title or the blurb, so it must name the same ones as the words do; they stand in that order from left to right. The validator refuses the event without it.
 
 Check a file before committing it: `node scout/validate.mjs`. A pull request from a `scout/` branch that changes only this file merges
 itself once the `check` workflow is green (`.github/workflows/sky-picks.yml`), so the validator also refuses markup, links that aren't https,
@@ -87,7 +92,7 @@ Whether a kind shows by day is set where its look is defined (`day: true` in `KI
 A look that belongs to something the host already draws (the moon) asks `SKYEVENTS.event("supermoon")` or
 `SKYEVENTS.event("conjunction", "moon")` each frame: the event that is on now, or null.
 
-Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `rollout`, `advance`, `spacecraft`, `fireworks`, `supermoon`, `conjunction`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
+Preview: `?skyevent=<kind>` (`meteor-shower`, `launch`, `rollout`, `advance`, `spacecraft`, `planets` (Mars and Jupiter), `fireworks`, `supermoon`, `conjunction`) forces a demo, `?noskyevents` turns it off, and the island's preview controls have a "Meteor shower" button.
 
 ## The scout
 - `BRIEF.md` holds the taste, in keeda's words. Edit it to tune what gets picked.
