@@ -24,7 +24,7 @@ function sea(seed, query = "", real = false) {
   Math.random = () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296;
   const noop = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : noop), apply: () => noop });
   const gl = new Proxy({}, { get: (t, k) => (k === "getShaderParameter" || k === "getProgramParameter" ? () => true : typeof k === "string" && k === k.toUpperCase() ? 1 : () => noop) });
-  const window = { addEventListener() {}, EXPLORE: { GLSL: "", h: 1, x: 0, z: 0 } };
+  const window = { addEventListener() {}, EXPLORE: { GLSL: "", h: 1, x: 0, z: 0 }, location: { search: "?" + query } };
   new Function("window", "document", "EXPLORE", "setTimeout", readFileSync(new URL("../public/island/sea-life.js", import.meta.url), "utf8"))(window, { readyState: "loading" }, window.EXPLORE, () => 0);
   const SL = window.SEALIFE;
   if (real) SL.map.wall(DIST || (DIST = stoneDist()));          // the true stones, before anything is grown on them
@@ -186,4 +186,107 @@ test("dolphins go through between the stones, one behind the other; the whale sh
   }
   done();
   assert.equal(been.size, 8, "it was seen from every side of the island");
+});
+
+// The rays of the sea as it is live lie ON the sand: the shoal's rule (lifted by the highest sand under nose, wings
+// and tail) must not reach them, or a resting ray hovers (review of PR 130). Their height follows the old rule
+// exactly: towards the sand under their middle before the step, 0.012 over it at rest and 0.082 gliding, at most 0.06 a second.
+test("without ?shoal a ray rests on the sand and glides just over it, by the rule it always had", () => {
+  const { SL, done } = sea(3, "", true);
+  const rays = SL.debug().rays, was = rays.map((r) => ({ y: r.y }));
+  assert.ok(rays.length > 0, "there are rays on the sandbar");
+  let rest = 0, glide = 0;
+  for (let now = 0.05; now < 200; now += 0.05) {
+    const before = rays.map((r) => SL.map.floor(r.x, r.z));
+    SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
+    rays.forEach((r, k) => {
+      const go = r.state === "glide" ? 1 : 0, want = was[k].y + Math.max(-0.003, Math.min(0.003, before[k] + 0.012 + go * 0.07 - was[k].y));
+      assert.ok(Math.abs(r.y - want) < 1e-9, `ray ${k} at ${now.toFixed(2)} s is at ${r.y.toFixed(4)}, the rule says ${want.toFixed(4)}`);
+      was[k].y = r.y;
+      if (now > 20 && !go && r.speed < 0.01) { rest++; assert.ok(Math.abs(r.y - SL.map.floor(r.x, r.z) - 0.012) < 0.02, `ray ${k}, at rest at ${now.toFixed(2)} s, hangs ${(r.y - SL.map.floor(r.x, r.z)).toFixed(3)} over the sand`); }
+      if (go) glide++;
+    });
+  }
+  done();
+  assert.ok(rest > 500 && glide > 100, `rays were seen resting (${rest}) and gliding (${glide})`);
+});
+
+// ---------- the shoal (?shoal): an experiment beside the sea above ----------
+test("without ?shoal the sea is the one above; with it the stones stand on a shoal whose edge falls into water with no bottom", () => {
+  { const { SL, done } = sea(1); done(); assert.equal(SL.map.shoal, false); assert.ok(SL.map.floor(0, 0) < -4.5 && SL.map.floor(0, 0) > -8); }
+  const { SL, done } = sea(1, "shoal"); done();
+  assert.ok(SL.map.floor(-0.2, 6) > -1.9, `with ?shoal the sand in front of the stones is under 2 down, not ${SL.map.floor(-0.2, 6).toFixed(2)}`);
+  assert.ok(SL.map.floor(0, -12) < -55, `and far out there is no bottom, not sand at ${SL.map.floor(0, -12).toFixed(2)}`);
+  assert.equal(SL.map.shoal, true, "the map says it is the shoal");
+  assert.ok(SL.map.rim && typeof SL.map.rim.out === "function", "and tells where its edge is (map.rim)");
+  const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // SEALIFE.map.GLSL, by hand
+  const rim = (x, z) => { const ex = (x + 0.2) / 9.8, ez = (z - 10.2) / 7.8, an = Math.atan2(ez, ex + 0.0001); return (Math.hypot(ex, ez) - 1) * 8.5 + 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2) + 0.22 * Math.sin(an * 13 + 4) + 0.14 * Math.sin(an * 23 + 0.5); };
+  const floor = (x, z) => { const d = rim(x, z), an = Math.atan2((z - 10.2) / 7.8, (x + 0.2) / 9.8 + 0.0001), w = 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2), from = (0.4 + 0.35 * sm(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * sm(-1.6, -0.3, d) * (1 - sm(0, 0.5, d)); return -(1.3 + 0.5 * sm(-4, 0, d) - lip + 4.5 * sm(0, 0.4 * w, d) + 8.5 * sm(from, from + 0.6 * w, d) + 45.2 * sm(1.2, 7, d) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
+  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5)", "w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.)", "from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w", "lip = .45 * (.5 + .5 * sin(an * 17. + 1.) * sin(an * 5. + 2.)) * smoothstep(-1.6, -.3, d) * (1. - smoothstep(0., .5, d))", "-(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P))"])
+    assert.ok(SL.map.GLSL.includes(k), `the shader still says ${k}`);
+  let top = 0, deep = 0;
+  for (let x = -40; x <= 40; x += 1.3) for (let z = -30; z <= 50; z += 1.1) {
+    const y = SL.map.floor(x, z), d = SL.map.rim.out(x, z);
+    assert.ok(Math.abs(y - floor(x, z)) < 1e-9 && Math.abs(d - rim(x, z)) < 1e-9, `floor at ${x}, ${z}`);
+    if (d < -0.3) { top++; assert.ok(y <= -0.85 && y >= -1.85, `on the shoal the sand is 1 to 1.8 down, not ${y.toFixed(2)} at ${x.toFixed(1)}, ${z.toFixed(1)}`); }
+    if (d > 7.5) { deep++; assert.ok(y < -55, "beyond the wall there is no bottom to reach"); }
+  }
+  assert.ok(top > 100 && deep > 1000);
+  assert.ok(SL.map.floor(0, 0) < -12, "where the page opens the eye is over the wall, not the shoal");
+  for (const S of SL.map.wall().stones) for (let i = 0; i < 120; i += 5) { const p = S.at(i, 39); assert.ok(SL.map.rim.out(p[0], p[2]) < -0.8 && p[1] > -2, "the stones stand on the shoal, and end at its sand"); }
+});
+
+test("on the shoal: coral only on its top and its lip, nothing swims through the stones or the sand, the whale shark keeps to deep water", () => {
+  const { SL, done } = sea(5, "shoal", true);
+  const d0 = SL.debug();
+  assert.ok(Array.isArray(d0.spots) && Array.isArray(d0.rays) && SL.map.rim, "the shoal's own populations are there to look at (debug().spots, .rays, map.rim)");
+  assert.ok(d0.heads.length > 40 && d0.spots.length === 3 && d0.locals.some((f) => f.kind === "clown"), "the shoal is grown and lived on");
+  for (const h of d0.heads) { assert.ok(SL.map.rim.out(h.x, h.z) < -0.2, `a coral head off the shoal at ${h.x.toFixed(1)}, ${h.z.toFixed(1)}`); assert.ok(h.peak < -0.2, "water over every head"); assert.ok(h.fy >= SL.map.floor(h.x, h.z) - 0.31 && h.peak > SL.map.floor(h.x, h.z) + 0.1, `the head at ${h.x.toFixed(1)}, ${h.z.toFixed(1)} is buried in the shoal`); assert.ok(!inStone(SL, { x: h.x, y: h.fy + 0.1, z: h.z }, 0.05), "no head inside a stone"); }
+  for (let now = 0.05; now < 150; now += 0.05) {
+    SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
+    const d = SL.debug();
+    for (const a of [...d.locals, ...d.stream, ...d.wheel, ...d.rays]) {
+      if ((a.vis === undefined ? 1 : a.vis) < 0.5) continue;
+      for (const p of ends(a)) assert.ok(!inStone(SL, p, 0.01), `${a.kind || "ray"} in a stone at ${now.toFixed(2)} s`);
+      assert.ok(a.y >= SL.map.floor(a.x, a.z), `${a.kind || "ray"} under the sand at ${now.toFixed(2)} s`);
+    }
+    for (const f of d.stream) assert.ok(SL.map.rim.out(f.x, f.z) > -0.6, "the fusiliers run the edge");
+  }
+  // a ray sent out to the lip and back (the reviewer's case on PR 130): it stops short of the edge, and no part
+  // of it, nose, wings or tail, is ever under the sand
+  { const r = SL.debug().rays[0], foot = (r) => Math.max(...[[0, 0], [0.5, 0], [-0.5, 0], [-1.1, 0], [0, 0.5], [0, -0.5]].map(([f, s]) => SL.map.floor(r.x + (r.hx * f - r.hz * s) * r.len, r.z + (r.hz * f + r.hx * s) * r.len)));
+    assert.ok(r, "there are rays on the shoal");
+    let moved = 0; const x0 = r.x, z0 = r.z;
+    for (const [tx, tz, t0] of [[2.56, 2.9, 150], [2.6, 6.2, 200]]) for (let now = t0 + 0.05; now < t0 + 50; now += 0.05) {
+      Object.assign(r, { state: "glide", tx, tz });
+      SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
+      moved = Math.max(moved, Math.hypot(r.x - x0, r.z - z0));
+      assert.ok(SL.map.rim.out(r.x, r.z) < -1.15, `the ray is out on the lip at ${now.toFixed(2)} s (${r.x.toFixed(2)}, ${r.z.toFixed(2)})`);
+      assert.ok(r.y >= foot(r) + 0.005, `part of the ray is under the sand at ${now.toFixed(2)} s: y ${r.y.toFixed(3)}, sand ${foot(r).toFixed(3)} at ${r.x.toFixed(2)}, ${r.z.toFixed(2)}`);
+    }
+    assert.ok(moved > 0.3, "and it did swim"); }
+  const whale = {}; SL.spawn("whale", whale, false);
+  for (const [x, z] of whale.route) assert.ok(SL.map.rim.out(x, z) > 1.5, `the whale shark's way lies over the shoal at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+  done();
+});
+
+test("thresher sharks come up out of the deep to the shoal's edge, go round off it and sink away; only on the shoal", () => {
+  { const { SL, done } = sea(7, "thresher"); assert.ok(Array.isArray(SL.debug().threshers), "the sea keeps a list of its threshers (debug().threshers)"); for (let now = 0.05; now < 120; now += 0.05) SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] }); done(); assert.equal(SL.debug().threshers.length, 0, "none in the sea as it is live"); }
+  const { SL, done } = sea(7, "shoal&thresher");
+  let seen = 0, round = 0, top = -99, gone = 0;
+  for (let now = 0.05; now < 400 && !gone; now += 0.05) {
+    SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
+    const T = SL.debug().threshers; if (seen && !T.length) gone = now;
+    for (const t of T) {
+      seen++; if (t.state === "round") round++; top = Math.max(top, t.y);
+      for (const k of [-0.5, 0, 0.5, 1.2]) { const x = t.x - t.hx * t.len * k, z = t.z - t.hz * t.len * k;      // nose, middle, tail root, tail tip
+        assert.ok(SL.map.rim.out(x, z) > 0.25, `a thresher over the shoal at ${now.toFixed(1)} s`); assert.ok(t.y - 0.3 * t.len > SL.map.floor(x, z), `a thresher in the wall at ${now.toFixed(1)} s`); }
+      assert.ok(t.y < -1.9, "it keeps below the shoal's top");
+    }
+  }
+  done();
+  assert.ok(seen > 500 && round > 500, "they came and went round");
+  assert.ok(top > -3.2, "up to the edge");
+  assert.ok(gone > 0, "and sank away again");
 });

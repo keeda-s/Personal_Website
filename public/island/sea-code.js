@@ -55,6 +55,7 @@ ${unroll(LENS, (k, a, w, p) => `a = dot(P, ${k}) - T * ${w} * .6 + ${p}; s -= ${
   const LIGHTF = `precision mediump float; varying float I; void main(){ gl_FragColor = vec4(vec3(I * .16), 1.); }`;
 
   // how deep the floor lies (y, less than nothing) at a point. sea-life.js may bring its own map of it; this is the one until then
+  const STEEP = !!(window.SEALIFE && SEALIFE.map && SEALIFE.map.shoal);      // the shoal (sea-life.js, ?shoal): its edge is a wall, and the floor is found with more care
   const FLOOR = (window.SEALIFE && SEALIFE.map && SEALIFE.map.GLSL) || `
 float floorAt(vec2 P){ return -(.7 + .06 * max(P.y - 3., 0.) + 1.5 * smoothstep(5., 17., P.y + P.x * .55 + 2.5 * n2(P * .22)) + 3. * smoothstep(12., 40., P.y)); }
 `;
@@ -196,6 +197,7 @@ void main(){
   vec3 dim = vec3(.40, .135, .115) + storm * vec3(.7, .42, .36) + W.x * vec3(.9, .28, .12);   // how fast each colour is lost in the water
   vec3 body = vec3(.010, .165, .320) * W.x + vec3(.44, .47, .60) * W.y + vec3(.30, .49, .59) * W.z + vec3(.27, .24, .37) * W.w;
   body = mix(body, vec3(.055, .220, .305) * (W.z + .75 * (W.y + W.w) + .28 * W.x), storm * .92);
+  ${STEEP ? "body *= mix(vec3(1.), vec3(.22, .42, .74), smoothstep(5., 26., deep));   // off the shoal: the dark blue of water with no bottom" : ""}
   vec3 keep = exp(-dim * path);
   vec3 under = sand * lightDown * keep + body * (1. - exp(-dim * path * 1.6 - .10 * path));
 
@@ -305,7 +307,7 @@ vec3 water(vec3 d, float y){
   vec3 c = vec3(.012, .080, .150) * W.x + vec3(.20, .36, .46) * W.y + vec3(.055, .40, .54) * W.z + vec3(.19, .22, .34) * W.w;
   c = mix(c, vec3(.045, .150, .190) * (W.z + .7 * (W.y + W.w) + .25 * W.x), storm * .9);
   float toSun = max(dot(d, SUNW), 0.);
-  c *= mix(.50, 1.30, smoothstep(-.7, .6, d.y)) * exp(y * .16);
+  c *= mix(.50, 1.30, smoothstep(-.7, .6, d.y)) * ${STEEP ? "mix(vec3(.05, .15, .40), vec3(1.), exp(y * .12))" : "exp(y * .16)"};      // over the abyss: never black, a deeper and deeper blue
   return c + SUNC * c * (.5 * toSun * toSun + .5 * pow(toSun, 8.)) * (1. - storm) * day;
 }
 void main(){
@@ -318,15 +320,16 @@ void main(){
   vec3 dir = vec3(w.x, (HZ - v.y) * F, w.y); float len = length(dir), t = .04; dir /= len;
   float top = dir.y > .0002 ? -E.y / dir.y : 1e3, end = min(top, 60.);
   // the floor: walk along the line of sight, further where there is more room below
-  float hit = 1e3;
-  for (int i = 0; i < 32; i++) {
+  float hit = 1e3, back = t;
+  for (int i = 0; i < ${STEEP ? 56 : 32}; i++) {
     vec3 p = E + dir * t; float room = p.y - floorAt(p.xz);
     if (room < .004 + t * .002) { hit = t; break; }
-    t += max(room / (.42 - min(dir.y, 0.)), .02 + t * .015);
+    ${STEEP ? "back = t; t += clamp(room / (.42 - min(dir.y, 0.)), .02 + t * .015, .5 + t * .06);" : "t += max(room / (.42 - min(dir.y, 0.)), .02 + t * .015);"}
     if (t > end) break;
   }
   if (hit > 999. && dir.y < -.02 && t < end) hit = t;
-  if (hit < 999.) for (int i = 0; i < 4; i++) { vec3 p = E + dir * hit; hit += clamp((p.y - floorAt(p.xz)) / (.42 - min(dir.y, 0.)), -.4, .4); }   // settle onto it
+  ${STEEP ? "if (hit < 999.) { float lo = back, hi = hit; for (int i = 0; i < 7; i++) { float m = .5 * (lo + hi); vec3 p = E + dir * m; if (p.y > floorAt(p.xz)) lo = m; else hi = m; } hit = hi; }   // a wall: close in on its face from both sides"
+    : "if (hit < 999.) for (int i = 0; i < 4; i++) { vec3 p = E + dir * hit; hit += clamp((p.y - floorAt(p.xz)) / (.42 - min(dir.y, 0.)), -.4, .4); }   // settle onto it"}
   // what swims or stands there, and how far off it is
   vec2 at = vec2(v.x, 1. - (v.y - SEAV.x) * SEAV.y);
   vec4 f = texture2D(SEA, at); float body = fromDepth(texture2D(FAR, at).r) * len;
@@ -338,6 +341,15 @@ void main(){
     bed = ground(P.xz, fine);
     bed *= .93 + .14 * n2(P.xz * 210.) * smoothstep(3., .8, hit) + .10 * n2(P.xz * 31.) * fine;   // grains and shell grit, close by
     vec3 n = normalize(vec3(floorAt(P.xz - vec2(e, 0.)) - floorAt(P.xz + vec2(e, 0.)), 2. * e, floorAt(P.xz - vec2(0., e)) - floorAt(P.xz + vec2(0., e))));
+    ${STEEP ? `{ // the shoal's wall: old reef rock in ledges, crusted pink and green, dark in its cracks
+      float steep = smoothstep(.85, .5, n.y); vec2 q = vec2(atan(P.z - 10.2, P.x + .2) * 8.8, P.y);
+      float big = n2(q * vec2(.9, 1.6)), mid = n2(q * vec2(3.1, 4.3) + 7.), fine2 = n2(q * vec2(13., 9.) + 3.), ledge = sin(P.y * 3.1 + big * 9. + mid * 5.) * .5 + .5;
+      vec3 rock = mix(vec3(.50, .46, .40), vec3(.30, .28, .27), smoothstep(.3, .75, mid));
+      rock = mix(rock, vec3(.62, .40, .50), smoothstep(.62, .8, big) * .7);                       // coralline crust
+      rock = mix(rock, vec3(.40, .44, .30), smoothstep(.5, .85, n2(q * vec2(4.3, 5.9) + 19.)) * .3);   // weed and soft coral
+      rock *= (.74 + .22 * fine2 + .2 * (n2(q * vec2(43., 37.) + 11.) - .5)) * (.84 + .24 * smoothstep(.25, .6, ledge)) * 1.25;
+      bed = mix(bed, rock, max(steep, .85 * smoothstep(2.3, 3.6, -P.y))); }   // below the lip there is no clean sand: rubble on the ledges
+      ` : ""}
     bed *= (.55 + .5 * max(dot(n, SUNW), 0.)) * lightAt(P) * 1.12;
   }
   if (on) {
