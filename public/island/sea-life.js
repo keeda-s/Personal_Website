@@ -976,6 +976,20 @@ void main(){
       j.vis += ((wantJ2 ? 1 : 0) - j.vis) * Math.min(1, dt * 0.4);
       if (!wantJ2 && j.vis < 0.02) jellies.splice(i, 1);
     }
+    // Last of all, with everyone where they have got to and facing the way they now face: no part of a body in a stone.
+    // A swimmer is as long as it is drawn (nose and tail half a length from its middle), so its ends are kept out too.
+    { const W = MAP.wall(), p = { x: 0, y: 0, z: 0 };
+      const out = (a, half, room) => { for (let pass = 0; pass < 2; pass++) for (const k of [0, 1, -1, 0.5, -0.5]) {
+        p.x = a.x + a.hx * half * k; p.z = a.z + a.hz * half * k; p.y = a.y;
+        const x = p.x, z = p.z; if (W.clear(p, room)) { a.x += p.x - x; a.z += p.z - z; } } };
+      for (const f of locals) out(f, 0.5 * f.len, f.roam ? 0.08 : 0.03);
+      for (const f of stream) out(f, 0.5 * f.len, 0.03);
+      for (const f of wheel) out(f, 0.5 * f.len, 0.04);
+      for (const r of rays) out(r, 0.5 * r.len, 0.3 * r.len);
+      for (const j of jellies) out(j, 0, 0.5 * j.len);
+      if (turtle) out(turtle, 0.5 * turtle.len, 0.34 * turtle.len);
+      if (manta) out(manta, 0.5 * manta.len, 0.8 * manta.len);
+    }
     SL.night = env.night;
   };
 

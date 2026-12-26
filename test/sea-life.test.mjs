@@ -4,7 +4,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-function sea(seed, query = "") {
+// The stones as the page has them: world.js's own distance to their surface, cut out of it and run here (it needs no
+// browser up to the point where the model's triangles are made).
+function stoneDist() {
+  const src = readFileSync(new URL("../public/island/world.js", import.meta.url), "utf8");
+  const from = src.indexOf("const FORM = {"), to = src.indexOf("const S = .08, X0");
+  assert.ok(from > 0 && to > from, "world.js still builds the stones the way this test cuts them out");
+  const body = src.slice(from, to).replace(/^.*window\.SEALIFE && FORM\.channel.*$/m, "");
+  return new Function(`const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), smooth = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }, mix = (a, b, k) => a + (b - a) * k;
+    const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+    function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+    ${body} return FORM.dist; }`)();
+}
+let DIST = null;
+
+function sea(seed, query = "", real = false) {
   let s = seed >>> 0;
   const random = Math.random;
   Math.random = () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296;
@@ -13,6 +27,7 @@ function sea(seed, query = "") {
   const window = { addEventListener() {}, EXPLORE: { GLSL: "", h: 1, x: 0, z: 0 } };
   new Function("window", "document", "EXPLORE", "setTimeout", readFileSync(new URL("../public/island/sea-life.js", import.meta.url), "utf8"))(window, { readyState: "loading" }, window.EXPLORE, () => 0);
   const SL = window.SEALIFE;
+  if (real) SL.map.wall(DIST || (DIST = stoneDist()));          // the true stones, before anything is grown on them
   SL.init(gl, { HZ: 0.5911, F: 2.2, A: 1928 / 1072, small: false, params: new URLSearchParams(query), fear: () => [0, 0], ring() {} });
   SL.rush();
   return { SL, done: () => (Math.random = random) };
@@ -114,23 +129,34 @@ test("coral grows on the stones' walls, clear of the way between them, with fish
   }
 });
 
-test("nothing swims through the stones: reef fish, parrotfish, fusiliers, barracuda, the turtle and the manta ray", () => {
-  for (const query of ["turtle", "turtle=grass", "manta"]) {
-    const { SL, done } = sea(5, query);
-    let seen = 0;
-    for (let now = 0.05; now < 300; now += 0.05) {
-      SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
-      const d = SL.debug();
-      for (const a of [...d.locals, ...d.stream, ...d.wheel, ...d.rays, d.turtle, d.manta]) {
-        if (!a) continue;
-        if (a === d.turtle || a === d.manta) seen++;
-        assert.ok(!inStone(SL, a, 0.02), `${a.kind || (a === d.turtle ? "turtle" : a === d.manta ? "manta" : "ray")} is inside a stone at ${a.x.toFixed(2)}, ${a.y.toFixed(2)}, ${a.z.toFixed(2)}, ${now.toFixed(1)} s (${query})`);
+// A swimmer is a body, not a point: the shader draws its nose half a length ahead of its middle and its tail half a
+// length behind (VERT in sea-life.js), so those are checked too, against the stones' true shape (world.js) and, in
+// a second sea, against the plain ovals that stand in for them where there is no model.
+const ends = (a) => { const len = a.len * (a.vis === undefined ? 1 : a.vis); return [-0.5, -0.25, 0, 0.25, 0.5].map((k) => ({ x: a.x + a.hx * len * k, y: a.y, z: a.z + a.hz * len * k })); };
+for (const [real, seed, queries] of [[true, 5, ["", "turtle", "manta"]], [false, 5, ["turtle=grass", "manta"]]]) {
+  test(`nothing swims through the stones, nose to tail (${real ? "the stones' true shape" : "plain ovals"}): reef fish, parrotfish, fusiliers, barracuda, rays, the turtle and the manta ray`, () => {
+    for (const query of queries) {
+      const { SL, done } = sea(seed, query, real);
+      assert.equal(!!SL.map.wall().real, real);
+      let seen = 0, near = 0;
+      for (let now = 0.05; now < 300; now += 0.05) {
+        SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
+        const d = SL.debug();
+        for (const a of [...d.locals, ...d.stream, ...d.wheel, ...d.rays, d.turtle, d.manta]) {
+          if (!a) continue;
+          if (a === d.turtle || a === d.manta) seen++;
+          for (const p of ends(a)) {
+            if (inStone(SL, p, -0.1)) near++;
+            assert.ok(!inStone(SL, p, 0.005), `${a.kind || (a === d.turtle ? "turtle" : a === d.manta ? "manta" : "ray")} (middle ${a.x.toFixed(3)}, ${a.y.toFixed(3)}, ${a.z.toFixed(3)}) has a part of it inside a stone at ${p.x.toFixed(3)}, ${p.z.toFixed(3)}, ${now.toFixed(2)} s (${query || "no visitor asked for"})`);
+          }
+        }
       }
+      done();
+      if (query) assert.ok(seen > 200, "the visitor came");
+      assert.ok(near > 1000, "and fish did swim right up against the walls");
     }
-    done();
-    assert.ok(seen > 200, "the visitor came");
-  }
-});
+  });
+}
 
 test("dolphins go through between the stones, one behind the other; the whale shark goes right round the island", () => {
   const { SL, done } = sea(2, "dolphins=gap");
