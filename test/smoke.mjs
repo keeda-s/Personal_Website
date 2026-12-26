@@ -335,8 +335,8 @@ async function walkAround(page, { width, height }) {
       if (outside(zenith)) wrong.push(`looking up at zoom ${z}, the sky overhead is at ${zenith.map(Math.round)} on a screen of ${innerWidth} by ${innerHeight}`)
       for (const [az, el] of [[2, 0.1], [-1, 0.8], [0.3, 1.5]]) {
         X.lookAt(az, el); settle()
-        const at = onScreen(az, el)
-        if (outside(at) || Math.abs(at[0] - innerWidth / 2) > innerWidth * 0.1) wrong.push(`lookAt(${az}, ${el}) at zoom ${z} puts it at ${at.map(Math.round)}`)
+        const at = onScreen(az, el), Z = window.ISLAND_ZOOM || { z: 1, x: 0 }, trunk = base.OX * Z.z + Z.x + X.frameAt(tree.x, tree.z)[0] * base.W * base.scale * Z.z
+        if (outside(at) || (el < 0.9 && Math.abs(at[0] - trunk) < 0.09 * base.W * base.scale)) wrong.push(`lookAt(${az}, ${el}) at zoom ${z} puts it at ${at.map(Math.round)}`)
       }
     }
     X.goal.z = 1.8; X.goal.look = 0; X.goal.turn = was; settle()
