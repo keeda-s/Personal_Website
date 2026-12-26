@@ -329,7 +329,7 @@ void main(){
   if (hit < 999.) for (int i = 0; i < 4; i++) { vec3 p = E + dir * hit; hit += clamp((p.y - floorAt(p.xz)) / (.42 - min(dir.y, 0.)), -.4, .4); }   // settle onto it
   // what swims or stands there, and how far off it is
   vec2 at = vec2(v.x, 1. - (v.y - SEAV.x) * SEAV.y);
-  vec4 f = texture2D(SEA, at); float z = texture2D(FAR, at).r, body = z < .9995 ? z * 40. * len : 1e3;
+  vec4 f = texture2D(SEA, at); float z = texture2D(FAR, at).r, body = z < .9995 ? z * FARTHEST * len : 1e3;
   vec3 c = vec3(0.), P; float dist;
   bool on = body < min(hit, top) && f.a > .004;             // something is there, in front of the floor and the surface
   vec3 bed = vec3(0.);
@@ -379,7 +379,7 @@ void main(){
         float along = to > 0. ? (from + to) * .5 : drop * float(i + 1) / 13.; if (along > drop * 1.01) break;
         p = P + r * along; vec2 e = toEye(p.xz - E.xz); if (e.y < .2) continue;
         vec2 m = vec2(.5 + e.x / e.y / (A * F), 1. - (HZ + (E.y - p.y) / e.y / F - SEAV.x) * SEAV.y);
-        float zz = texture2D(FAR, m).r * 40.;
+        float zz = texture2D(FAR, m).r * FARTHEST;
         if (zz < 39.9 && e.y > zz && e.y < zz + .3 + drop * .09) {
           vec4 o = texture2D(SEA, m); vec2 in_ = smoothstep(vec2(.0), vec2(.06), m) * smoothstep(vec2(1.), vec2(.94), m);
           to = along; got = vec4(o.rgb / max(o.a, .01), in_.x * in_.y * o.a);
