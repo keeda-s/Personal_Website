@@ -15,7 +15,7 @@
   const HZ = .5911, F = 2.2, A = 1928 / 1072, AF = A * F;     // the page's camera, as in index.html
   const PIVOT = { x: -3.9, z: 9.7, y: 4.8 };                   // the tree (FORM.tree in world.js) and how high its middle stands
   const LIMITS = { coded: { low: .4, high: 1 },   // low: until the water below can be drawn, see lowest()
-     painted: { turn: .065, low: .9, high: 1.2 } };
+     painted: { turn: .065, low: .9, high: 1.2, up: .06 } };
   const DOWN = .2, RISE = 1.2;                                 // looking down: how far the view slides, in frame heights, and how far the eye rises with it
   const LENS = .16;                                            // how far either side of the surface it still crosses the picture
   const BEHIND = 70 * Math.PI / 180;                           // facing this way, the tall stone stands in front of the tree
@@ -66,38 +66,42 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
     skyDir(az, el) { const k = Math.cos(az + now.turn); return k < .1 ? null : [.5 + Math.tan(az + now.turn) / AF, HZ - el / F]; },
     // turn and look there, the short way round, from above the water
     lookAt(az, el) {
-      goal.turn = now.turn + Math.atan2(Math.sin(-az - now.turn), Math.cos(-az - now.turn)); goal.h = 1;
-      const at = EX.base && closer(goal.z); goal.look = at ? clamp((innerHeight * .4 - at.y) / at.H - HZ + el / F, 0, up(goal.z)) : 0;
+      goal.h = 1; if (!EX.base) return;
+      let at = framing(goal.z, 0); goal.look = clamp((innerHeight * .4 - at.y) / at.H - HZ + el / F, 0, up(goal.z)); at = framing(goal.z, goal.look);
+      const to = Math.atan(((innerWidth / 2 - at.x) / at.W - .5) * AF) - az - now.turn; goal.turn = now.turn + Math.atan2(Math.sin(to), Math.cos(to));
     },
     get look() { return seen; },   // how far the view is slid down the screen now, in frame heights
     get down() { return goal.look < 0 || now.look < 0; }, DOWN,
-    get up() { return Math.max(goal.look, now.look) > 0; }, UP: () => up(1),
+    get up() { return Math.max(goal.look, now.look) > 0; }, UP: () => reach(1),
     base: null,                    // the page's layout as it opens: { scale, OX, OY, EXT, W, H }, from index.html
     home() { goal.turn = Math.round(goal.turn / FULL) * FULL; goal.h = 1; goal.z = 1; goal.look = 0; },
     goal, step, stars,
   });
   let seen = 0;
 
-  // the layout zoomed in on the tree: it moves to the middle of the screen as we come closer, and the frame's edges stay off screen
-  function closer(z) {
+  // where the frame lies on the screen, zoomed and looking up or down: the one place that decides it. The tree moves to the middle
+  // of the screen as we come closer; only as we look right up past it, the sky straight above does; and the frame's edges stay off screen
+  function framing(z, look) {
     const B = EX.base, w = innerWidth, h = innerHeight, W = B.W * B.scale, H = B.H * B.scale;
-    const u = .5 + PIVOT.x / (AF * PIVOT.z), v = HZ - (PIVOT.y - 1) / (F * PIVOT.z), k = clamp((z - 1) / 1.2, 0, 1), e = k * k * (3 - 2 * k);
-    const mid = (from, to) => from + (to - from) * e, x0 = B.OX + u * W, y0 = B.OY + v * H;
-    return { x: clamp(mid(x0, w / 2) - u * W * z, w - W * z, 0), y: clamp(mid(y0, h * .52) - v * H * z, h - H * (1 + B.EXT) * z, Math.max(0, B.OY * z)), H: H * z };
+    const u = .5 + PIVOT.x / (AF * PIVOT.z), v = HZ - (PIVOT.y - 1) / (F * PIVOT.z), mid = (from, to, k) => from + (to - from) * k * k * (3 - 2 * k);
+    const near = clamp((z - 1) / 1.2, 0, 1), y = clamp(mid(B.OY + v * H, h * .52, near) - v * H * z, h - H * (1 + B.EXT) * z, Math.max(0, B.OY * z));
+    const tree = mid(B.OX + u * W, w / 2, near) - u * W * z, top = look > 0 ? clamp(look / (highest(y, H * z) || 1) * 2 - 1, 0, 1) : 0;
+    return { x: clamp(mid(tree, w / 2 - .5 * W * z, top), w - W * z, 0), y: y + look * H * z, W: W * z, H: H * z };
   }
   // how far up we can look: until the sky straight overhead is well on screen, or the sea has all but left it
+  const highest = (y, H) => Math.max(0, innerHeight * .3 - y - (HZ - Math.PI / 2 / F) * H, innerHeight * .94 - y - HZ * H) / H;
   function up(z) {
-    if (!EX.base) return .6;
-    const at = closer(z), h = innerHeight, zenith = HZ - Math.PI / 2 / F;
-    return Math.max(0, h * .3 - at.y - zenith * at.H, h * .94 - at.y - HZ * at.H) / at.H;
+    if (painted()) return LIMITS.painted.up;
+    return EX.base ? reach(z) : .6;
   }
+  const reach = (z) => { const at = framing(z, 0); return highest(at.y, at.H); };
 
   // The painting is only ever leaned, never walked around: what is wanted and what is shown both stay beside its front. Which
   // front (each full turn has one) goes by what is shown, never by what a flick asks for, so nothing can carry it round.
   // Coming from the coded sea, facing any way, this turns it to the front at once.
   function lean() {
     const L = LIMITS.painted, front = Math.round(now.turn / FULL) * FULL;
-    for (const v of [goal, now]) { v.turn = front + clamp(v.turn - front, -L.turn, L.turn); v.h = clamp(v.h, L.low, L.high); v.look = Math.max(0, v.look); }
+    for (const v of [goal, now]) { v.turn = front + clamp(v.turn - front, -L.turn, L.turn); v.h = clamp(v.h, L.low, L.high); v.look = clamp(v.look, 0, L.up); }
   }
   function step(dt) {
     if (painted()) lean();
@@ -112,9 +116,12 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
     const at = (far) => { const px = PIVOT.x * far, pz = PIVOT.z * far; EX.x = PIVOT.x - (c * px - s * pz); EX.z = PIVOT.z - (s * px + c * pz); };   // the tree stays where it is in the frame
     // on the side where the tall stone comes between us and the tree we stand further back, so it is never a wall in our face
     let back = clamp((Math.cos(now.turn - BEHIND) - .4) / .6, 0, 1); back *= back * (3 - 2 * back);
-    let far = 1 + .45 * back; at(far);
-    if (swim && now.z > 1) for (const near = Math.pow(now.z, -swim); far > near;) {     // as close as we ask, or as the stones let us
-      const next = Math.max(near, far - .03); at(next); if (blocked(EX.x, EX.z, now.h)) { at(far); break; } far = next; }
+    const orbit = 1 + .45 * back; let far = orbit; at(far);
+    if (swim && now.z > 1) for (const near = orbit * Math.pow(now.z, -swim); far > near;) {     // as close as we ask, or as the stones let us
+      const next = Math.max(near, far - .03); at(next); if (!blocked(EX.x, EX.z, now.h)) { far = next; continue; }
+      let shut = next; for (let i = 0; i < 6; i++) { const m = (far + shut) / 2; at(m); if (blocked(EX.x, EX.z, now.h)) shut = m; else far = m; }
+      at(far); break;
+    }
     if (now.h < 0 && coded()) now.h = Math.max(now.h, lowest(EX.x, EX.z));        // the floor rises and falls under us
     // looking down lifts the eye as well, to see the sea floor through the water; on the way down into it both come back to level
     let level = clamp((now.h - LENS) / (1 - LENS), 0, 1); level *= level * (3 - 2 * level);
@@ -124,7 +131,7 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
     // the lens: index.html (applyView) scales the whole scene by it, so nothing slides against anything else
     const Z = window.ISLAND_ZOOM;
     const lens = Math.pow(now.z, 1 - swim), B = EX.base;
-    if (B && (lens > 1.0005 || Math.abs(seen) > 1e-4)) { const to = closer(lens); window.ISLAND_ZOOM = { z: lens, x: to.x - B.OX * lens, y: to.y - B.OY * lens + seen * to.H, blur: coded() ? 0 : 3 * clamp((now.z - 1.3) / 2, 0, 1), user: true }; }
+    if (B && (lens > 1.0005 || Math.abs(seen) > 1e-4)) { const to = framing(lens, seen); window.ISLAND_ZOOM = { z: lens, x: to.x - B.OX * lens, y: to.y - B.OY * lens, blur: coded() ? 0 : 3 * clamp((now.z - 1.3) / 2, 0, 1), user: true }; }
     else if (Z && Z.user) window.ISLAND_ZOOM = null;
   }
 

@@ -327,10 +327,17 @@ async function walkAround(page, { width, height }) {
     X.goal.z = 3
     for (const turn of [0, 1.2, 2.5, 4]) { X.goal.turn = turn; settle(); seen.push(across()) }
     if (seen.some((x) => Math.abs(x - innerWidth / 2) > innerWidth * 0.12)) wrong.push(`the tree is not in the middle when zoomed in: ${seen.map(Math.round)} of ${innerWidth}`)
-    for (const z of [1, 3]) {
+    const onScreen = (az, el) => { const Z = window.ISLAND_ZOOM || { z: 1, x: 0, y: 0 }, [u, v] = X.skyDir(az, el) || [-9, -9]; return [base.OX * Z.z + Z.x + u * base.W * base.scale * Z.z, base.OY * Z.z + Z.y + v * base.H * base.scale * Z.z] }
+    const outside = ([x, y]) => !(x > 0 && x < innerWidth && y > 0 && y < innerHeight)
+    for (const z of [1, 3, 3.5]) {
       X.goal.z = z; X.goal.look = 9; settle()
-      const Z = window.ISLAND_ZOOM, y = base.OY * Z.z + Z.y + X.skyDir(-X.turn, Math.PI / 2)[1] * base.H * base.scale * Z.z
-      if (!(y > 0 && y < innerHeight)) wrong.push(`looking up at zoom ${z}, the sky overhead is ${Math.round(y)} px down a screen of ${innerHeight}`)
+      const zenith = onScreen(-X.turn, Math.PI / 2)
+      if (outside(zenith)) wrong.push(`looking up at zoom ${z}, the sky overhead is at ${zenith.map(Math.round)} on a screen of ${innerWidth} by ${innerHeight}`)
+      for (const [az, el] of [[2, 0.1], [-1, 0.8], [0.3, 1.5]]) {
+        X.lookAt(az, el); settle()
+        const at = onScreen(az, el)
+        if (outside(at) || Math.abs(at[0] - innerWidth / 2) > innerWidth * 0.1) wrong.push(`lookAt(${az}, ${el}) at zoom ${z} puts it at ${at.map(Math.round)}`)
+      }
     }
     X.goal.z = 1.8; X.goal.look = 0; X.goal.turn = was; settle()
     return wrong.join("; ")
@@ -347,6 +354,22 @@ async function walkAround(page, { width, height }) {
   if (!under) return `dragging up does not go under water (${JSON.stringify(await goal())})`
   const depth = await page.evaluate(() => ({ h: window.EXPLORE.h, floor: window.SEACODE.floor(window.EXPLORE.x, window.EXPLORE.z) }))
   if (!(depth.h > depth.floor + 0.1)) return `the view sinks into the sea floor (${JSON.stringify(depth)})`
+  // Swimming closer goes smoothly from where we are, on the side where the tall stone keeps us further back too.
+  const swim = await page.evaluate(() => {
+    const X = window.EXPLORE, was = { ...X.goal }, off = () => Math.hypot(X.x + 3.9, X.z - 9.7)
+    const at = (z) => { X.goal.z = z; for (let i = 0; i < 40; i++) X.step(0.1); return off() }
+    const wrong = []
+    for (const turn of [0, 1.22, 3]) {
+      X.goal.turn = turn
+      const start = at(1), way = []
+      for (let z = 1; z <= 3.5; z *= 1.02) way.push(at(z))
+      const jump = Math.max(...way.map((d, i) => Math.abs(d - (i ? way[i - 1] : start))))
+      if (jump > 0.5 || !(way[way.length - 1] < start - 1) || Math.abs(at(1) - start) > 0.05) wrong.push(`swimming closer at ${turn} goes from ${start} to ${way[way.length - 1]} in steps of up to ${jump}`)
+    }
+    Object.assign(X.goal, was)
+    return wrong.join("; ")
+  })
+  if (swim) return swim
   const answers = await page.evaluate(skyAnswers)
   if (answers) return `the advance answers under water (${JSON.stringify(answers)})`
   await page.keyboard.press("0")
@@ -372,8 +395,8 @@ async function flickPainting(page, { width, height }) {
   await page.waitForFunction(() => window.EXPLORE.sea === "paint", null, { timeout: 45_000 })
   const most = await page.evaluate(([w, h]) => {
     const X = window.EXPLORE, scene = document.getElementById("scene"), full = 2 * Math.PI
-    const most = { turn: 0, low: 1, high: 1 }
-    const look = () => { for (const v of [X, X.goal]) { most.turn = Math.max(most.turn, Math.abs(v.turn)); most.low = Math.min(most.low, v.h); most.high = Math.max(most.high, v.h) } }
+    const most = { turn: 0, low: 1, high: 1, look: 0 }
+    const look = () => { for (const v of [X, X.goal]) { most.turn = Math.max(most.turn, Math.abs(v.turn)); most.low = Math.min(most.low, v.h); most.high = Math.max(most.high, v.h); most.look = Math.max(most.look, Math.abs(v.look)) } }
     const send = (type, x, y) => { scene.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77, pointerType: "touch", clientX: x, clientY: y })); look() }
     const step = () => { X.step(1 / 60); look() }
     const wait = (ms) => { for (const t = performance.now(); performance.now() - t < ms; ); }
@@ -388,7 +411,7 @@ async function flickPainting(page, { width, height }) {
     return most
   }, [width, height])
   if (!(most.turn > 0.01 && most.high > 1.01 && most.low < 0.99)) return `a flick does not lean the painting (${JSON.stringify(most)})`
-  if (most.turn > 0.0651 || most.high > 1.2001 || most.low < 0.8999) return `a flick carries the painting past its limits (${JSON.stringify(most)})`
+  if (most.turn > 0.0651 || most.high > 1.2001 || most.low < 0.8999 || most.look > 0.0601) return `a flick carries the painting past its limits (${JSON.stringify(most)})`
 }
 
 const server = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { stdio: "ignore" })
