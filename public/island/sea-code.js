@@ -431,7 +431,7 @@ void main(){
 ${window.EXPLORE.GLSL}attribute vec3 aP, aN; attribute float aS; uniform vec3 LIGHT; varying vec3 P; varying float lit, seen;
 const float HZ = ${f(shape.HZ)}, F = ${f(shape.F)}, A = ${f(shape.A)};
 void main(){ P = aP; vec2 e = toEye(aP.xz - EYE.xy); float Z = e.y;
-  seen = mix(1., exp(.3 * min(aP.y, 0.)), smoothstep(.05, .4, EYE.z));    // from the air, the deeper the stone the more of it the water takes (as for the reef, sea-life.js)
+  seen = mix(1., exp(.38 * min(aP.y, 0.)) * smoothstep(-5.4, -3., aP.y), smoothstep(.05, .4, EYE.z));    // from the air, the deeper the stone the more of it the water takes (as for the reef, sea-life.js)
   lit = (.42 + .5 * clamp(dot(normalize(aN), LIGHT), 0., 1.) + .12 * aN.y) * aS;
   gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - aP.y) / F, (Z / 20. - 1.) * Z, Z)); }`;
   const STONEF = () => `

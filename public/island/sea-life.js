@@ -553,7 +553,7 @@ void main(){
     N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   }
   wy = w.y;
-  seen = mix(1., exp(.3 * min(w.y, 0.)), smoothstep(.05, .4, EYE.z));    // looked at from the air, the deeper a thing is the more of it the water takes
+  seen = mix(1., exp(.38 * min(w.y, 0.)) * smoothstep(-5.4, -3., w.y), smoothstep(.05, .4, EYE.z));    // looked at from the air, the deeper a thing is the more of it the water takes
   vec2 e = toEye(w.xz - EYE.xy);        // from where we are looking (explore.js)
   float Z = e.y;
   gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - w.y) / F, (Z / 20. - 1.) * Z, Z));
