@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:smoke": "node test/smoke.mjs",
-    "test:sky": "node --test --test-concurrency=5 test/sky-picks.test.mjs test/fireworks.test.mjs test/sea-life-1.test.mjs test/sea-life-2.test.mjs test/sea-life-3.test.mjs test/sea-life-4.test.mjs test/sea-life-5.test.mjs test/sea-parts.test.mjs test/sky-bodies.test.mjs test/depth.test.mjs",
+    "test:sky": "node --test --test-concurrency=5 test/sky-picks.test.mjs test/fireworks.test.mjs test/planets.test.mjs test/sea-life-1.test.mjs test/sea-life-2.test.mjs test/sea-life-3.test.mjs test/sea-life-4.test.mjs test/sea-life-5.test.mjs test/sea-parts.test.mjs test/sky-bodies.test.mjs test/depth.test.mjs",
     "test:sea": "node --test test/sea-life.test.mjs",
     "test:fleet": "node --experimental-strip-types --test test/fleet/feed.test.mjs"
   },

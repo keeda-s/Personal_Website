@@ -19,7 +19,8 @@ const scenes = [CODED_SEA, NIGHT, ADVANCE, PAINTED_SEA]
 const nightLooks = {
   launch: { drawn: sunkenPad },
   rollout: { drawn: rocketWaits },
-  spacecraft: { drawn: craftShows },
+  spacecraft: { drawn: (page) => hangsClear(page, "craft", "News from a spacecraft", 800) },
+  planets: { drawn: planetsShow },
   fireworks: { drawn: burstsShow },
   supermoon: { lit: "moonGlow", dark: "the supermoon never lit up" },
   conjunction: { lit: "moonPlanet", dark: "the planet never showed beside the moon" },
@@ -134,10 +135,10 @@ async function rocketWaits(page) {
   }
 }
 
-// A craft in space is painted in solid colour on the canvas behind the island (a kind without a look of its own is a glint, which
+// A look that hangs in open sky (a craft, planets) is painted in solid colour on the canvas behind the island (a kind without a look of its own is a glint, which
 // paints nothing there), clear of the projects' names, and opens its own card. By day and in a full storm nothing is painted and
 // nothing answers. All in one go: between two calls the page's own frames bring its own night back.
-async function craftShows(page) {
+async function hangsClear(page, what, title, least) {
   const seen = await page.evaluate(() => {
     const SKY = window.SKYEVENTS
     const look = (night, storm) => {
@@ -158,10 +159,29 @@ async function craftShows(page) {
     const card = document.querySelector(".skyev-card.open h3")?.textContent || "no card"
     return { night, over, card, hidden: { "by day": look(0, 0), "in a full storm": look(1, 1) } }
   })
-  if (seen.night.n < 800) return `no craft is drawn (${seen.night.n} solid pixels)`
-  if (seen.over.length) return `the craft is over ${seen.over.join(" and ")}`
-  if (seen.card !== "News from a spacecraft") return `pointing at the craft opens: ${seen.card}`
-  for (const [when, { any, answers }] of Object.entries(seen.hidden)) if (any || answers) return `the craft still shows ${when} (${any} pixels, answers at ${answers} places)`
+  if (seen.night.n < least) return `no ${what} drawn (${seen.night.n} solid pixels)`
+  if (seen.over.length) return `the ${what} drawn over ${seen.over.join(" and ")}`
+  if (seen.card !== title) return `pointing at the ${what} opens: ${seen.card}`
+  for (const [when, { any, answers }] of Object.entries(seen.hidden)) if (any || answers) return `the ${what} still shown ${when} (${any} pixels, answers at ${answers} places)`
+}
+
+// The preview's two planets, side by side: Mars on the left is plainly redder than Jupiter on the right. Their light is judged
+// around the white middles, in the halves of the box that holds them.
+async function planetsShow(page) {
+  const wrong = await hangsClear(page, "planets", "Mars and Jupiter tonight", 60)
+  if (wrong) return wrong
+  const [mars, jupiter] = await page.evaluate(() => {
+    for (let i = 0; i < 80; i++) window.SKYEVENTS.frame({ dt: 0.1, night: 1, storm: 0 })
+    const box = window.paintedOn(".skyev-back"), c = document.querySelector(".skyev-back"), k = c.width / innerWidth
+    const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height), sum = [[0, 0], [0, 0]]
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 60) continue
+      const side = sum[((i >> 2) % c.width) / k < (box.left + box.right) / 2 ? 0 : 1]
+      side[0] += data[i] * data[i + 3]; side[1] += data[i + 2] * data[i + 3]
+    }
+    return sum.map(([red, blue]) => blue / red)
+  })
+  if (!(mars < jupiter - 0.12)) return `Mars is not redder than Jupiter (blue to red: ${mars} and ${jupiter})`
 }
 
 // Far-off fireworks are painted in solid colour on the canvas behind the island (a glint paints nothing there), beside it and clear of

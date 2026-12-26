@@ -2362,21 +2362,9 @@ function paintMoonlight() {
     return [a, a * .93, a * .80];
   });
 }
-// the planet beside the moon, painted once: a steady bright point in its own colour, a soft bloom and four fine rays
-const PLANETS = { mercury: [1, .90, .80], venus: [.94, .97, 1], mars: [1, .60, .36], jupiter: [1, .90, .72], saturn: [1, .84, .56] };
+// the planet beside the moon: its light is painted once by sky-events.js, which has every planet's colour
 const PLANET_D = 2.3, PLANET_R = 4.4;     // how far it stands from the moon's middle, and how far its light reaches, in moon radii
-function paintPlanet(name) {
-  meeting.painted = name;
-  const cv = meeting.planet, S = cv.width, c = S / 2, tint = PLANETS[name] || PLANETS.jupiter, g = cv.getContext("2d"), img = g.createImageData(S, S), d = img.data;
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const dx = Math.abs(x + .5 - c) / c, dy = Math.abs(y + .5 - c) / c, u = Math.hypot(dx, dy), i = (y * S + x) * 4; if (u >= 1) continue;
-    const core = Math.min(1, Math.max(0, (.068 - u) / .016)), out = (1 - u) ** 2, n = Math.random();
-    const glow = .95 * Math.exp(-u * 14) + .30 * Math.exp(-u * 4.2), ray = .75 * (Math.exp(-dy * 95 - dx * 5.5) + Math.exp(-dx * 95 - dy * 5.5));
-    for (let j = 0; j < 3; j++) d[i + j] = Math.min(255, (core * (.35 + .65 * tint[j]) + (glow + ray) * tint[j] * out) * 255 + n);
-    d[i + 3] = 255;                      // black adds nothing, as above
-  }
-  g.putImageData(img, 0, 0);
-}
+function paintPlanet(name) { meeting.painted = name; SKYEVENTS.paintPlanet(meeting.planet, name); }
 // which events this moon wears now, and how much of each shows: they come with the night and ease away when the event ends
 function stepMoonEvents(nightW, dt) {
   const on = (...a) => (window.SKYEVENTS && SKYEVENTS.event && SKYEVENTS.event(...a)) || null, n = Math.min(1, nightW * 1.6);
