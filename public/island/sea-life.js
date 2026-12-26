@@ -523,7 +523,7 @@ float growthAt(vec2 P){ float d = seaRim(P);
       const an = (lo + R() * (hi - lo)) * Math.PI / 180, y = -1.95 - Math.pow(R(), 2.2) * 6.5, kind = R(), ox = Math.cos(an), oz = Math.sin(an);
       let a = 0, b = 3; for (let i = 0; i < 14; i++) { const m = (a + b) / 2, q = rimAt(an, m); if (MAP.floor(q[0], q[1]) > y) a = m; else b = m; }   // out along this bearing to where the wall is that deep
       const q = rimAt(an, a + 0.2), p = (off, dy) => [q[0] + ox * off, y + (dy || 0), q[1] + oz * off];
-      if (kind < 0.26) { const r = 0.3 + R() * 0.4; table(g, R, p(r * 0.75, -0.08), r, 0.08, pick(TABLE)); }
+      if (kind < 0.26) { const r = 0.2 + R() * 0.2, col = pick(TABLE); table(g, R, p(r * 0.75, -0.45), r, 0.45, col); table(g, R, p(r * 1.1, -0.75), r * 0.7, 0.4, col); }   // small thick brackets in twos: a wide thin plate seen from below is a lily pad
       else if (kind < 0.42) { const r = 0.14 + R() * 0.2; boulder(g, R, p(0), r, r * 0.75, pick(DOME)); }
       else if (kind < 0.64) fan(g, R, p(0.05), 0.5 + R() * 0.5, pick(FAN), an + 1.5708 + (R() - 0.5) * 0.5);
       else if (kind < 0.84) for (let i = 0; i < 3; i++) whip(g, R, p(0.05 + R() * 0.1, R() * 0.1), 0.6 + R() * 0.6, pick(R() < 0.5 ? FAN : STAG[1]));
@@ -828,7 +828,7 @@ void main(){
     if (SHOAL) {
       for (let s = 0; s < 2; s++) jobs.push(() => lawns.push(buildFoot(s, 1777 + s, 0, 180)));
       for (let k = 0; k < 6; k++) jobs.push(() => lawns.push(buildRim(2311 + k, [210, 270, 150, 330, 90, 30][k], [210, 270, 150, 330, 90, 30][k] + 60)));
-      jobs.push(() => lawns.push(buildRim(2399, 235, 305, 1.5)));                  // and the front of the wall once more    // front left first: where the page opens
+      jobs.push(() => lawns.push(buildRim(2399, 235, 305, 1.2)));                  // and the front of the wall once more    // front left first: where the page opens
     } else for (let s = 0; s < 2; s++) jobs.push(() => lawns.push(buildCrust(s, 733 + s, 10, 170), buildCrust(s, 977 + s, s ? -50 : 130, s ? 50 : 230)));
     jobs.push(() => wider());
     const idle = (f) => setTimeout(f, 50);
