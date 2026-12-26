@@ -52,6 +52,8 @@ for (const [name, frame, stalls] of [["60 frames a second", 16.7, []], ["4 frame
   })
 }
 
+// The only test that goes red when APART alone is taken out of sky-events.js: the timed ones above are also held back by
+// the pace shells go up at.
 test("ten shells ready at the same moment still open apart", async () => {
   const s = await sky()
   while (!s.SKY.state.live[0]?.shells.length) s.step(50)

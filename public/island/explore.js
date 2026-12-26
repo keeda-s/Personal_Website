@@ -27,8 +27,9 @@
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  const rise = (params.get("rise") || "").trim();              // a number, and 0 is one: the eye at the water
   const now = { turn: 0, h: 1, z: 1, look: 0 };                // what is on screen; look: up into the sky (over 0) or down, in frame heights
-  const goal = { turn: (+params.get("turn") || 0) * Math.PI / 180, h: +params.get("rise") || 1, z: +params.get("uz") || 1, look: +params.get("look") || 0 };
+  const goal = { turn: (+params.get("turn") || 0) * Math.PI / 180, h: rise && isFinite(rise) ? +rise : 1, z: +params.get("uz") || 1, look: +params.get("look") || 0 };
   if (goal.h < LIMITS.painted.low) goal.look = -DOWN;
   Object.assign(now, goal);
   let c = 1, s = 0, span = [1, 0];
