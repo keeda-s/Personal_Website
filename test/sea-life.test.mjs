@@ -1,6 +1,6 @@
 // The island's sea life, run without a browser: nothing may swim through coral or under the sand.
 // The same sea every run: the page's own random numbers are replaced by a fixed sequence.
-import { test } from "node:test";
+import { test } from "./sea-part.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -134,8 +134,8 @@ test("coral grows on the stones' walls, clear of the way between them, with fish
 // a second sea, against the plain ovals that stand in for them where there is no model.
 const ends = (a) => { const len = a.len * (a.vis === undefined ? 1 : a.vis); return [-0.5, -0.25, 0, 0.25, 0.5].map((k) => ({ x: a.x + a.hx * len * k, y: a.y, z: a.z + a.hz * len * k })); };
 for (const [real, seed, queries] of [[true, 5, ["", "turtle", "manta"]], [false, 5, ["turtle=grass", "manta"]]]) {
-  test(`nothing swims through the stones, nose to tail (${real ? "the stones' true shape" : "plain ovals"}): reef fish, parrotfish, fusiliers, barracuda, rays, the turtle and the manta ray`, () => {
-    for (const query of queries) {
+  for (const query of queries) {
+    test(`nothing swims through the stones, nose to tail (${real ? "the stones' true shape" : "plain ovals"}, ${query || "no visitor asked for"}): reef fish, parrotfish, fusiliers, barracuda, rays, the turtle and the manta ray`, () => {
       const { SL, done } = sea(seed, query, real);
       assert.equal(!!SL.map.wall().real, real);
       let seen = 0, near = 0;
@@ -154,8 +154,8 @@ for (const [real, seed, queries] of [[true, 5, ["", "turtle", "manta"]], [false,
       done();
       if (query) assert.ok(seen > 200, "the visitor came");
       assert.ok(near > 1000, "and fish did swim right up against the walls");
-    }
-  });
+    });
+  }
 }
 
 test("dolphins go through between the stones, one behind the other; the whale shark goes right round the island", () => {
