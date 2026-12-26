@@ -830,7 +830,7 @@
     if (!S.live.length) { showCard(null); return; }
     const r = c.getBoundingClientRect();
     ctx.setTransform(d, 0, 0, d, -r.left * d, -r.top * d);
-    for (const g of far ? [ctx, far] : [ctx]) { g.save(); g.beginPath(); g.rect(S.sky.x, S.sky.y, S.sky.w, S.sky.h); g.clip(); }   // never below the horizon
+    for (const g of far ? [ctx, far] : [ctx]) { g.save(); g.beginPath(); g.rect(S.sky.x, Math.min(0, S.sky.y), S.sky.w, S.sky.y + S.sky.h); g.clip(); }   // never below the horizon
     ctx.globalCompositeOperation = "lighter";
     for (const l of S.live) {
       // keep the anchor clear of the corner labels ("My work", the wordmark) on any screen

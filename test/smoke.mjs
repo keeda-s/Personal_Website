@@ -315,11 +315,27 @@ async function walkAround(page, { width, height }) {
   await page.mouse.move(x - 120, y, { steps: 3 })
   await page.mouse.up()
   const turned = await goal()
-  if (!(turned.turn > 0.1)) return `a drag does not walk around the stones (turned ${turned.turn})`
+  if (!(turned.turn > 0.1)) return `a drag does not walk around the tree (turned ${turned.turn})`
+  // Wherever the pointer is, the zoom goes to the tree and stays on it from every side; dragging down finds the sky overhead.
   await page.mouse.wheel(0, -500)
-  const near = await goal()
-  const point = (x - 120 - near.x) / near.z
-  if (!(near.z > 1.5) || Math.abs(point - (x - 120)) > 1) return `the wheel does not zoom towards the pointer (${JSON.stringify(near)})`
+  if (!((await goal()).z > 1.5)) return `the wheel does not zoom (${JSON.stringify(await goal())})`
+  const off = await page.evaluate(() => {
+    const X = window.EXPLORE, base = X.base, was = X.goal.turn, tree = { x: -3.9, z: 9.7 }
+    const settle = () => { for (let i = 0; i < 60; i++) X.step(0.1) }
+    const across = () => { const Z = window.ISLAND_ZOOM; return base.OX * Z.z + Z.x + X.frameAt(tree.x, tree.z)[0] * base.W * base.scale * Z.z }
+    const seen = [], wrong = []
+    X.goal.z = 3
+    for (const turn of [0, 1.2, 2.5, 4]) { X.goal.turn = turn; settle(); seen.push(across()) }
+    if (seen.some((x) => Math.abs(x - innerWidth / 2) > innerWidth * 0.12)) wrong.push(`the tree is not in the middle when zoomed in: ${seen.map(Math.round)} of ${innerWidth}`)
+    for (const z of [1, 3]) {
+      X.goal.z = z; X.goal.look = 9; settle()
+      const Z = window.ISLAND_ZOOM, y = base.OY * Z.z + Z.y + X.skyDir(-X.turn, Math.PI / 2)[1] * base.H * base.scale * Z.z
+      if (!(y > 0 && y < innerHeight)) wrong.push(`looking up at zoom ${z}, the sky overhead is ${Math.round(y)} px down a screen of ${innerHeight}`)
+    }
+    X.goal.z = 1.8; X.goal.look = 0; X.goal.turn = was; settle()
+    return wrong.join("; ")
+  })
+  if (off) return off
   // Down through the surface: the water has to be drawn from below (a graphics card that can't stops the visitor above it),
   // and the eye stays between the floor and the surface.
   // Sent from inside the page: through the browser every move waits for a frame, and without a graphics card this took half a minute.
@@ -335,7 +351,7 @@ async function walkAround(page, { width, height }) {
   if (answers) return `the advance answers under water (${JSON.stringify(answers)})`
   await page.keyboard.press("0")
   const home = await goal()
-  if (home.z !== 1 || home.h !== 1 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
+  if (home.z !== 1 || home.h !== 1 || home.look !== 0 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
   if (!(await page.waitForFunction(skyAnswers, null, { timeout: 30_000 }).catch(() => null))) return "the advance does not answer again back above water"
   // Down once more with its card open. Found and tapped in one go, as the view is still moving; by keyboard, as a drag would close the card.
   const tapped = await page.evaluate(`(() => {
