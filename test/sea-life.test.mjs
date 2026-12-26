@@ -188,6 +188,29 @@ test("dolphins go through between the stones, one behind the other; the whale sh
   assert.equal(been.size, 8, "it was seen from every side of the island");
 });
 
+// The rays of the sea as it is live lie ON the sand: the shoal's rule (lifted by the highest sand under nose, wings
+// and tail) must not reach them, or a resting ray hovers (review of PR 130). Their height follows the old rule
+// exactly: towards the sand under their middle before the step, 0.012 over it at rest and 0.082 gliding, at most 0.06 a second.
+test("without ?shoal a ray rests on the sand and glides just over it, by the rule it always had", () => {
+  const { SL, done } = sea(3, "", true);
+  const rays = SL.debug().rays, was = rays.map((r) => ({ y: r.y }));
+  assert.ok(rays.length > 0, "there are rays on the sandbar");
+  let rest = 0, glide = 0;
+  for (let now = 0.05; now < 200; now += 0.05) {
+    const before = rays.map((r) => SL.map.floor(r.x, r.z));
+    SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
+    rays.forEach((r, k) => {
+      const go = r.state === "glide" ? 1 : 0, want = was[k].y + Math.max(-0.003, Math.min(0.003, before[k] + 0.012 + go * 0.07 - was[k].y));
+      assert.ok(Math.abs(r.y - want) < 1e-9, `ray ${k} at ${now.toFixed(2)} s is at ${r.y.toFixed(4)}, the rule says ${want.toFixed(4)}`);
+      was[k].y = r.y;
+      if (now > 20 && !go && r.speed < 0.01) { rest++; assert.ok(Math.abs(r.y - SL.map.floor(r.x, r.z) - 0.012) < 0.02, `ray ${k}, at rest at ${now.toFixed(2)} s, hangs ${(r.y - SL.map.floor(r.x, r.z)).toFixed(3)} over the sand`); }
+      if (go) glide++;
+    });
+  }
+  done();
+  assert.ok(rest > 500 && glide > 100, `rays were seen resting (${rest}) and gliding (${glide})`);
+});
+
 // ---------- the shoal (?shoal): an experiment beside the sea above ----------
 test("without ?shoal the sea is the one above; with it the stones stand on a shoal whose edge falls into water with no bottom", () => {
   { const { SL, done } = sea(1); done(); assert.equal(SL.map.shoal, false); assert.ok(SL.map.floor(0, 0) < -4.5 && SL.map.floor(0, 0) > -8); }
