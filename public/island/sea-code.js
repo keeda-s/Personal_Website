@@ -428,13 +428,14 @@ void main(){
 }`;
   // the part of the stones that stands in the water, and on down to the floor: pale at the tide, then weed and coralline crust
   const STONEV = () => `
-${window.EXPLORE.GLSL}attribute vec3 aP, aN; attribute float aS; uniform vec3 LIGHT; varying vec3 P; varying float lit;
+${window.EXPLORE.GLSL}attribute vec3 aP, aN; attribute float aS; uniform vec3 LIGHT; varying vec3 P; varying float lit, seen;
 const float HZ = ${f(shape.HZ)}, F = ${f(shape.F)}, A = ${f(shape.A)};
 void main(){ P = aP; vec2 e = toEye(aP.xz - EYE.xy); float Z = e.y;
+  seen = mix(1., exp(.3 * min(aP.y, 0.)), smoothstep(.05, .4, EYE.z));    // from the air, the deeper the stone the more of it the water takes (as for the reef, sea-life.js)
   lit = (.42 + .5 * clamp(dot(normalize(aN), LIGHT), 0., 1.) + .12 * aN.y) * aS;
   gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - aP.y) / F, (Z / 20. - 1.) * Z, Z)); }`;
   const STONEF = () => `
-precision highp float; varying vec3 P; varying float lit;
+precision highp float; varying vec3 P; varying float lit, seen;
 ${shape.NOISE}
 void main(){
   if (P.y > 0.) discard;
@@ -445,7 +446,7 @@ void main(){
   c = mix(c, vec3(.76, .60, .36), smoothstep(.64, .76, n3(P * 2.7 + 21.) * .8 + d * .2) * smoothstep(-.2, -.6, P.y) * .6);
   c = mix(c, vec3(.80, .78, .72), smoothstep(-.10, .0, P.y) * .5);
   c *= (.76 + .46 * g) * lit * (.82 + .28 * smoothstep(.25, .6, d));
-  gl_FragColor = vec4(c, 1.); }`;
+  gl_FragColor = vec4(c, 1.) * seen; }`;
 
   const SC = (window.SEACODE = { on: true, asked: false });
   { const q = new URLSearchParams(location.search).get("sea"); SC.asked = q === "code" || q === "paint"; SC.on = q !== "paint"; }
