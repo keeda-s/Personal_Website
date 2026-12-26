@@ -85,7 +85,9 @@ float growthAt(vec2 P){ float m = seaEdge(P);
     // 1.3 down at the stones, 1.8 at the edge; then the wall, all but sheer for the first 13, and on down to 60:
     // further than anyone can see or swim
     // (the wall in two drops with a ledge between, about 6 down)
-    floor: (x, z) => { const d = rimOut(x, z), w = rimWide(rimAn(x, z)); return -(1.3 + 0.5 * ss(-4, 0, d) + 4.5 * ss(0, 0.4 * w, d) + 8.5 * ss(0.7 * w, 1.3 * w, d) + 45.2 * ss(1.2, 7, d) - 0.3 * bar(x, z)); },
+    // The lip stands up in knolls here and there; the ledge is there on some stretches and not on others.
+    floor: (x, z) => { const d = rimOut(x, z), an = rimAn(x, z), w = rimWide(an), from = (0.4 + 0.35 * ss(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * ss(-1.6, -0.3, d) * (1 - ss(0, 0.5, d));
+      return -(1.3 + 0.5 * ss(-4, 0, d) - lip + 4.5 * ss(0, 0.4 * w, d) + 8.5 * ss(from, from + 0.6 * w, d) + 45.2 * ss(1.2, 7, d) - 0.3 * bar(x, z)); },
     growth(x, z) {
       const d = rimOut(x, z), foot = 0.7 * (1 - ss(1.0, 1.3, feet(x, z)));
       return clamp(Math.max(0.3, 0.9 * ss(-2.5, -0.5, d), foot) * (1 - bar(x, z)) * (1 - ss(0, 1.2, d)), 0, 1);
@@ -96,7 +98,9 @@ float seaBar(vec2 P){ return seaHump(P, vec2(2.6, 3.6), vec2(2.2, 2.)); }
 float seaFeet(vec2 P){ return min(length((P - vec2(-4.3, 10.)) / vec2(4.5, 3.3)), length((P - vec2(3.6, 10.)) / vec2(4.2, 3.1))); }
 float seaRimAn(vec2 P){ vec2 e = (P - vec2(-.2, 10.2)) / vec2(9.8, 7.8); return atan(e.y, e.x + .0001); }
 float seaRim(vec2 P){ vec2 e = (P - vec2(-.2, 10.2)) / vec2(9.8, 7.8); float an = atan(e.y, e.x + .0001); return (length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5); }
-float floorAt(vec2 P){ float d = seaRim(P), an = seaRimAn(P), w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.); return -(1.3 + .5 * smoothstep(-4., 0., d) + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(.7 * w, 1.3 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P)); }
+float floorAt(vec2 P){ float d = seaRim(P), an = seaRimAn(P), w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.), from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w;
+  float lip = .45 * (.5 + .5 * sin(an * 17. + 1.) * sin(an * 5. + 2.)) * smoothstep(-1.6, -.3, d) * (1. - smoothstep(0., .5, d));
+  return -(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P)); }
 float growthAt(vec2 P){ float d = seaRim(P);
   return clamp(max(max(.3, .9 * smoothstep(-2.5, -.5, d)), .7 * (1. - smoothstep(1., 1.3, seaFeet(P)))) * (1. - seaBar(P)) * (1. - smoothstep(0., 1.2, d)), 0., 1.); }
 `,
@@ -782,11 +786,12 @@ void main(){
     }
     if (SHOAL) {
       // the rest of the shoal's top, wherever there is room; then the lip of its wall, all the way round
-      for (let tries = 0, n = small ? 14 : 28; more.length < n && tries < 1500; tries++) {
+      for (let tries = 0, n = small ? 11 : 20; more.length < n && tries < 1500; tries++) {
         const an = R() * 6.28, q = rimAt(an, -8.5 * (1 - Math.sqrt(R())) - 1.2), [x, z] = q, r = 0.24 + R() * 0.2;
         if (feet(x, z) < 1.12 || bar(x, z) > 0.35 || FOOT.concat(FRONT).some(([fx, fz, fr]) => Math.hypot(fx - x, fz - z) < (fr + r) * 1.6) || more.some((m) => Math.hypot(m.x - x, m.z - z) < (m.r + r) * 1.6)) continue;
         more.push({ x, z, r: more.length < 3 ? r + 0.12 : r, rich: more.length < 3 ? 0.9 : 0.4 + R() * 0.4, kind: more.length < 3 ? "reef" : "lite" });
       }
+      [-1.95, -1.6, -1.25, -0.9, -2.3].slice(0, small ? 3 : 5).forEach((an, k) => { const q = rimAt(an, -0.45); more.push({ x: q[0], z: q[1], r: 0.44 + 0.08 * R(), rich: k < 3 ? 0.95 : 0.8, kind: k === 1 ? "reef" : "lite" }); });     // the front lip, the first thing a diver sees: the richest of it
       for (let k = 0, n = small ? 6 : 10; k < n; k++) { const q = rimAt((k + 0.5 * R()) / n * 6.28 + 0.3, 0.12); more.push({ x: q[0], z: q[1], r: 0.4 + R() * 0.12, rich: 0.8, kind: "deep" }); }
     } else {
       WALL.forEach(([x, z, r]) => more.push({ x, z, r, rich: 0.8, kind: "deep" }));
@@ -821,7 +826,8 @@ void main(){
     });
     if (SHOAL) {
       for (let s = 0; s < 2; s++) jobs.push(() => lawns.push(buildFoot(s, 1777 + s, 0, 180)));
-      for (let k = 0; k < 6; k++) jobs.push(() => lawns.push(buildRim(2311 + k, [210, 270, 150, 330, 90, 30][k], [210, 270, 150, 330, 90, 30][k] + 60)));    // front left first: where the page opens
+      for (let k = 0; k < 6; k++) jobs.push(() => lawns.push(buildRim(2311 + k, [210, 270, 150, 330, 90, 30][k], [210, 270, 150, 330, 90, 30][k] + 60)));
+      jobs.push(() => lawns.push(buildRim(2399, 235, 305)));                  // and the front of the wall once more    // front left first: where the page opens
     } else for (let s = 0; s < 2; s++) jobs.push(() => lawns.push(buildCrust(s, 733 + s, 10, 170), buildCrust(s, 977 + s, s ? -50 : 130, s ? 50 : 230)));
     jobs.push(() => wider());
     const idle = (f) => setTimeout(f, 50);

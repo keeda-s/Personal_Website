@@ -346,9 +346,10 @@ void main(){
       float big = n2(q * vec2(.9, 1.6)), mid = n2(q * vec2(3.1, 4.3) + 7.), fine2 = n2(q * vec2(13., 9.) + 3.), ledge = sin(P.y * 3.1 + big * 9. + mid * 5.) * .5 + .5;
       vec3 rock = mix(vec3(.50, .46, .40), vec3(.30, .28, .27), smoothstep(.3, .75, mid));
       rock = mix(rock, vec3(.62, .40, .50), smoothstep(.62, .8, big) * .7);                       // coralline crust
-      rock = mix(rock, vec3(.36, .46, .26), smoothstep(.55, .8, n2(q * vec2(1.7, 2.3) + 19.)) * .6);   // weed and soft coral
+      rock = mix(rock, vec3(.40, .44, .30), smoothstep(.5, .85, n2(q * vec2(4.3, 5.9) + 19.)) * .3);   // weed and soft coral
       rock *= (.74 + .22 * fine2 + .2 * (n2(q * vec2(43., 37.) + 11.) - .5)) * (.84 + .24 * smoothstep(.25, .6, ledge)) * 1.25;
-      bed = mix(bed, rock, steep); }` : ""}
+      bed = mix(bed, rock, max(steep, .85 * smoothstep(2.3, 3.6, -P.y))); }   // below the lip there is no clean sand: rubble on the ledges
+      ` : ""}
     bed *= (.55 + .5 * max(dot(n, SUNW), 0.)) * lightAt(P) * 1.12;
   }
   if (on) {

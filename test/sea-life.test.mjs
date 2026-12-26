@@ -196,14 +196,14 @@ test("without ?shoal the sea is the one above; with it the stones stand on a sho
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // SEALIFE.map.GLSL, by hand
   const rim = (x, z) => { const ex = (x + 0.2) / 9.8, ez = (z - 10.2) / 7.8, an = Math.atan2(ez, ex + 0.0001); return (Math.hypot(ex, ez) - 1) * 8.5 + 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2) + 0.22 * Math.sin(an * 13 + 4) + 0.14 * Math.sin(an * 23 + 0.5); };
-  const floor = (x, z) => { const d = rim(x, z), an = Math.atan2((z - 10.2) / 7.8, (x + 0.2) / 9.8 + 0.0001), w = 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2); return -(1.3 + 0.5 * sm(-4, 0, d) + 4.5 * sm(0, 0.4 * w, d) + 8.5 * sm(0.7 * w, 1.3 * w, d) + 45.2 * sm(1.2, 7, d) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
-  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5)", "w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.)", "-(1.3 + .5 * smoothstep(-4., 0., d) + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(.7 * w, 1.3 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P))"])
+  const floor = (x, z) => { const d = rim(x, z), an = Math.atan2((z - 10.2) / 7.8, (x + 0.2) / 9.8 + 0.0001), w = 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2), from = (0.4 + 0.35 * sm(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * sm(-1.6, -0.3, d) * (1 - sm(0, 0.5, d)); return -(1.3 + 0.5 * sm(-4, 0, d) - lip + 4.5 * sm(0, 0.4 * w, d) + 8.5 * sm(from, from + 0.6 * w, d) + 45.2 * sm(1.2, 7, d) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
+  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5)", "w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.)", "from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w", "lip = .45 * (.5 + .5 * sin(an * 17. + 1.) * sin(an * 5. + 2.)) * smoothstep(-1.6, -.3, d) * (1. - smoothstep(0., .5, d))", "-(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P))"])
     assert.ok(SL.map.GLSL.includes(k), `the shader still says ${k}`);
   let top = 0, deep = 0;
   for (let x = -40; x <= 40; x += 1.3) for (let z = -30; z <= 50; z += 1.1) {
     const y = SL.map.floor(x, z), d = SL.map.rim.out(x, z);
     assert.ok(Math.abs(y - floor(x, z)) < 1e-9 && Math.abs(d - rim(x, z)) < 1e-9, `floor at ${x}, ${z}`);
-    if (d < -0.3) { top++; assert.ok(y <= -0.95 && y >= -1.85, `on the shoal the sand is 1 to 1.8 down, not ${y.toFixed(2)} at ${x.toFixed(1)}, ${z.toFixed(1)}`); }
+    if (d < -0.3) { top++; assert.ok(y <= -0.85 && y >= -1.85, `on the shoal the sand is 1 to 1.8 down, not ${y.toFixed(2)} at ${x.toFixed(1)}, ${z.toFixed(1)}`); }
     if (d > 7.5) { deep++; assert.ok(y < -55, "beyond the wall there is no bottom to reach"); }
   }
   assert.ok(top > 100 && deep > 1000);
