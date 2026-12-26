@@ -325,6 +325,12 @@ async function walkAround(page, { width, height }) {
     return { ...from, home: Math.hypot(X.x, X.z) }
   })
   if (!(out.off > 30 && out.h > 3 && Math.abs(out.tree - width / 2) < width * 0.15 && out.home < 0.01)) return `the wheel does not step back from the tree and home again (${JSON.stringify(out)})`
+  for (const back of ["a double tap", "the 0 key"]) {
+    await page.keyboard.press("-")
+    const small = (await goal()).z
+    if (back === "the 0 key") await page.keyboard.press("0"); else await page.mouse.dblclick(x, y)
+    if (!(small < 1 && (await goal()).z === 1)) return `${back} after one step out does not go back to the start (${small}, then ${(await goal()).z})`
+  }
   await page.evaluate((turn) => { window.EXPLORE.goal.turn = turn }, turned.turn)
   // Wherever the pointer is, the zoom goes to the tree and stays on it from every side; dragging down finds the sky overhead.
   await page.mouse.wheel(0, -500)

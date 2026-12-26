@@ -46,7 +46,9 @@
     sea: "",   // which sea is being drawn, "code" or "paint": index.html says so before every frame. Empty until the first one
     // for the shaders: EYE is where the eyes are (x, z, height), TURN which way they face
     GLSL: `uniform vec3 EYE; uniform vec2 TURN;
-const float FARTHEST = 80.;   // how far off the animals and the reef are still drawn, and what their depth picture counts to
+const float FARTHEST = 80.;   // how far off the stones, the reef and the animals are still drawn under water
+float toDepth(float Z){ return (Z / FARTHEST * 2. - 1.) * Z; }                // gl_Position.z for something Z ahead of us: everything that draws there uses it,
+float fromDepth(float d){ return d < .9995 ? d * FARTHEST : 1e3; }            // and everything that reads the depth picture gets Z back with this (1e3: nothing there)
 vec2 toWorld(vec2 d){ return vec2(TURN.x * d.x - TURN.y * d.y, TURN.y * d.x + TURN.x * d.y); }
 vec2 toEye(vec2 d){ return vec2(TURN.x * d.x + TURN.y * d.y, TURN.x * d.y - TURN.y * d.x); }
 uniform vec2 SPAN;   // fits a height in the frame onto a picture that covers more or less than the frame
@@ -211,7 +213,7 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
       if (busy() || (e.target.closest && e.target.closest(".sheet, .trainer"))) return;
       e.preventDefault(); zoomTo(goal.z * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)));
     }, { passive: false });
-    addEventListener("dblclick", (e) => { if (onUI(e) || busy()) return; if (goal.z > 1.5 || goal.z < .8) EX.home(); else zoomTo(3); });
+    addEventListener("dblclick", (e) => { if (onUI(e) || busy()) return; if (goal.z > 1.5 || goal.z < 1) EX.home(); else zoomTo(3); });
     addEventListener("keydown", (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey || busy() || (e.target.closest && e.target.closest("input, textarea, .sheet, .trainer"))) return;
       const act = { ArrowLeft: () => turnBy(60, 0), ArrowRight: () => turnBy(-60, 0), ArrowUp: () => turnBy(0, 40), ArrowDown: () => turnBy(0, -40),

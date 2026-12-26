@@ -329,7 +329,7 @@ void main(){
   if (hit < 999.) for (int i = 0; i < 4; i++) { vec3 p = E + dir * hit; hit += clamp((p.y - floorAt(p.xz)) / (.42 - min(dir.y, 0.)), -.4, .4); }   // settle onto it
   // what swims or stands there, and how far off it is
   vec2 at = vec2(v.x, 1. - (v.y - SEAV.x) * SEAV.y);
-  vec4 f = texture2D(SEA, at); float z = texture2D(FAR, at).r, body = z < .9995 ? z * FARTHEST * len : 1e3;
+  vec4 f = texture2D(SEA, at); float body = fromDepth(texture2D(FAR, at).r) * len;
   vec3 c = vec3(0.), P; float dist;
   bool on = body < min(hit, top) && f.a > .004;             // something is there, in front of the floor and the surface
   vec3 bed = vec3(0.);
@@ -379,8 +379,8 @@ void main(){
         float along = to > 0. ? (from + to) * .5 : drop * float(i + 1) / 13.; if (along > drop * 1.01) break;
         p = P + r * along; vec2 e = toEye(p.xz - E.xz); if (e.y < .2) continue;
         vec2 m = vec2(.5 + e.x / e.y / (A * F), 1. - (HZ + (E.y - p.y) / e.y / F - SEAV.x) * SEAV.y);
-        float zz = texture2D(FAR, m).r * FARTHEST;
-        if (zz < 39.9 && e.y > zz && e.y < zz + .3 + drop * .09) {
+        float zz = fromDepth(texture2D(FAR, m).r);
+        if (e.y > zz && e.y < zz + .3 + drop * .09) {
           vec4 o = texture2D(SEA, m); vec2 in_ = smoothstep(vec2(.0), vec2(.06), m) * smoothstep(vec2(1.), vec2(.94), m);
           to = along; got = vec4(o.rgb / max(o.a, .01), in_.x * in_.y * o.a);
         } else from = along;
@@ -433,7 +433,7 @@ const float HZ = ${f(shape.HZ)}, F = ${f(shape.F)}, A = ${f(shape.A)};
 void main(){ P = aP; vec2 e = toEye(aP.xz - EYE.xy); float Z = e.y;
   seen = mix(1., exp(.38 * min(aP.y, 0.)) * smoothstep(-5.4, -3., aP.y), smoothstep(.05, .4, EYE.z));    // from the air, the deeper the stone the more of it the water takes (as for the reef, sea-life.js)
   lit = (.42 + .5 * clamp(dot(normalize(aN), LIGHT), 0., 1.) + .12 * aN.y) * aS;
-  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - aP.y) / F, (Z / 20. - 1.) * Z, Z)); }`;
+  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - aP.y) / F, toDepth(Z), Z)); }`;
   const STONEF = () => `
 precision highp float; varying vec3 P; varying float lit, seen;
 ${shape.NOISE}
