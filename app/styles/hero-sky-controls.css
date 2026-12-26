@@ -1,5 +1,44 @@
 /* Stars, Milky Way, flow fields, anomalies, and live sky event controls. */
 .hero-frame {
+  /*
+   * Night sky: the live star field and Milky Way (components/hero/sky/night-sky.tsx).
+   * These are the only sky controls in use. Everything further down belongs to the
+   * earlier star canvas, cloud Milky Way and flow fields, which are kept but switched off.
+   */
+  --sky-seed: 7;                    /* change for a different sky */
+  --sky-star-density: 1;            /* 1 = default; the count scales with screen size */
+  --sky-star-size: 1;               /* width of each star's core; 1 = as fine as a sharp photograph, higher = softer and bigger */
+  --sky-star-brightness: 1;
+  --sky-star-twinkle: 1;            /* 0 = steady stars */
+  --sky-galaxy-brightness: 1;
+  --sky-galaxy-core-x: 0.47;        /* the bright core, as a fraction of the frame */
+  --sky-galaxy-core-y: 0.66;
+  --sky-galaxy-top-x: 0.3;          /* where the band leaves the top edge */
+  --sky-galaxy-width: 1;
+  --sky-galaxy-bend: 0.06;          /* gentle arch; 0 = straight */
+
+  /* Movement. */
+  --sky-drift-in: 1;                /* how deep the star field you travel through is: at 1 a star starts six times further away than where it passes you; higher = deeper and more sweeping; 0 = no travel (then raise the rise speed to 7 for the earlier sky) */
+  --sky-drift-seconds: 200;         /* how long a star takes to come from far ahead to passing you; lower = faster travel */
+  --sky-rise-speed: 0;              /* pixels a second every star also drifts up the galaxy, without end. 0 = none, so the only movement is the flight into the sky */
+  --sky-galaxy-stars: 1;            /* how many faint, distant stars the Milky Way itself is made of; 0 = none, 2 = twice as many */
+  --sky-deepen-seconds: 180;        /* the night keeps deepening for about this long: fainter stars, a wider galaxy glow, a far galaxy. 0 = fully dark from the start */
+  --sky-breathing: 1;               /* slow swells, minutes long, in how clear the air is and how bright and warm the galaxy is; 0 = steady */
+  --sky-far-galaxy: 1;              /* brightness of the faint far galaxy that shows once the night has deepened; 0 = none */
+  --sky-far-galaxy-x: 0.16;         /* where it sits, as a fraction of the frame */
+  --sky-far-galaxy-y: 0.26;
+  --sky-adaptive-sharpness: 1;      /* 1 = the sky lowers its sharpness a step if the device keeps dropping frames; 0 = always the screen's full sharpness */
+  --sky-galaxy-flow: 1;             /* how fast the galaxy's clouds and dust flow up with them; 0 = a still galaxy */
+  --sky-star-pull: 1;               /* passing stars swing round the project stars and catch their light; 0 = off */
+  --sky-depth: 46;                  /* pixels the nearest stars shift when the pointer moves; far ones barely do. 0 = no parallax */
+  --sky-sway: 0.08;                 /* how far the view wanders by itself (0 to 1); higher feels floatier */
+  --sky-lean-in: 0.07;              /* the sky settles back from this much closer as the page opens */
+  --sky-reveal-seconds: 7;          /* faint stars and the galaxy emerge as eyes adjust */
+  --sky-horizon-fade-start: 0.72;   /* sky fades into the land between these heights */
+  --sky-horizon-fade-end: 0.88;
+  --sky-meteor-min-gap: 30;         /* seconds between shooting stars; 0 and 0 = none */
+  --sky-meteor-max-gap: 70;
+
   --star-count: 800;
   --star-seed: 1000;
   --star-sky-height: 1;
@@ -275,6 +314,15 @@
 
 @media (max-width: 820px) {
   .hero-frame {
+    --sky-galaxy-core-x: 0.5;
+    --sky-galaxy-core-y: 0.64;
+    --sky-galaxy-top-x: 0.4;
+    --sky-galaxy-width: 1.2;
+    --sky-star-size: 0.84;
+    --sky-far-galaxy-x: 0.14;
+    --sky-far-galaxy-y: 0.2;
+    --sky-depth: 28;
+    --sky-sway: 0.14;
     --milky-render-dpr: 1;
     --milky-detail-scale: 0.4;
     --milky-field-resolution: 0.11;

@@ -36,6 +36,33 @@
   animation: hero-star-soft-sparkle var(--star-twinkle-duration) ease-in-out infinite;
 }
 
+/* One layer for the whole sky. The canvas only adds light, so it needs no blend mode. */
+.hero-night-sky {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hero-night-sky-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.hero-meteor {
+  position: absolute;
+  height: 1.5px;
+  border-radius: 999px;
+  opacity: 0;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(196, 214, 255, 0.5) 62%, #fff 100%);
+  filter: drop-shadow(0 0 4px rgba(190, 215, 255, 0.7));
+  transform-origin: 0 50%;
+  will-change: transform, opacity;
+}
+
 .hero-milky-way-image {
   --layer-start-x: var(--milky-way-start-x);
   --layer-start-y: var(--milky-way-start-y);

@@ -19,8 +19,8 @@ const statusDot: Record<ProjectStatus, string> = {
 }
 
 /**
- * One pane of glass for a project. It slides in from the side on desktop and
- * up from the bottom on phones, so the scene stays visible behind it.
+ * One pane of glass for a project. It opens in the middle of the screen, on
+ * desktop and on phones, with the scene still visible around and through it.
  * Every scene uses this same sheet.
  */
 export function ProjectSheet({ project, onClose, onOpenProject }: ProjectSheetProps) {
@@ -40,7 +40,7 @@ export function ProjectSheet({ project, onClose, onOpenProject }: ProjectSheetPr
 
   return (
     <motion.div
-      className="fixed inset-0 z-[70]"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-2.5 md:p-6"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -53,11 +53,11 @@ export function ProjectSheet({ project, onClose, onOpenProject }: ProjectSheetPr
         aria-modal="true"
         aria-label={project.name}
         onClick={(event) => event.stopPropagation()}
-        className="glass-sheet absolute inset-x-2.5 bottom-2.5 flex max-h-[82dvh] flex-col overflow-y-auto rounded-[30px] px-7 pb-7 pt-12 text-white md:inset-x-auto md:bottom-5 md:right-5 md:top-5 md:max-h-none md:w-[460px] md:rounded-[28px] md:px-10 md:pb-8 md:pt-10"
-        initial={{ opacity: 0, x: 0, y: 28 }}
-        animate={{ opacity: 1, x: 0, y: 0 }}
-        exit={{ opacity: 0, y: 28 }}
-        transition={{ duration: 0.7, ease: [0.2, 0.7, 0.2, 1] }}
+        className="glass-sheet relative flex max-h-[86dvh] w-full max-w-[560px] flex-col overflow-y-auto rounded-[30px] px-7 pb-7 pt-12 text-white md:rounded-[28px] md:px-11 md:pb-9 md:pt-11"
+        initial={{ opacity: 0, scale: 0.965, y: 14 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.98, y: 10 }}
+        transition={{ duration: 0.6, ease: [0.2, 0.7, 0.2, 1] }}
       >
         <button
           ref={closeRef}
