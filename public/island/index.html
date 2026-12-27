@@ -3094,10 +3094,10 @@ const names = ["night", "dawn", "day", "dusk"];
 const clockEl = document.getElementById("clock");
 const diveBtn = document.getElementById("dive");
 diveBtn.addEventListener("click", () => { EXPLORE.dive(); updateDive(); });
-function updateDive() { diveBtn.hidden = !(codedSea() && SEACODE.deep()); const name = EXPLORE.below ? "Surface" : "Dive"; if (diveBtn.textContent !== name) diveBtn.textContent = name; }
+function updateDive() { const can = codedSea() && SEACODE.deep(); if (diveBtn.hidden === can) diveBtn.hidden = !can; const name = EXPLORE.below ? "Surface" : "Dive"; if (diveBtn.textContent !== name) diveBtn.textContent = name; }
 function updateClock() {
+  if (performance.now() > 5000) updateDive();      // once the view from below is built, and not by counting frames: a slow machine draws few
   if (frameN % 15) return;
-  if (clock > 5) updateDive();
   clockEl.textContent = mode === "now" && !fast ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : names[Math.round(phase) % 4];
 }
 document.querySelectorAll("[data-time]").forEach((b) => b.addEventListener("click", () => {

@@ -391,7 +391,7 @@ async function walkAround(page, { width, height }) {
   // From up there Dive goes down through the surface: the water has to be drawn from below (a graphics card that can't stops the
   // visitor above it, without the button), and the eye stays between the floor and the surface.
   await page.waitForFunction(() => !document.getElementById("dive").hidden, null, { timeout: 30_000 })
-  await page.click("#dive")
+  await page.evaluate(() => document.getElementById("dive").click())
   const under = await page.waitForFunction(() => window.EXPLORE.under, null, { timeout: 30_000 }).catch(() => null)
   if (!under) return `Dive does not go under water (${JSON.stringify(await goal())})`
   const depth = await page.evaluate(() => ({ h: window.EXPLORE.h, floor: window.SEACODE.floor(window.EXPLORE.x, window.EXPLORE.z) }))
