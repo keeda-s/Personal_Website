@@ -4,6 +4,7 @@
 // test:sky says --test-concurrency because node runs one file fewer at a time than there are cores.
 // With SEA_LIST=1 a file started by plain node only prints the names of the tests it would run: sea-parts.test.mjs reads
 // them. Any other value, or any value under node --test (which sets NODE_TEST_CONTEXT), runs them: a list looks like a pass.
+// With --test-isolation=none node doesn't set NODE_TEST_CONTEXT, so there SEA_LIST=1 still only lists.
 import { test as nodeTest } from "node:test";
 
 const [part, parts] = globalThis.SEA_PART || [1, 1];
