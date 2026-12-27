@@ -430,6 +430,7 @@
 <script src="explore.js"></script>
 <script src="sky-bodies.js"></script>
 <script src="sea-life.js"></script>
+<script src="sea-hunt.js"></script>
 <script src="sea-code.js"></script>
 <script>
 (() => {
@@ -1443,26 +1444,26 @@ function startSchool(now, inView) {
 let shark = null;
 function startShark(now, mustCatch) {
   if (!school.active) startSchool(now, true);
-  const side = -school.side;
-  const z = school.cz + rand(-.6, .6);
-  // about one hunt in three ends with a catch
-  shark = { x: side * (halfWidth(z) + 2), z, vx: -side * 1.2, vz: 0, ph: 0, len: 1.35, mode: "hunt", until: now + 30,
-    catches: mustCatch || Math.random() < 0.34, prey: null, lockedAt: 0 };
+  shark = SEAHUNT.start(now, school, halfWidth, mustCatch);          // how it hunts: sea-hunt.js
 }
 // what a catch leaves behind: loose scales that glint as they sink, and a puff of sand
 const flecks = [], puffs = [];
-function sharkCatch(s, f, now) {
-  const i = fish.indexOf(f); if (i >= 0) fish.splice(i, 1);
-  s.meal = { f, t0: now, bites: 0, next: now + .45 };              // held in the jaws, then chewed down in a few bites
-  scatterScales(f, s, 14, 8);
-  drops.push([f.x, f.z, clock, 0.8]); if (drops.length > MAX_DROPS) drops.shift();   // a boil on the surface
-  if (nightNow > 0.02) spawn(f.x, f.z, .3, 70, 1);
-  for (const o of fish) {                                                            // the school bursts apart
-    const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz) + .05;
-    o.vx += dx / d * 2.6 / (1 + d); o.vz += dz / d * 2.6 / (1 + d);
-  }
-  s.mode = "leave"; s.until = now + 20; s.vx *= .35; s.vz *= .35; s.shake = 1.2;
-}
+// what the hunt does to the water and the school (sea-hunt.js says when)
+const burst = (f, hard) => { for (const o of fish) { const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz) + .05; o.vx += dx / d * hard / (1 + d); o.vz += dz / d * hard / (1 + d); } };
+const HUNT = {
+  catch(s, f) {                                                       // taken: a boil on the surface, the school bursts apart
+    scatterScales(f, s, 10, 8);
+    drops.push([f.x, f.z, clock, 0.8]); if (drops.length > MAX_DROPS) drops.shift();
+    if (nightNow > 0.02) spawn(f.x, f.z, .3, 70, 1);
+    burst(f, 2.6);
+  },
+  miss(s, f) {                                                        // the jaws shut on water: a smaller swirl, the school opens round it
+    drops.push([f.x, f.z, clock, 0.45]); if (drops.length > MAX_DROPS) drops.shift();
+    if (nightNow > 0.02) spawn(f.x, f.z, .2, 30, 1);
+    burst(f, 1.5);
+  },
+  swallow(s, f) { scatterScales(f, s, 12, 3); },                      // gone: a few scales drift from its mouth
+};
 function scatterScales(f, s, nf, np) {
   for (let k = 0; k < nf; k++) {
     const a = rand(0, 6.283), v = rand(.05, .45);
@@ -1471,23 +1472,6 @@ function scatterScales(f, s, nf, np) {
   }
   for (let k = 0; k < np; k++) { const a = rand(0, 6.283), v = rand(.02, .12);
     puffs.push({ x: f.x + rand(-.12, .12), z: f.z + rand(-.08, .08), vx: Math.cos(a) * v + s.vx * .05, vz: Math.sin(a) * v * .6, age: -rand(0, .6), life: rand(4, 8), r: rand(.35, .8) }); }
-}
-// the fish in the shark's jaws: crosswise in its mouth, struggling, then bitten down and gone
-function stepMeal(s, now, dt) {
-  const m = s.meal, f = m.f, sv = Math.hypot(s.vx, s.vz) || 1, hx = s.vx / sv, hz = s.vz / sv;
-  const sway = Math.sin(s.ph * 1.3) * .03;                                  // the head moves with its swimming and shaking
-  f.x = s.x + hx * s.len * .49 - hz * sway; f.z = s.z + hz * s.len * .49 + hx * sway - .05;   // just in front of the snout, on our side
-  const fight = Math.max(0, 1 - (now - m.t0) / 1.4);
-  const ang = (hx > 0 ? 1.05 : 2.1) + Math.sin(now * 23) * .45 * fight;      // held slantwise in the jaws so we see it, thrashing at first
-  f.vx = hx * Math.cos(ang) - hz * Math.sin(ang); f.vz = hz * Math.cos(ang) + hx * Math.sin(ang);
-  f.ph += dt * (6 + 16 * fight);
-  f.depth = (s.depth || -0.2) - 0.06;
-  f.scale = Math.max(.2, 1 - m.bites * .17);
-  if (now > m.next) {                                                        // a bite: the jaws work, bits drift off
-    m.bites++; m.next = now + rand(.45, .6); s.shake = Math.max(s.shake || 0, .45);
-    scatterScales(f, s, 9, 3);
-    if (m.bites >= 5) { scatterScales(f, s, 16, 6); s.meal = null; }
-  }
 }
 let whale = null;
 function startWhale(now, inView) {
@@ -1512,6 +1496,7 @@ function startDolphins(now, inView) {
 }
 let nextSchool = 4, nextShark = 0, nextWhale = 45, nextDolphins = 120;
 const schedule = (now) => {
+  SEAHUNT.keep(shark, school, now, halfWidth);                       // a school that is being hunted does not leave
   if (!school.active && now > nextSchool) { startSchool(now); nextShark = now + rand(8, 30); }
   if (school.active && !school.leaving && now > school.until) {
     school.leaving = true; school.tx = school.side * (halfWidth(school.cz) + 4); school.tz = school.cz;
@@ -1544,8 +1529,9 @@ function stepSea(dt, now) {
     for (const f of fish) { mx += f.x; mz += f.z; ax += f.vx; az += f.vz; }
     const n = fish.length || 1; mx /= n; mz /= n; ax /= n; az /= n;
     for (const f of fish) {
-      let fx = (school.cx - f.x) * 0.3 + (mx - f.x) * 0.35 + (ax - f.vx) * 0.9;
-      let fz = (school.cz - f.z) * 0.3 + (mz - f.z) * 0.35 + (az - f.vz) * 0.9;
+      const ball = shark && (shark.mode === "stalk" || shark.mode === "charge") ? 1.1 : 0;      // hunted, the school draws into a ball
+      let fx = (school.cx - f.x) * 0.3 + (mx - f.x) * (0.35 + ball) + (ax - f.vx) * 0.9;
+      let fz = (school.cz - f.z) * 0.3 + (mz - f.z) * (0.35 + ball) + (az - f.vz) * 0.9;
       for (let k = 0; k < 6; k++) {
         const o = fish[(Math.random() * n) | 0]; if (o === f) continue;
         const dx = f.x - o.x, dz = f.z - o.z, d2 = dx * dx + dz * dz;
@@ -1553,7 +1539,7 @@ function stepSea(dt, now) {
       }
       let fear = 0;
       const threats = [];
-      if (shark) threats.push([shark.x, shark.z, 1.6]);
+      if (shark) threats.push([shark.x, shark.z, shark.mode === "stalk" ? 1.25 : 1.6]);
       for (const dph of dolphins) threats.push([dph.x, dph.z, 1.2]);
       for (const [tx, tz, rad] of threats) {
         const dx = f.x - tx, dz = f.z - tz, d = Math.hypot(dx, dz);
@@ -1576,36 +1562,12 @@ function stepSea(dt, now) {
   }
   if (shark) {
     const s = shark;
-    if (s.mode === "hunt" && school.active && fish.length) {
-      let mx = 0, mz = 0; for (const f of fish) { mx += f.x; mz += f.z; } mx /= fish.length; mz /= fish.length;
-      let dx = mx - s.x, dz = mz - s.z, d = Math.hypot(dx, dz);
-      const sv = Math.hypot(s.vx, s.vz) || 1, hx = s.x + s.vx / sv * s.len * .5, hz = s.z + s.vz / sv * s.len * .5;  // the head
-      if (s.catches && !s.prey && d < 2.2) {      // pick out the nearest fish
-        let best = 1e9; for (const f of fish) { const e = Math.hypot(f.x - hx, f.z - hz); if (e < best) { best = e; s.prey = f; } }
-        s.lockedAt = now;
-      }
-      if (s.prey && fish.includes(s.prey)) {
-        dx = s.prey.x - hx; dz = s.prey.z - hz; d = Math.hypot(dx, dz) + 1e-4;
-        s.vx += (dx / d * 3.7 - s.vx) * Math.min(1, dt * 3.2);
-        s.vz += (dz / d * 3.7 - s.vz) * Math.min(1, dt * 3.2);
-        if (d < 0.2) sharkCatch(s, s.prey, now);
-        else if (now - s.lockedAt > 7) { s.prey = null; s.catches = false; }
-      } else {
-        const speed = d < 2 ? 2.4 : 1.25;
-        s.vx += (dx / d * speed - s.vx) * Math.min(1, dt * 1.6);
-        s.vz += (dz / d * speed - s.vz) * Math.min(1, dt * 1.6);
-        if ((d < 0.3 && !s.catches) || now > s.until) { s.mode = "leave"; s.until = now + 20; }
-      }
-    } else {
-      s.mode = "leave";
-      const dir = Math.sign(s.vx) || 1, cruise = s.shake !== undefined ? 0.8 : 1.4;   // after a catch it cruises off slowly
-      s.vx += (dir * cruise - s.vx) * Math.min(1, dt * 0.8); s.vz *= 1 - Math.min(1, dt);
-    }
+    { let mx = 0, mz = 0; for (const f of fish) { mx += f.x; mz += f.z; } const n = fish.length || 1;
+      SEAHUNT.step(s, school.active ? fish : [], [mx / n, mz / n], dt, now, HUNT); }
     const [sx, sz] = splashFear(s.x, s.z, now); s.vx += sx * 3 * dt; s.vz += sz * 3 * dt;
     s.x += s.vx * dt; s.z = Math.max(1.6, Math.min(4.4, s.z + s.vz * dt));
     s.ph += dt * (3 + Math.hypot(s.vx, s.vz) * 2.5);
     if (s.shake > 0) { s.ph += dt * 9 * s.shake; s.shake -= dt; }   // a head shake after the catch
-    if (s.meal) stepMeal(s, now, dt);
     s.depth = -0.16 + 0.015 * Math.sin(now * 0.7);                  // shallow water: the fin and the tail tip cut the surface
     if (now > (s.nextWake || 0) && Math.abs(s.x) < halfWidth(s.z) + .5) {   // a small wake behind the fin
       s.nextWake = now + .8; const sv = Math.hypot(s.vx, s.vz) || 1;
