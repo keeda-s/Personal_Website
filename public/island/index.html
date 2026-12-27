@@ -2773,12 +2773,15 @@ let limbMouse = null, limbOn = null, limbTap = null, limbOpen = 0, limbLast = nu
 // a tap that is not on the tree, a star, the moon, something in the sky or a button, with no card open. It answers at once,
 // as nothing else waits on it, and takes nothing from the view: a drag, a pinch and a double tap go on as they did.
 let seaTap = null;
+// one rule for what is still a tap, while the finger is down and as it lifts: it has stayed put, and not for long
+const tapStill = (tap, e) => Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < TAP.move;
+const tapOf = (tap, e) => tap && e.pointerId === tap.id && e.timeStamp - tap.t <= TAP.hold && tapStill(tap, e);
 const seaTapAt = (e) => !(e.target.closest && e.target.closest("button, a, input, .pstar, .moon-card, .skyev-card, .sheet, .trainer, .controls")) &&
   !(aboveWater(e.clientX, e.clientY) && ((window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)) || overMoon(e)));
 addEventListener("pointermove", (e) => {
   if (e.pointerType !== "touch") limbMouse = e;
-  if (limbTap && Math.hypot(e.clientX - limbTap.x, e.clientY - limbTap.y) >= TAP.move) limbTap = null;
-  if (seaTap && Math.hypot(e.clientX - seaTap.x, e.clientY - seaTap.y) >= TAP.move) seaTap = null;
+  if (limbTap && !tapStill(limbTap, e)) limbTap = null;
+  if (seaTap && !tapStill(seaTap, e)) seaTap = null;
 });
 document.addEventListener("mouseleave", () => { limbMouse = null; });
 addEventListener("pointerdown", (e) => {
@@ -2792,9 +2795,9 @@ addEventListener("pointerdown", (e) => {
 addEventListener("pointercancel", () => { limbTap = seaTap = null; });
 addEventListener("pointerup", (e) => {
   { const sea = seaTap; seaTap = null;
-    if (sea && e.pointerId === sea.id && e.timeStamp - sea.t <= TAP.hold) try { REEF.touch(e.clientX, e.clientY, (u, v) => [OX + u * STAGE_W * scale, OY + v * STAGE_H * scale], e.pointerType === "touch" ? 26 : 16); } catch (err) {} }
+    if (tapOf(sea, e)) try { REEF.touch(e.clientX, e.clientY, (u, v) => [OX + u * STAGE_W * scale, OY + v * STAGE_H * scale], e.pointerType === "touch" ? 26 : 16); } catch (err) {} }
   const tap = limbTap; limbTap = null; limbLast = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-  if (!tap || e.pointerId !== tap.id || e.timeStamp - tap.t > TAP.hold) return;
+  if (!tapOf(tap, e)) return;
   clearTimeout(starTimer); PSTARS.forEach((o) => o.el.classList.toggle("on", o === tap.ps));   // it answers at once, and opens a moment later
   limbOpen = setTimeout(() => openProject(tap.ps), TAP.again);
 });
