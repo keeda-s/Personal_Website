@@ -1048,8 +1048,28 @@
   }
   // The crown as something to point at: about 1500 spots spread over the limbs' wood, each with the project (1, 2 or 3) it answers for.
   // The limbs no project owns answer for the nearest one that is, so no part of the crown is dead to the touch; the trunk answers for none.
-  let crown = null;
+  let crown = null, wood = null, stonework = null;
+  // A surface cut into blocks, for a ray from the eye: it then only looks at the few it passes, not at every triangle.
+  function blocks(pos, idx, matrix) {
+    const at = new THREE.BufferAttribute(pos, 3), all = new THREE.Box3().setFromBufferAttribute(at), size = all.getSize(new THREE.Vector3()), v = new THREE.Vector3(), cells = new Map(), out = new THREE.Group(), n = 12;
+    const cell = (c, lo, len) => Math.min(n - 1, Math.floor((c - lo) / len * n));
+    for (let t = 0, end = idx ? idx.length : at.count; t < end; t += 3) {
+      const tri = idx ? [idx[t], idx[t + 1], idx[t + 2]] : [t, t + 1, t + 2]; v.fromBufferAttribute(at, tri[0]);
+      const key = (cell(v.x, all.min.x, size.x) * n + cell(v.y, all.min.y, size.y)) * n + cell(v.z, all.min.z, size.z);
+      let c = cells.get(key); if (!c) cells.set(key, c = []); c.push(...tri);
+    }
+    const m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    for (const c of cells.values()) {
+      const g = new THREE.BufferGeometry(), box = new THREE.Box3(); g.setAttribute("position", at); g.setIndex(c);
+      for (const i of c) box.expandByPoint(v.fromBufferAttribute(at, i));
+      g.boundingBox = box; g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      const mesh = new THREE.Mesh(g, m); mesh.matrixWorld.copy(matrix); out.add(mesh);
+    }
+    return out;
+  }
   function sakCrown(bark) {
+    wood = blocks(bark.pos, bark.idx, sak.matrixWorld);
+    wood.lab = bark.lab; rocks.updateMatrixWorld(true); stonework = blocks(FORM.g.attributes.position.array, null, rocks.children[0].matrixWorld);
     const L = SKU.uLabOf.value.toArray(), all = [], owned = [];
     for (let i = 0; i < bark.n; i++) if (bark.lab[i] > .5) all.push(i);
     crown = [];
@@ -1059,7 +1079,7 @@
     }
     for (const p of crown) if (!p.of) { let near = Infinity; p.own = false; for (const q of owned) { const d = q.at.distanceToSquared(p.at); if (d < near) { near = d; p.of = q.of; } } }
   }
-  const crownRay = new THREE.Raycaster(), crownV = new THREE.Vector3();
+  const crownRay = new THREE.Raycaster(), crownV = new THREE.Vector3(), crownN = new THREE.Vector2();
   // where the crown's spots are on the screen now, and the box around them (or around one project's own limb)
   function crownOnScreen(of) {
     const b = [Infinity, Infinity, -Infinity, -Infinity];
@@ -1071,12 +1091,29 @@
     }
     return b[0] < b[2] ? b : null;
   }
+  // what the eye meets first at this point of the screen: a piece of wood with its limb (0: the trunk), a stone, or nothing solid
+  function firstAt(x, y) {
+    crownRay.setFromCamera(crownN.set(x / lastW * 2 - 1, 1 - y / lastH * 2), camera); crownRay.near = 0; crownRay.far = Infinity;
+    const bark = crownRay.intersectObject(wood, true)[0], stone = crownRay.intersectObject(stonework, true)[0];
+    if (!bark && !stone) return { is: "", d: Infinity };
+    if (!bark || (stone && stone.distance < bark.distance)) return { is: "stone", d: stone.distance };
+    const f = bark.face, lab = Math.max(wood.lab[f.a], wood.lab[f.b], wood.lab[f.c]);
+    return { is: lab ? "limb" : "trunk", d: bark.distance, lab, at: bark.point };
+  }
   // the project whose part of the crown is at this point of the screen (0: none). reach: how far off it may be, in px
   function crownAt(x, y, reach) {
     if (!crown || SHOW.value < 1 || intro.on) return 0;
     const b = crownOnScreen(); if (!b) return 0;
     reach = Math.max(reach, (b[2] - b[0]) * .05);              // close up the spots lie further apart
     if (x < b[0] - reach || x > b[2] + reach || y < b[1] - reach || y > b[3] + reach) return 0;
+    // what is really there comes first: wood answers for its limb, the trunk for none
+    const first = firstAt(x, y);
+    if (first.is === "trunk") return 0;
+    if (first.is === "limb") {
+      const own = SKU.uLabOf.value.toArray().indexOf(first.lab) + 1; if (own) return own;
+      let near = Infinity, of = 0; for (const p of crown) { const d = p.at.distanceToSquared(first.at); if (d < near) { near = d; of = p.of; } }
+      return of;
+    }
     let best = null, least = Infinity;
     for (const p of crown) {
       if (p.d < camera.near) continue;
@@ -1084,9 +1121,9 @@
       const cost = off / reach + p.d * .12 + (p.own ? 0 : .6);   // the nearest under the pointer, of those the one in front, and a project's own limb before a spare one
       if (cost < least) { least = cost; best = p; }
     }
-    if (!best) return 0;
+    if (!best || first.d < camera.position.distanceTo(best.at)) return 0;      // a stone in front, under the pointer
     crownRay.set(camera.position, crownV.copy(best.at).sub(camera.position).normalize()); crownRay.near = 0; crownRay.far = camera.position.distanceTo(best.at);
-    return crownRay.intersectObject(rocks, true).length ? 0 : best.of;   // not through a stone
+    return crownRay.intersectObject(stonework, true).length ? 0 : best.of;   // not through a stone
   }
   function sakPart(h) {
     const g = new THREE.BufferGeometry(), n = h.n, kind = h.name;
@@ -1500,6 +1537,7 @@
     tip(i) { if (sak && sakC) { const l = [0, SKU.uLabOf.value.x, SKU.uLabOf.value.y, SKU.uLabOf.value.z][i]; const c = sakC[l - 1]; return c ? toScreen(sak.localToWorld(c.clone())) : null; }
       const t = tips[i]; if (!t) return null; return toScreen(tree.localToWorld(new THREE.Vector3(...t))); },
     at(x, y, reach = 12) { return crownAt(x, y, reach); },   // which project's part of the tree is there: 1, 2, 3, or 0
+    first(x, y) { return crown ? firstAt(x, y).is : ""; },   // "trunk", "limb", "stone" or "" (for the smoke test)
     box(i) { return crown && !intro.on ? crownOnScreen(i) : null; },   // [left, top, right, bottom] on the screen of a project's limb, or of the whole crown
     frame(o) {
       const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);

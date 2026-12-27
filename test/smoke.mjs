@@ -444,10 +444,10 @@ async function walkAround(page, { width, height }) {
 }
 
 // Each project's part of the tree opens it: pointed at, its star lights; tapped, its card opens. The same touch as a drag or a double
-// tap opens nothing, the stones and the sky beside the tree are nobody's, close up the star comes to its limb, and under water nothing answers.
+// tap moves the view and opens nothing, the trunk, the stones and the sky beside the tree are nobody's, close up the star comes to its limb, and under water nothing answers.
 async function touchTree(page) {
   await page.waitForFunction(() => window.TREE.here, null, { timeout: 60_000 })
-  return page.evaluate(async () => {
+  const { wrong, at } = await page.evaluate(async () => {
     const X = window.EXPLORE, scene = document.getElementById("scene"), sheet = document.getElementById("sheet"), names = ["", "Looksy", "Rig2Rescue", "Next project"], wrong = []
     const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
     const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame) }
@@ -476,20 +476,49 @@ async function touchTree(page) {
         document.getElementById("sheetX").click(); await wait(310)
       }
     }
+    // The trunk, and a stone in front of the tree, open nothing even where a limb is within a finger's reach (22 px) of them.
+    // Of the stones only what is seen at the crown's height counts: that is the tall one, in front of the tree.
+    const nobodys = async (what, from) => {
+      const b = window.TREE.box(), found = []
+      for (let y = Math.max(0, b[1] - 20); y < Math.min(innerHeight, b[3] + 20); y += 4) for (let x = Math.max(0, b[0] - 20); x < Math.min(innerWidth, b[2] + 20); x += 4)
+        if (window.TREE.first(x, y) === what && (what === "trunk" || y < (b[1] + b[3]) / 2) && [[-8, 0], [8, 0], [0, -8], [0, 8]].some(([i, j]) => window.TREE.at(x + i, y + j, 10))) found.push([x, y])
+      if (!found.length) { wrong.push(`no ${what} is seen beside a limb ${from}`); return }
+      const answers = found.filter(([x, y]) => window.TREE.at(x, y, 22))
+      if (answers.length) wrong.push(`the ${what} answers for a project at ${answers.length} spots, as at ${answers[0].map(Math.round)}, ${from}`)
+      for (const at of [found[0], found[found.length >> 1], found[found.length - 1]]) for (const pointerType of ["mouse", "touch"]) {
+        send("pointermove", at, { pointerType }); if (pointerType === "mouse") await frames(1)
+        const lit = document.querySelector(".pstar.on") && scene.classList.contains("on-limb")
+        send("pointerdown", at, { pointerType }); send("pointerup", at, { pointerType }); await wait(320)
+        if (lit || document.querySelector(".pstar.on") || sheet.dataset.open) wrong.push(`the ${what} at ${at.map(Math.round)} answers a ${pointerType} for ${sheet.dataset.open || "a project"} ${from}`)
+        if (sheet.dataset.open) document.getElementById("sheetX").click()
+      }
+      send("pointermove", [2, innerHeight / 2], { pointerType: "mouse" })
+    }
+    await settle({ turn: 0.9, z: 1 }); await wait(500)
+    await nobodys("stone", "at turn 0.9")
     await settle({ turn: 0, z: 1 })
+    await nobodys("trunk", "at the start")
     const [x, y] = parts()[2]
-    tap([x, y]); tap([x, y]); await wait(450)
-    if (sheet.dataset.open) wrong.push("a double tap on the tree opens a card")
-    send("pointerdown", [x, y]); send("pointermove", [x + 40, y]); send("pointermove", [x, y]); send("pointerup", [x, y]); await wait(450)
-    if (sheet.dataset.open) wrong.push("a drag that starts on the tree opens a card")
-    send("pointerdown", [x, y]); send("pointerdown", [x + 60, y], { pointerId: 82, isPrimary: false }); send("pointerup", [x + 60, y], { pointerId: 82, isPrimary: false }); send("pointerup", [x, y]); await wait(450)
-    if (sheet.dataset.open) wrong.push("a pinch that starts on the tree opens a card")
+    tap([x, y]); tap([x, y]); await wait(320)
+    if (sheet.dataset.open) wrong.push("two quick taps on the tree open a card")
+    const turn = X.goal.turn, z = X.goal.z
+    send("pointerdown", [x, y]); send("pointermove", [x + 40, y]); send("pointermove", [x, y]); send("pointermove", [x + 40, y]); send("pointerup", [x + 40, y]); await wait(320)
+    if (sheet.dataset.open || X.goal.turn === turn) wrong.push(`a drag that starts on the tree ${sheet.dataset.open ? "opens a card" : "does not turn the view"}`)
+    const second = { pointerId: 82, isPrimary: false }
+    send("pointerdown", [x, y]); send("pointerdown", [x + 60, y], second); send("pointermove", [x + 120, y], second); send("pointerup", [x + 120, y], second); send("pointerup", [x, y]); await wait(320)
+    if (sheet.dataset.open || !(X.goal.z > z * 1.5)) wrong.push(`a pinch that starts on the tree ${sheet.dataset.open ? "opens a card" : "does not zoom"}`)
+    await settle({ turn: 0, z: 1 })
     const box = window.TREE.box()
-    if (window.TREE.at(box[0] - 40, (box[1] + box[3]) / 2, 10) || window.TREE.at((box[0] + box[2]) / 2, box[3] + (box[3] - box[1]), 10)) wrong.push("the sky or the stone beside the tree answers for a project")
-    send("pointermove", [2, innerHeight / 2], { pointerType: "mouse" })
-    X.home(); for (let i = 0; i < 60; i++) X.step(0.1)
-    return wrong.join("; ")
+    if (window.TREE.at(box[0] - 40, (box[1] + box[3]) / 2, 10)) wrong.push("the sky beside the tree answers for a project")
+    return { wrong, at: [x, y] }
   })
+  await page.mouse.dblclick(...at)
+  await page.waitForTimeout(450)
+  const after = await page.evaluate(() => ({ open: document.getElementById("sheet").dataset.open, z: window.EXPLORE.goal.z }))
+  if (after.open || !(after.z > 1.5)) wrong.push(`a double click on the tree ${after.open ? "opens a card" : "does not zoom"}`)
+  await page.mouse.move(2, 300)
+  await page.evaluate(() => { window.EXPLORE.home(); for (let i = 0; i < 60; i++) window.EXPLORE.step(0.1) })
+  return wrong.join("; ")
 }
 
 // The swell, the tide and the wind are on the moon's card, and the real moon is down for half of the day: the clock opens the card
