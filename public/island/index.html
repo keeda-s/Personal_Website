@@ -2798,7 +2798,7 @@ addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeTrainer()) 
 // Each part of the crown opens its project too. Pointing at it lights the limb and the project's star; a click or a tap opens the card.
 // A drag, a pinch or a double tap that starts on the tree belongs to the view (explore.js): only one finger that stays put and lets go
 // soon is a tap, and it waits a moment for a second one before it opens anything.
-const TAP = { move: 6, hold: 500, again: 300 };       // px (explore.js calls more than this a drag), ms, ms
+const TAP = { move: 6, hold: 500, again: 300, near: 40 };   // px (explore.js calls more than this a drag), ms, ms, px
 const limbStar = (i) => PSTARS.find((o) => SETTLE.star[o.name] === i) || null;
 function limbAt(e) {                                  // the project under a pointer event, or null
   if (!TREE_MODE || !window.TREE || !TREE.at || EXPLORE.under || !aboveWater(e.clientX, e.clientY)) return null;
@@ -2806,7 +2806,7 @@ function limbAt(e) {                                  // the project under a poi
   if (window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)) return null;
   return limbStar(TREE.at(e.clientX, e.clientY, 10) || (e.pointerType === "touch" ? TREE.at(e.clientX, e.clientY, 22) : 0));   // what is right there; for a finger, else what is near
 }
-let limbMouse = null, limbOn = null, limbTap = null, limbOpen = 0, limbLast = -1e9;
+let limbMouse = null, limbOn = null, limbTap = null, limbOpen = 0, limbLast = null;
 addEventListener("pointermove", (e) => {
   if (e.pointerType !== "touch") limbMouse = e;
   if (limbTap && Math.hypot(e.clientX - limbTap.x, e.clientY - limbTap.y) >= TAP.move) limbTap = null;
@@ -2815,12 +2815,12 @@ document.addEventListener("mouseleave", () => { limbMouse = null; });
 addEventListener("pointerdown", (e) => {
   clearTimeout(limbOpen);
   const ps = e.isPrimary && !e.button && !sheet.dataset.open ? limbAt(e) : null;      // with a card open, a tap outside only closes it
-  if (e.timeStamp - limbLast < TAP.again) { limbTap = null; return; }                  // the second of a double tap
+  if (limbLast && e.timeStamp - limbLast.t < TAP.again && Math.hypot(e.clientX - limbLast.x, e.clientY - limbLast.y) < TAP.near) { limbTap = null; return; }   // the second of a double tap
   limbTap = ps && { ps, id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
 });
 addEventListener("pointercancel", () => { limbTap = null; });
 addEventListener("pointerup", (e) => {
-  const tap = limbTap; limbTap = null; limbLast = e.timeStamp;
+  const tap = limbTap; limbTap = null; limbLast = { x: e.clientX, y: e.clientY, t: e.timeStamp };
   if (!tap || e.pointerId !== tap.id || e.timeStamp - tap.t > TAP.hold) return;
   clearTimeout(starTimer); PSTARS.forEach((o) => o.el.classList.toggle("on", o === tap.ps));   // it answers at once, and opens a moment later
   limbOpen = setTimeout(() => openProject(tap.ps), TAP.again);

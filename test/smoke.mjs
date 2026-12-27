@@ -483,7 +483,7 @@ async function touches(page) {
         const b = star.getBoundingClientRect(); if (b.x < 0 || b.x > innerWidth || b.y < 0 || b.y > innerHeight) wrong.push(`${names[i]}'s star is off the screen while its limb is pointed at ${from}`)
         if (turn || z > 1) continue      // what a tap opens is looked at once: every frame is slow without a graphics card
         send("pointermove", [2, innerHeight / 2], { pointerType: "mouse" })
-        tap(at[i]); await wait(450)
+        tap([5, innerHeight / 2]); tap(at[i]); await wait(450)      // straight after a tap elsewhere, as when that one closed a card: no double tap
         if (sheet.dataset.open !== names[i]) wrong.push(`a tap on ${names[i]}'s part of the tree opens ${sheet.dataset.open || "nothing"} ${from}`)
         document.getElementById("sheetX").click(); await wait(310)
       }
