@@ -4,16 +4,71 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 
 const code = readFileSync(new URL("../public/island/explore.js", import.meta.url), "utf8")
-const opens = (search) => {
-  const window = {}, document = { getElementById: () => null, createElement: () => ({}), head: { appendChild() {} } }
-  new Function("window", "document", "location", "addEventListener", code)(window, document, { search }, () => {})
-  return { ...window.EXPLORE.goal }
+const page = (search) => {
+  const window = {}, on = {}, scene = { classList: { add() {}, remove() {} } }
+  const document = { getElementById: () => scene, createElement: () => ({}), head: { appendChild() {} } }
+  new Function("window", "document", "location", "addEventListener", "innerWidth", "innerHeight", code)(window, document, { search }, (type, f) => { (on[type] ||= []).push(f) }, 1280, 720)
+  const X = window.EXPLORE
+  X.sea = "code"; X.UP = null
+  const send = (type, e) => on[type].forEach((f) => f({ target: {}, preventDefault() {}, timeStamp: 0, ...e }))
+  return { X, send, settle: () => { for (let i = 0; i < 80; i++) X.step(0.1) } }
 }
+const opens = (search) => ({ ...page(search).X.goal })
 
 test("?rise= is the height the view opens at, 0 too; without a number it is the normal height", () => {
   for (const [search, h] of [["?rise=0", 0], ["?rise=0.5", 0.5], ["?rise=-0.3", -0.3], ["", 1], ["?turn=20", 1], ["?rise=", 1], ["?rise=%20", 1], ["?rise=abc", 1]]) assert.equal(opens(search).h, h, search || "no address")
 })
 
 test("an address without rise opens as it always did", () => {
-  assert.deepEqual(opens(""), { turn: 0, h: 1, z: 1, look: 0 })
+  assert.deepEqual(opens(""), { turn: 0, h: 1, z: 1, look: 0, over: 0 })
+})
+
+const TREE = { x: -3.9, z: 9.7, y: 4.8 }
+// where a point stands in the frame, the way every shader works it out: sideways and ahead from the eye, then the tilt
+const inFrame = (X, { x, y, z }) => {
+  const c = Math.cos(X.turn), s = Math.sin(X.turn), dx = x - X.x, dz = z - X.z, right = c * dx + s * dz, ahead = c * dz - s * dx, up = y - X.h
+  const depth = ahead * Math.cos(X.tilt) - up * Math.sin(X.tilt), high = up * Math.cos(X.tilt) + ahead * Math.sin(X.tilt)
+  return [0.5 + right / ((1928 / 1072) * 2.2 * depth), 0.5911 - high / (2.2 * depth)]
+}
+
+test("dragging up climbs over the island until we look down on it, and the tree stays where it is on the screen", () => {
+  for (const turn of [0, 70, 200]) {
+    const { X, send, settle } = page(`?turn=${turn}`)
+    settle()
+    const [u, v] = inFrame(X, TREE)
+    for (let y = 700; y >= 100; y -= 20) {
+      if (y === 700) send("pointerdown", { pointerId: 1, clientX: 600, clientY: y })
+      else send("pointermove", { pointerId: 1, clientX: 600, clientY: y, timeStamp: 700 - y })
+      settle()
+      const at = inFrame(X, TREE)
+      assert.ok(Math.hypot(at[0] - u, at[1] - v) < 1e-6, `at ${X.tilt} the tree moved from ${[u, v]} to ${at}`)
+    }
+    const away = Math.hypot(X.x - TREE.x, X.z - TREE.z), down = Math.atan2(X.h - TREE.y, away)
+    assert.ok(X.goal.h === 1 && down > 1.1, `the eye is ${X.h} up and ${away} to the side`)
+    send("pointermove", { pointerId: 1, clientX: 600, clientY: 720, timeStamp: 2000 }); settle()
+    assert.ok(X.tilt < 0.1 && X.goal.look >= 0, "the same way back")
+  }
+})
+
+test("a touch on the water lands where it is seen, looking down too", () => {
+  for (const over of [0, 30, 80, 98]) {
+    const { X, settle } = page(`?over=${over}&turn=40`)
+    settle()
+    for (const at of [[0.5, 0.95], [0.3, 0.8]]) { const back = X.frameAt(...X.seaAt(...at)); assert.ok(Math.hypot(back[0] - at[0], back[1] - at[1]) < 1e-9, `${over}: ${at} came back as ${back}`) }
+  }
+})
+
+test("two fingers on a trackpad move the view, a pinch and a wheel zoom", () => {
+  const after = (e) => { const { X, send } = page(""); send("wheel", { deltaX: 0, deltaY: 0, deltaMode: 0, timeStamp: 1000, ...e }); return X.goal }
+  const across = after({ deltaX: 30, wheelDeltaX: -90 }), up = after({ deltaY: 30, wheelDeltaY: -90 })
+  assert.ok(across.turn > 0 && across.z === 1, "sideways turns")
+  assert.ok(up.over > 0 && up.z === 1, "fingers up, over the island")
+  assert.ok(after({ deltaY: -30, wheelDeltaY: 90, ctrlKey: true }).z > 1, "a pinch")
+  for (const wheel of [{ deltaY: -100, wheelDeltaY: 120 }, { deltaY: -4.000244140625, wheelDeltaY: 120 }, { deltaY: -3, deltaMode: 1, wheelDeltaY: 9 }]) assert.ok(after(wheel).z > 1, JSON.stringify(wheel))
+})
+
+test("Dive goes under and back, and dragging up from above never does", () => {
+  const { X } = page("")
+  X.dive(); assert.ok(X.below && X.goal.h < -0.5)
+  X.dive(); assert.deepEqual({ ...X.goal }, { turn: 0, h: 1, z: 1, look: 0, over: 0 })
 })

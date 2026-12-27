@@ -350,10 +350,11 @@
   // The storm's rain is a band that sweeps in from the horizon: its front at distance R.x, its back at R.y, R.z how hard
   // it rains, R.w the wind. Inside the band the rain changes: a few fat drops at the front, then the squall, then it
   // settles and fades to a drizzle at the back (RP: steady level, squall strength, where, how long; fat: the first drops).
-  const UR = { uT: UG.uT, uDay: UG.uDay, uR: { value: new THREE.Vector4(-1, -1, 0, 0) }, uRv: { value: new THREE.Vector2() }, uP: { value: new THREE.Vector4(.4, .6, .2, .15) }, uFat: { value: .6 },
+  const UR = { uT: UG.uT, uDay: UG.uDay, uR: { value: new THREE.Vector4(-1, -1, 0, 0) }, uRv: { value: new THREE.Vector2() }, uTilt: { value: new THREE.Vector2(1, 0) }, uP: { value: new THREE.Vector4(.4, .6, .2, .15) }, uFat: { value: .6 },
     uCol: { value: new THREE.Color(.8, .84, .9) }, uFlash: UG.uFlash, uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: 1 } };
   const RAIN_GL = `
-    uniform vec4 uR, uP; uniform vec2 uRv; uniform float uFat, uT;
+    uniform vec4 uR, uP; uniform vec2 uRv, uTilt; uniform float uFat, uT;
+    vec3 tipped(vec3 p){ return vec3(p.x, p.y * uTilt.x - p.z * uTilt.y, p.z * uTilt.x + p.y * uTilt.y); }   // looking down on it (explore.js)
     float rUB(float z, vec2 b){ return (z - b.x) / max(b.y - b.x, .001); }
     float rU(float z){ return rUB(z, uR.xy); }
     // the density where a drop was when it left the cloud, age seconds ago: the band has moved on since, but a drop once
@@ -393,7 +394,7 @@
           float x = (xs - .5) * (A * F * z * 1.5 + abs(wind) * H) - wind * H * .5 + wind * (H - y);
           vec3 vel = vec3(wind * v, -v, 0.);
           vec3 p1 = vec3(x, y, -z), p0 = p1 - vel * (.07 + .06 * aT.y);
-          vec4 c0 = projectionMatrix * vec4(p0.x, p0.y - cameraPosition.y, p0.z, 1.), c1 = projectionMatrix * vec4(p1.x, p1.y - cameraPosition.y, p1.z, 1.);   // the rain is laid out around us, whichever way we face
+          vec4 c0 = projectionMatrix * vec4(tipped(vec3(p0.x, p0.y - cameraPosition.y, p0.z)), 1.), c1 = projectionMatrix * vec4(tipped(vec3(p1.x, p1.y - cameraPosition.y, p1.z)), 1.);   // the rain is laid out around us, whichever way we face
           vec2 s0 = c0.xy / c0.w * uRes, s1 = c1.xy / c1.w * uRes, dir = normalize(s1 - s0 + vec2(0., 1e-4)), nrm = vec2(-dir.y, dir.x);
           float hw = max(.6, 2.2 * sz / pow(z, .75)) * uPx;           // half width in pixels: near drops are big and soft
           vec4 cc = position.y > .5 ? c1 : c0;
@@ -427,7 +428,7 @@
           float per = .5 + .5 * aS.y, c = uT / per + aS.z, n = floor(c), age = fract(c) * per;
           vec3 p = aP; float onRock = step(-1., aP.y);
           if (onRock < .5) { float z = mix(.7, 32., pow(hh(aS.x * 31.3 + n * 3.7), 1.5)); p = vec3((hh(aS.w * 17.9 + n * 5.1) - .5) * A * F * z * 1.3, .004, -z); }
-          vec4 mv = onRock > .5 ? viewMatrix * vec4(p, 1.) : vec4(p.x, p.y - cameraPosition.y, p.z, 1.);
+          vec4 mv = onRock > .5 ? viewMatrix * vec4(p, 1.) : vec4(tipped(vec3(p.x, p.y - cameraPosition.y, p.z)), 1.);
           float z = -mv.z, d = rDens(z);
           if (age > LIFE || hh(aS.x * 7.7 + n * 1.3) * 1.1 > d) { gl_Position = vec4(2., 2., 2., 1.); return; }
           float s = (onRock > .5 ? .025 : .06) * rSize(z) * (.7 + .6 * aS.w);
@@ -1475,7 +1476,7 @@
   const mirCam = new THREE.PerspectiveCamera(30, 1, .05, 400);
   function drawMirror(m) {
     const n = mirCam.near, X = (u) => (u - .5) * A * F * n, Y = (v) => (HZ - v) * F * n;
-    mirCam.position.set(camera.position.x, camera.position.y < .05 ? Math.max(.05, -camera.position.y) : -camera.position.y, camera.position.z); mirCam.quaternion.copy(camera.quaternion);
+    mirCam.position.set(camera.position.x, camera.position.y < .05 ? Math.max(.05, -camera.position.y) : -camera.position.y, camera.position.z); mirCam.rotation.set(0, EXPLORE.turn, 0);   // the reflection is always taken looking level
     mirCam.projectionMatrix.makePerspective(X(m.u0), X(m.u1), Y(m.v0), Y(m.v1), n, mirCam.far);
     mirCam.projectionMatrixInverse.copy(mirCam.projectionMatrix).invert(); mirCam.updateMatrixWorld();
     const rain = (window.__rainMeshes || []).filter((r) => r.visible); rain.forEach((r) => (r.visible = false));
@@ -1540,7 +1541,7 @@
         camera.position.copy(aim).addScaledVector(dir, CAM0.distanceTo(aim) / dolly);
         // turn the camera so the sprout stays exactly where the painting's lens puts it
         if (wE > 0) camera.quaternion.setFromUnitVectors(aim.clone().sub(CAM0).normalize(), aim.clone().sub(camera.position).normalize());
-      } else { camera.position.set(EXPLORE.x, EXPLORE.h, -EXPLORE.z); camera.rotation.set(0, EXPLORE.turn, 0); }   // where the visitor has walked to (explore.js)
+      } else { camera.position.set(EXPLORE.x, EXPLORE.h, -EXPLORE.z); camera.rotation.set(-EXPLORE.tilt, EXPLORE.turn, 0, "YXZ"); UR.uTilt.value.set(Math.cos(EXPLORE.tilt), Math.sin(EXPLORE.tilt)); }   // where the visitor has walked to (explore.js)
       if (jun) stepJuniper(UG.uT.value);
       if (sakIn.bark && o.opening === "tree") {
         SHOW.value = Math.min(1, SHOW.value + Math.min(o.dt, .1) / 1.4);
