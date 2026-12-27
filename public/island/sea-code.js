@@ -142,15 +142,18 @@ float islesAt(float x){
   return 0.;
 }
 void main(){
-  float up = HZ - v.y;
+  // the line of sight, and V: where it would be in the frame if we looked level. Everything below goes by V; only the animals' picture goes by v
+  vec3 R = sight(vec2((v.x - .5) * A * F, (HZ - v.y) * F)); float ahead = max(R.z, .05);
+  vec2 V = TILT.y == 0. ? v : vec2(.5 + R.x / ahead / (A * F), HZ - R.y / ahead / F);
+  float up = HZ - V.y;
   if (up > 0.) {                                    // above the horizon only the far islands are drawn
-    float isl = islesAt(v.x), a = smoothstep(-PX, PX, isl - up) * step(PX * .5, isl);
+    float isl = islesAt(V.x), a = smoothstep(-PX, PX, isl - up) * step(PX * .5, isl);
     vec3 far = mix(HAZE * vec3(.42, .52, .70), HAZE * .85, .25 + .3 * WX.x) * (1. - .55 * W.x - .25 * W.w);
     gl_FragColor = vec4(far * a, a); return;
   }
   float q = max(-up, .0004) * F;                    // how steeply we look down here; 1 / q is how far away it is
   float away0 = max(EYE.z, .03) / q;                          // how far off this bit of sea is
-  vec2 P = EYE.xy + toWorld(vec2((v.x - .5) * A * F, 1.) * away0);
+  vec2 P = EYE.xy + toWorld(TILT.y == 0. ? vec2((v.x - .5) * A * F, 1.) * away0 : R.xz * EYE.z / max(-R.y, .0009));
   float storm = WX.x, day = W.z + .8 * W.y + .6 * W.w + .05 * W.x;
 
   // ---- the surface
@@ -179,14 +182,14 @@ void main(){
 
   // ---- what we see through it: the sand, bent by the surface
   vec2 bend = vec2(se.x * .5, se.y) * (.05 + .13 * min(q, 1.));
-  float ub = clamp(q + bend.y * F * .6, .02, 4.);
-  vec2 B = EYE.xy + toWorld(vec2((v.x + bend.x - .5) * A * F, 1.) * (EYE.z + BED) / ub);              // where that is on the sand
+  vec3 Rb = sight(vec2((v.x + bend.x - .5) * A * F, (HZ - v.y - bend.y * .6) * F));
+  vec2 B = EYE.xy + toWorld(Rb.xz * (EYE.z + BED) / clamp(-Rb.y, .02, 4.));              // where that is on the sand
   float deep = -floorAt(B);
   float path = deep * 1.0 * (1. + min(1.27, .9 / (.35 + q)) * .5);
   float fine = smoothstep(.12, .6, q);
   vec3 sand = ground(B, fine);
   // light on the sand: the soft light of the sky, and the sun's, drawn into a net by the waves
-  float near = smoothstep(.75, 1.5, q), net = sunNet(B + sl * .4, near), net2 = sunNet(B + sl * .4 + vec2(.008, .006), near);
+  float near = smoothstep(.75, 1.5, q) * (1. - smoothstep(2., 4., EYE.z)), net = sunNet(B + sl * .4, near), net2 = sunNet(B + sl * .4 + vec2(.008, .006), near);
   float soft = clamp((deep - BED) * .7, 0., 1.);
   vec3 focus = mix(vec3(net, mix(net, net2, .5), net2), vec3(1.), .8 * soft);
   focus = mix(vec3(1.), focus, C.z * (1. - .92 * storm));
@@ -217,10 +220,10 @@ void main(){
   under = mix(under, mix(under, vec3(.90, .91, .84) * (day * .92 + .05), .85), smoothstep(0., .9, sk.a) * .8);
 
   // ---- what it reflects: sky, island, sun and moon
-  vec3 dir = normalize(vec3((v.x - .5) * A * F, -q, 1.)), n = normalize(vec3(-se.x, 1., -se.y));
+  vec3 dir = normalize(TILT.y == 0. ? vec3((v.x - .5) * A * F, -q, 1.) : vec3(R.x, min(R.y, -.0009), R.z)), n = normalize(vec3(-se.x, 1., -se.y));
   float facing = dot(-dir, n), away = 1. - sqrt(facing * facing * step(0., facing) + rough * rough * .9 + .0004);
   float fres = .03 + .97 * pow(clamp(away, 0., 1.), 3.9);   // a little more mirror than real water: it is what makes a calm sea read as calm
-  vec3 r = reflect(dir, n); r.y = abs(r.y) + rough * .55;
+  vec3 r = reflect(dir, n); r.y = abs(r.y) + rough * .55; if (TILT.y > 0.) r.z = max(r.z, .05);
   vec2 at = vec2(.5 + r.x / r.z / (A * F), HZ - r.y / r.z / F);
   vec3 refl = sky(at.y);
   refl = mix(refl, HAZE * vec3(1., .98, .97), .12);
@@ -242,8 +245,8 @@ void main(){
   c = mix(c, stone / max(shade, .01), shade * .30 * (1. - smoothstep(.22, .55, q)) * (1. - .6 * storm));   // the island's reflection, a little stronger than life
   // the moon's path: broken bars of light all the way to us, wider as they come
   { vec2 G = toEye(P); float gl = n2(vec2(G.x * 4.2, G.y * 13.) + sl * 3. + vec2(T * .30, -T * .95)) * n2(vec2(G.x * 2.6, G.y * 8.) + sl * 3. + vec2(-T * .22, T * .55) + 7.3);
-    float mc = exp(-pow((v.x - MOON.x + se.x * .05) / (.008 + .10 * (min(v.y, 1.) - HZ)), 2.));
-    c += vec3(.72, .80, .95) * smoothstep(.12, .5, gl) * mc * MOON.z * 1.25 * (1. - storm) * (1. - .4 * smoothstep(.98, 1.4, v.y)); }
+    float mc = exp(-pow((V.x - MOON.x + se.x * .05) / (.008 + .10 * (min(V.y, 1.) - HZ)), 2.));
+    c += vec3(.72, .80, .95) * smoothstep(.12, .5, gl) * mc * MOON.z * 1.25 * (1. - storm) * (1. - .4 * smoothstep(.98, 1.4, V.y)); }
   // the sun and moon break into sparks on every facing wave
   { vec2 g = vec2(A * F, F); float s2 = rough * rough * 3.2 + .0040;
     vec2 ds = (at - SUN.xy) * g; float a0 = .0009, vs = a0 + s2;
@@ -266,8 +269,8 @@ void main(){
     c = mix(c, HAZE * vec3(.80, .86, .94) * streak, 1. - exp(-len * .07));
   }
   if (STRIKE.z > .001) {
-    c += vec3(.80, .85, 1.) * STRIKE.z * exp(-length((v - STRIKE.xy) * vec2(A, 4.)) * 70.) * 1.4;
-    c += vec3(.75, .80, 1.) * STRIKE.z * exp(-pow((v.x - STRIKE.x + se.x * .02) / .0035, 2.)) * step(STRIKE.y, v.y) * exp(-(v.y - STRIKE.y) * 18.) * (.5 + .5 * n2(vec2(v.y * 700., T * 9.))) * .8;
+    c += vec3(.80, .85, 1.) * STRIKE.z * exp(-length((V - STRIKE.xy) * vec2(A, 4.)) * 70.) * 1.4;
+    c += vec3(.75, .80, 1.) * STRIKE.z * exp(-pow((V.x - STRIKE.x + se.x * .02) / .0035, 2.)) * step(STRIKE.y, V.y) * exp(-(V.y - STRIKE.y) * 18.) * (.5 + .5 * n2(vec2(V.y * 700., T * 9.))) * .8;
   }
   // ---- night: living light where the water is disturbed
   c += vec3(.9, .96, 1.) * sk.b * (1.6 * day + .4);
@@ -442,10 +445,10 @@ void main(){
   const STONEV = () => `
 ${window.EXPLORE.GLSL}attribute vec3 aP, aN; attribute float aS; uniform vec3 LIGHT; varying vec3 P; varying float lit, seen;
 const float HZ = ${f(shape.HZ)}, F = ${f(shape.F)}, A = ${f(shape.A)};
-void main(){ P = aP; vec2 e = toEye(aP.xz - EYE.xy); float Z = e.y;
+void main(){ P = aP; vec2 e = toEye(aP.xz - EYE.xy); vec3 k = tipped(vec3(e.x, aP.y - EYE.z, e.y)); float Z = k.z;
   seen = mix(1., exp(.38 * min(aP.y, 0.)) * smoothstep(-5.4, -3., aP.y), smoothstep(.05, .4, EYE.z));    // from the air, the deeper the stone the more of it the water takes (as for the reef, sea-life.js)
   lit = (.42 + .5 * clamp(dot(normalize(aN), LIGHT), 0., 1.) + .12 * aN.y) * aS;
-  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - aP.y) / F, toDepth(Z), Z)); }`;
+  gl_Position = framed(vec4(2. * k.x / (A * F), (1. - 2. * HZ) * Z + 2. * k.y / F, toDepth(Z), Z)); }`;
   const STONEF = () => `
 precision highp float; varying vec3 P; varying float lit, seen;
 ${shape.NOISE}
@@ -564,7 +567,7 @@ void main(){
       gl.uniform1i(under.SEA, 2); gl.uniform1i(under.SPARK, 3); gl.uniform1i(under.WAVE, 5); gl.uniform1i(under.LIGHT, 6); gl.uniform1i(under.MIR, 7); gl.uniform1i(under.FAR, 4);
       gl.uniform3fv(under.GR, groundOf(shape));
       stoneP = link(STONEV(), STONEF());
-      for (const k of ["EYE", "TURN", "SPAN", "LIGHT"]) stoneP[k] = gl.getUniformLocation(stoneP.p, k);
+      for (const k of ["EYE", "TURN", "TILT", "SPAN", "LIGHT"]) stoneP[k] = gl.getUniformLocation(stoneP.p, k);
       below = true;
     } catch (e) { console.warn("under water", e); noDeep = true; }
     gl.useProgram(was);

@@ -324,7 +324,7 @@ const skyAnswers = () => {
 }
 
 // A drag walks around the stones, the wheel zooms towards the pointer (the point under it stays under it),
-// a drag up goes down through the surface, and 0 goes home. Under water nothing in the sky answers; back above it does.
+// a drag up climbs over the island, the Dive button goes down through the surface, and 0 goes home. Under water nothing in the sky answers; back above it does.
 async function walkAround(page, { width, height }) {
   await page.evaluate(() => window.SKYEVENTS.demo("advance"))
   if (!(await page.waitForFunction(skyAnswers, null, { timeout: 30_000 }).catch(() => null))) return "the advance answers nowhere above water"
@@ -379,15 +379,21 @@ async function walkAround(page, { width, height }) {
     return wrong.join("; ")
   })
   if (off) return off
-  // Down through the surface: the water has to be drawn from below (a graphics card that can't stops the visitor above it),
-  // and the eye stays between the floor and the surface.
+  // A drag up climbs over the island until we look down on it, still above the water.
   // Sent from inside the page: through the browser every move waits for a frame, and without a graphics card this took half a minute.
-  await page.evaluate(([x, from, to]) => {
-    const send = (type, y) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77, pointerType: "touch", clientX: x, clientY: y }))
-    for (let i = 0; i < 12 && window.EXPLORE.goal.h > -0.3; i++) { send("pointerdown", from); send("pointermove", (from + to) / 2); send("pointermove", to); send("pointerup", to) }
+  const above = await page.evaluate(([x, from, to]) => {
+    const X = window.EXPLORE, send = (type, y) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 77, pointerType: "touch", clientX: x, clientY: y }))
+    for (let i = 0; i < 4; i++) { send("pointerdown", from); send("pointermove", (from + to) / 2); send("pointermove", to); send("pointerup", to) }
+    for (let i = 0; i < 60; i++) X.step(0.1)
+    return { h: X.h, tilt: X.tilt, under: X.goal.h < 1 }
   }, [x, height * 0.75, height * 0.25])
+  if (!(above.h > 10 && above.tilt > 1.4 && !above.under)) return `dragging up does not climb over the island (${JSON.stringify(above)})`
+  // From up there Dive goes down through the surface: the water has to be drawn from below (a graphics card that can't stops the
+  // visitor above it, without the button), and the eye stays between the floor and the surface.
+  await page.waitForFunction(() => !document.getElementById("dive").hidden, null, { timeout: 30_000 })
+  await page.click("#dive")
   const under = await page.waitForFunction(() => window.EXPLORE.under, null, { timeout: 30_000 }).catch(() => null)
-  if (!under) return `dragging up does not go under water (${JSON.stringify(await goal())})`
+  if (!under) return `Dive does not go under water (${JSON.stringify(await goal())})`
   const depth = await page.evaluate(() => ({ h: window.EXPLORE.h, floor: window.SEACODE.floor(window.EXPLORE.x, window.EXPLORE.z) }))
   if (!(depth.h > depth.floor + 0.1)) return `the view sinks into the sea floor (${JSON.stringify(depth)})`
   // Swimming closer goes smoothly from where we are, on the side where the tall stone keeps us further back too.
@@ -410,7 +416,7 @@ async function walkAround(page, { width, height }) {
   if (answers) return `the advance answers under water (${JSON.stringify(answers)})`
   await page.keyboard.press("0")
   const home = await goal()
-  if (home.z !== 1 || home.h !== 1 || home.look !== 0 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
+  if (home.z !== 1 || home.h !== 1 || home.look !== 0 || home.over !== 0 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
   if (!(await page.waitForFunction(skyAnswers, null, { timeout: 30_000 }).catch(() => null))) return "the advance does not answer again back above water"
   // Down once more with its card open. Found and tapped in one go, as the view is still moving; by keyboard, as a drag would close the card.
   const tapped = await page.evaluate(`(() => {
@@ -419,15 +425,11 @@ async function walkAround(page, { width, height }) {
     return window.SKYEVENTS.state.pinned?.ev.kind === "advance"
   })()`)
   if (!tapped) return "a tap on the advance does not open its card"
-  // One real press for the browser's own way in (from the start it tilts the view down, before the eye sinks); the rest from
-  // inside the page, where a press doesn't wait for a frame.
   await page.keyboard.press("ArrowDown")
-  const pressed = await page.evaluate(() => {
-    const goal = window.EXPLORE.goal, first = { ...goal }
-    for (let i = 1; i < 40 && goal.h > -0.3; i++) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }))
-    return first
-  })
-  if (!(pressed.look < home.look || pressed.h < home.h)) return `the down arrow does not look or go down (${JSON.stringify(pressed)})`
+  const pressed = await goal()
+  if (!(pressed.over > 0 && pressed.h === 1)) return `the down arrow does not look down (${JSON.stringify(pressed)})`
+  await page.focus("#dive")
+  await page.keyboard.press("Enter")
   await page.waitForFunction(() => window.EXPLORE.under, null, { timeout: 30_000 })
   const closed = await page.waitForFunction(() => !window.SKYEVENTS.state.pinned && !document.querySelector(".skyev-card").classList.contains("open"), null, { timeout: 10_000 }).catch(() => null)
   if (!closed) return "the advance's card stays open under water"
