@@ -119,6 +119,9 @@
     font: inherit; font-size: 13px; letter-spacing: .03em; color: rgba(255,255,255,.9); text-shadow: 0 1px 8px rgba(0,0,0,.3);
     background: rgba(12,20,34,.26); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.28), 0 6px 24px rgba(0,0,0,.18); transition: background .3s, box-shadow .3s, opacity .6s; }
+  /* down into the sea and back up: the same glass, in the middle */
+  .sound.dive, body.has-controls .sound.dive { left: 50%; transform: translateX(-50%); padding: 7px 16px; }
+  body.tree-intro .dive { display: none; }
   .sound:hover { background: rgba(12,20,34,.38); box-shadow: inset 0 0 0 1px rgba(255,255,255,.34), inset 0 1px 0 rgba(255,255,255,.36), 0 6px 24px rgba(0,0,0,.2); }
   .sound svg { width: 16px; height: 16px; flex: none; overflow: visible; }
   .sound svg .w { opacity: 0; transition: opacity .4s; }
@@ -333,6 +336,7 @@
     .pstar .pline { top: 39px; font-size: 12.5px; white-space: normal; width: 150px; text-align: center; line-height: 1.3; }
     .pstar .hit { left: -34px; top: -30px; width: 68px; height: 78px; border-radius: 34px; }   /* a finger-sized target */
     .local-time { right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); font-size: 12px; opacity: .9; }
+    .sound.dive { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }   /* the row below is full */
     .controls { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; padding: 5px 9px; border-radius: 10px; opacity: .72; }
     .controls[open] { opacity: 1; }
     .moon-card { width: min(248px, calc(100vw - 32px)); }
@@ -365,6 +369,7 @@
   <div id="pstars"></div>
   <button class="local-time" id="localTime" type="button" aria-label="Moon and sea conditions" aria-expanded="false" aria-controls="moonCard"><canvas id="moonBadge" width="96" height="96" aria-hidden="true"></canvas><span></span></button>
   <button class="sound" id="sound" type="button" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" fill-opacity=".85"/><path class="w" d="M10.4 5.9a3 3 0 0 1 0 4.2"/><path class="w w2" d="M12.3 4a5.6 5.6 0 0 1 0 8"/><path class="x" d="M10.6 6.2l3.6 3.6M14.2 6.2l-3.6 3.6"/></svg><span>Sound off</span></button>
+  <button class="sound dive" id="dive" type="button" hidden>Dive</button>
   <div class="moon-ring" id="moonRing"></div>
   <div id="spots"></div>
   <div class="moon-card spot-card" id="spotCard" role="dialog"></div>
@@ -1806,8 +1811,8 @@ void main(){
   wy = y;
   if (SHAD.z > .5) { p += SHAD.xy * (y - BODY.w + .6); y = BODY.w - .5; }
   vec2 e = toEye(p - EYE.xy);           // from where we are looking
-  float Z = e.y;
-  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - y) / F, toDepth(Z), Z));
+  vec3 k = tipped(vec3(e.x, y - EYE.z, e.y)); float Z = k.z;
+  gl_Position = framed(vec4(2. * k.x / (A * F), (1. - 2. * HZ) * Z + 2. * k.y / F, toDepth(Z), Z));
   vec3 N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   lit = clamp(dot(N, LIGHT), 0., 1.);
   t = aT;
@@ -1839,7 +1844,7 @@ const m3P = (() => {
   const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, M3_VERT)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, M3_FRAG)); gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   const u = { prog: p, aP: gl.getAttribLocation(p, "aP"), aN: gl.getAttribLocation(p, "aN"), aT: gl.getAttribLocation(p, "aT") };
-  ["POS", "BODY", "SHAD", "LIGHT", "S", "K", "CLIP", "TINT", "WCOL", "SHINE", "EYE", "TURN", "SPAN"].forEach((k) => (u[k] = gl.getUniformLocation(p, k)));
+  ["POS", "BODY", "SHAD", "LIGHT", "S", "K", "CLIP", "TINT", "WCOL", "SHINE", "EYE", "TURN", "TILT", "SPAN"].forEach((k) => (u[k] = gl.getUniformLocation(p, k)));
   return u;
 })();
 const meshes = {};
@@ -1937,7 +1942,7 @@ function drawAboveWater() {
   gl.disable(gl.DEPTH_TEST);
 }
 function drawSeaLayer() {
-  const lo = EXPLORE.wet ? -TOP : 0, hi = EXPLORE.wet || EXPLORE.down ? 1 + EXT : 1;   // the frame only, or under water and looking down all that is on screen
+  const lo = EXPLORE.wet || EXPLORE.tilted ? -TOP : 0, hi = EXPLORE.wet || EXPLORE.tilted ? 1 + EXT : 1;   // the frame only, or under water and looking down all that is on screen
   const gl = wgl, W = worldCanvas.width, H = Math.round(W / A * (hi - lo));
   EXPLORE.cover(lo, hi);
   for (const P of [seaP, sparkP]) { gl.useProgram(P.prog); EXPLORE.set(gl, P); }
@@ -2069,7 +2074,7 @@ function stepBuild() {
 
 // ---------- pointer: rings on the water ----------
 const drops = []; let lastDrop = 0;
-const onWater = (x, y) => x >= 0 && x <= 1 && (EXPLORE.h < 0 ? y < HZ - .01 && y > -TOP : y > HZ + .01 && y <= 1 + EXT);   // from below, the surface is overhead
+const onWater = (x, y) => x >= 0 && x <= 1 && (EXPLORE.h < 0 ? y < HZ - .01 && y > -TOP : y > EXPLORE.horizon + .01 && y <= 1 + EXT);   // from below, the surface is overhead
 addEventListener("pointermove", (e) => {
   const r = stage.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
@@ -2917,7 +2922,7 @@ function openNames() {
 // ---------- the frame loop ----------
 let resizeNext = false, clock = 0, cloudClock = 0, last = performance.now(), slowFrames = 0, frameN = 0;
 const dropData = new Float32Array(MAX_DROPS * 4);
-let zoomWas = false;
+let zoomWas = false, lifted = 0;
 // what is drawn over the sea on canvases of its own (the island, the rain, lightning, sky events) stops at the water on the lens
 let lined = false;
 const waterAt = (x) => !EXPLORE.wet ? Infinity : EXPLORE.under ? -Infinity : OY + EXPLORE.line((x - OX) / (STAGE_W * scale), -TOP, 1 + EXT, clock) * STAGE_H * scale;   // how far down the screen it is, in px
@@ -2935,8 +2940,9 @@ function frame(t) {
   if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
   if (frameN % 30 === 0) readControls();
   EXPLORE.sea = codedSea() ? "code" : "paint"; EXPLORE.step(dt);
-  { const up = EXPLORE.wet ? Math.max(0, BASE.OY / (STAGE_H * BASE.scale)) : 0; const down = BASE.EXT + (EXPLORE.down && !EXPLORE.under ? EXPLORE.DOWN : 0), sky = EXPLORE.up ? HIGH : REST;   // and the sea or the clouds go on past it where we look
-    if (up !== TOP || down !== EXT || sky !== CTOP) { TOP = up; EXT = down; CTOP = sky; sizeCanvases(); } }   // upright phones: under water there is no sky above the frame
+  { const up = EXPLORE.wet || EXPLORE.tilted ? Math.max(0, BASE.OY / (STAGE_H * BASE.scale)) : 0, down = BASE.EXT, sky = EXPLORE.up ? HIGH : REST;   // and the sea or the clouds go on past it where we look
+    if (up !== TOP || down !== EXT || sky !== CTOP) { TOP = up; EXT = down; CTOP = sky; sizeCanvases(); }
+    const lift = EXPLORE.lift; if (lift !== lifted) { lifted = lift; cloudCanvas.style.transform = lift ? `translateY(${(-100 * lift / (1 + CTOP)).toFixed(3)}%)` : ""; boltCanvas.style.transform = lift ? `translateY(${(-100 * lift).toFixed(3)}%)` : ""; } }   // upright phones: under water, and from above, the sea goes on above the frame. As we climb the sky's pictures go up with the horizon
   // time of day
   if (fast) SKY.hour = (SKY.hour + dt * 24 / 180) % 24;
   readSky();
@@ -2954,10 +2960,11 @@ function frame(t) {
   // the glow of dusk and of dawn stands over the place where the sun goes down or comes up: turn away and it leaves the view
   const sunAt = skyDir(SKY.sun.az, SKY.sun.alt) || [-9, HZ], sunGlowX = sunAt[0], dawnGlowX = sunGlowX;
   const rgb = (c) => `rgb(${c.map((x) => Math.round(x)).join(",")})`;
+  const Hs = STAGE_H * scale, skyY = OY - EXPLORE.lift * Hs;     // where the top of the frame's sky is on screen
   skyBase.style.background =
-    `radial-gradient(60% 40% at ${OX + sunGlowX * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,170,100,${(w[3] * 0.55).toFixed(3)}), rgba(255,170,100,0) 70%),` +
-    `radial-gradient(70% 45% at ${OX + dawnGlowX * STAGE_W * scale}px ${OY + HZ * STAGE_H * scale}px, rgba(255,190,170,${(w[1] * 0.45).toFixed(3)}), rgba(255,190,170,0) 70%),` +
-    `linear-gradient(to bottom, ${rgb(top.map((x) => x * (OY > 0 ? .78 : 1)))} 0px, ${rgb(top)} ${Math.max(0, OY)}px, ${rgb(mid)} ${OY + HZ * .62 * STAGE_H * scale}px, ${rgb(hz)} ${OY + HZ * STAGE_H * scale}px, ${rgb(hz)} 100%)`;
+    `radial-gradient(60% 40% at ${OX + sunGlowX * STAGE_W * scale}px ${skyY + HZ * Hs}px, rgba(255,170,100,${(w[3] * 0.55).toFixed(3)}), rgba(255,170,100,0) 70%),` +
+    `radial-gradient(70% 45% at ${OX + dawnGlowX * STAGE_W * scale}px ${skyY + HZ * Hs}px, rgba(255,190,170,${(w[1] * 0.45).toFixed(3)}), rgba(255,190,170,0) 70%),` +
+    `linear-gradient(to bottom, ${rgb(top.map((x) => x * (OY > 0 ? .78 : 1)))} 0px, ${rgb(top)} ${Math.max(0, skyY)}px, ${rgb(mid)} ${skyY + HZ * .62 * Hs}px, ${rgb(hz)} ${skyY + HZ * Hs}px, ${rgb(hz)} 100%)`;
   document.getElementById("stars").style.opacity = (Math.pow(night, 1.3) * (1 - st)).toFixed(3);
   EXPLORE.stars(night);
   const moonPath = placeMoon(w, st);
@@ -3032,8 +3039,8 @@ function frame(t) {
     wgl.uniform4f(wu.SBOX, SETTLE.box[0], SETTLE.box[1], SETTLE.box[2], SETTLE.box[3]);
     wgl.uniform4f(wu.SON, o[0] * k, o[1] * k, o[2] * k, o[3] * k); wgl.uniform4f(wu.SGLOW, g[0], g[1], g[2], g[3]);
     wgl.uniform4f(wu.STOP, ...SETTLE.top); wgl.uniform4f(wu.SBOT, ...SETTLE.bot); }
-  const skyDX = Math.max(-9, Math.min(9, (EXPLORE.skyAt(.5, HZ) || [9])[0] - .5)) * STAGE_W * scale, skyDY = Math.max(0, EXPLORE.look) * STAGE_H * scale;   // the events keep their place in the sky too
-  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: skyDY, w: innerWidth, h: Math.max(0, OY + HZ * STAGE_H * scale - skyDY), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null, above: aboveWater, ahead: !skyDX && !window.ISLAND_ZOOM });   // tonight's sky events (sky-events.js)
+  const skyDX = Math.max(-9, Math.min(9, (EXPLORE.skyAt(.5, HZ) || [9])[0] - .5)) * STAGE_W * scale, skyLook = Math.max(0, EXPLORE.look) * Hs, skyDY = skyLook - EXPLORE.lift * Hs;   // the events keep their place in the sky too
+  if (window.SKYEVENTS) SKYEVENTS.frame({ dt, night, storm: Math.max(storm.level, storm.build * .6), sky: { x: skyDX, y: skyDY, w: innerWidth, h: Math.max(0, OY + HZ * Hs - skyLook), isle: [OX + .275 * STAGE_W * scale + skyDX, OX + .694 * STAGE_W * scale + skyDX] }, moon: moonPos.vis >= .15 ? moonScreen() : null, above: aboveWater, ahead: !skyDX && !EXPLORE.tilted && !window.ISLAND_ZOOM });   // tonight's sky events (sky-events.js)
   sinkMoon();
   stepVillager(dt, nightNow);
   document.body.classList.toggle("card-up", card.classList.contains("open") || spotCard.classList.contains("open"));
@@ -3053,7 +3060,7 @@ function frame(t) {
     else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
     if (window.TREE) TREE.frame({ opening, light: [lightDir[0], lightDir[1], .3 - .4 * lightDir[2]], mirror: codedSea() ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H, under: EXPLORE.under });
   }
-  wgl.uniform1f(wu.TOP, TOP); wgl.uniform2f(wu.SEAV, EXPLORE.wet ? -TOP : 0, EXPLORE.wet ? 1 / (1 + EXT + TOP) : EXPLORE.down ? 1 / (1 + EXT) : 1);
+  wgl.uniform1f(wu.TOP, TOP); { const all = EXPLORE.wet || EXPLORE.tilted; wgl.uniform2f(wu.SEAV, all ? -TOP : 0, all ? 1 / (1 + EXT + TOP) : 1); }
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
   wgl.uniform1f(wu.T, clock); wgl.uniform1f(wu.COV, Math.max(0, coverage)); wgl.uniform1f(wu.NIGHT, night);
   wgl.uniform4fv(wu.D, dropData);
@@ -3085,7 +3092,11 @@ function frame(t) {
 // ---------- preview controls ----------
 const names = ["night", "dawn", "day", "dusk"];
 const clockEl = document.getElementById("clock");
+const diveBtn = document.getElementById("dive");
+diveBtn.addEventListener("click", () => { EXPLORE.dive(); updateDive(); });
+function updateDive() { const can = codedSea() && SEACODE.deep(); if (diveBtn.hidden === can) diveBtn.hidden = !can; const name = EXPLORE.below ? "Surface" : "Dive"; if (diveBtn.textContent !== name) diveBtn.textContent = name; }
 function updateClock() {
+  if (performance.now() > 5000) updateDive();      // once the view from below is built, and not by counting frames: a slow machine draws few
   if (frameN % 15) return;
   clockEl.textContent = mode === "now" && !fast ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : names[Math.round(phase) % 4];
 }

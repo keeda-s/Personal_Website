@@ -709,8 +709,8 @@ void main(){
   wy = w.y;
   seen = mix(1., ${SHOAL ? "exp(.2 * min(w.y, 0.)) * smoothstep(-13., -5., w.y) * (MODE < .5 && EYE.z > .05 ? smoothstep(.45, -.1, seaRim(w.xz)) : 1.)" : "exp(.38 * min(w.y, 0.)) * smoothstep(-5.4, -3., w.y)"}, smoothstep(.05, .4, EYE.z));    // looked at from the air, the deeper a thing is the more of it the water takes
   vec2 e = toEye(w.xz - EYE.xy);        // from where we are looking (explore.js)
-  float Z = e.y;
-  gl_Position = framed(vec4(2. * e.x / (A * F), (1. - 2. * HZ) * Z - 2. * (EYE.z - w.y) / F, toDepth(Z), Z));
+  vec3 k = tipped(vec3(e.x, w.y - EYE.z, e.y)); float Z = k.z;
+  gl_Position = framed(vec4(2. * k.x / (A * F), (1. - 2. * HZ) * Z + 2. * k.y / F, toDepth(Z), Z));
   lit = clamp(dot(N, LIGHT), 0., 1.) * .8 + .2 * clamp(N.y, 0., 1.);
   c = aC;
 }`;
@@ -767,7 +767,7 @@ void main(){
     prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT())); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     U = {}; ["aP", "aN", "aC", "aW"].forEach((k) => (U[k] = gl.getAttribLocation(prog, k)));
-    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "EYE", "TURN", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
+    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "EYE", "TURN", "TILT", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
 
     // Growing the reef takes a moment of work, so it is done a piece at a time once the page is up and drawing,
     // never in the way of the first paint; when all of it is there it fades in.
@@ -1219,7 +1219,7 @@ void main(){
   function end() { [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.disableVertexAttribArray(a)); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); }
   // how far ahead of the eye something is, or -1 when it is out of the picture (behind us, off to a side, too far to see)
   function ahead(a, r, far) {
-    const e = EXPLORE.toEye(a.x, a.z);
+    const e = EXPLORE.toEye(a.x, a.z, a.y || 0);
     return e[1] < -r || e[1] > far || Math.abs(e[0]) > (Math.max(e[1], 0) + r) * 0.5 * A * F + r ? -1 : Math.max(e[1], 0);
   }
   function body(a, name, bend, anim, shadow, look) {
