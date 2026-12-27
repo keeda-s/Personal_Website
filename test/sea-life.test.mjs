@@ -279,7 +279,7 @@ test("on the shoal, seen from the air, coral out past the edge fades with the wa
   const { SL, done } = sea(1, "shoal"); done();
   const v = SL.debug().shader, rim = SL.map.GLSL.split("\n").find((l) => l.startsWith("float seaRim("));
   assert.ok(rim && v.includes(rim), "the coral's shader has the map's own edge, word for word");
-  assert.ok(v.includes("(MODE < .5 && EYE.z > .05 ? smoothstep(.45, -.1, seaRim(w.xz)) : 1.)"), "coral (MODE 0) fades from the edge outwards, only for an eye above the water");
+  assert.ok(v.includes("(MODE < .5 && EYE.z > .05 ? 1. - smoothstep(-.1, .45, seaRim(w.xz)) : 1.)"), "coral (MODE 0) fades from the edge outwards, only for an eye above the water");
   // the same fade by hand: whole on the shoal and on its lip, gone over the drop where the wall coral stands
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, fade = (x, z) => sm(0.45, -0.1, SL.map.rim.out(x, z));
   for (const h of SL.debug().heads) assert.ok(fade(h.x, h.z) > 0.99, `the head at ${h.x.toFixed(1)}, ${h.z.toFixed(1)} on the shoal stays whole`);
@@ -436,4 +436,145 @@ test("a clownfish does not hide from the visitor: it dashes out from its anemone
     assert.ok(near < 0.25, "and back to the anemone between dashes");
     assert.ok(toward > 0.8, `straight at the visitor (${toward.toFixed(2)})`);
   }
+});
+
+// ---------- touching the animals ----------
+// keeda: "interacting with marine life would be really cool ... maybe fish play with you". A tap that is not a drag goes
+// to SEALIFE.touch with where it was on the screen. Here the eye looks at the tree, level, as the page's camera does
+// (explore.js pointAt, tested against the shaders in explore.test.mjs), on a screen of 1280 by 720.
+const TOUCH = { tree: [-3.9, 9.7], screen: (u, v) => [u * 1280, v * 720] };
+function eyes(window, x, z, h) {
+  const E = Object.assign(window.EXPLORE, { x, z, h }), l = Math.hypot(TOUCH.tree[0] - x, TOUCH.tree[1] - z), ax = (TOUCH.tree[0] - x) / l, az = (TOUCH.tree[1] - z) / l;
+  E.pointAt = (px, py, pz) => { const dx = px - E.x, dz = pz - E.z, b = az * dz + ax * dx; return b < 0.2 ? null : [0.5 + (az * dx - ax * dz) / (1928 / 1072 * 2.2 * b), 0.5911 - (py - E.h) / (2.2 * b), b]; };
+  return (o, dx = 0, dy = 0) => { const p = E.pointAt(o.x, o.y, o.z); return p && [p[0] * 1280 + dx, p[1] * 720 + dy]; };
+}
+const steps = (SL, from, to) => { for (let now = from + 0.05; now < to + 1e-6; now += 0.05) SL.step(0.05, now, STILL); };
+
+test("a touch finds the animal under the pointer, a finger's width counts, open water answers nothing, and no dice are rolled", () => {
+  const { SL, window, done } = sea(9, "", true);
+  steps(SL, 0, 20);
+  const at = eyes(window, 0, 0, -1.2); steps(SL, 20, 32);
+  const pal = SL.debug().pals[1], p = at(pal);
+  assert.ok(p && p[0] > 100 && p[0] < 1180, "a batfish hangs in front of the mask, in the picture");
+  let rolls = 0; const random = Math.random; Math.random = () => { rolls++; return random(); };
+  assert.equal(SL.touch(p[0] + 400, 40, TOUCH.screen, 22), null, "a touch on open water finds nothing");
+  assert.equal(SL.touch(...at(pal, 0, 300), TOUCH.screen, 22), null, "nor does one well under the fish");
+  const hit = SL.touch(...at(pal, 12, -9), TOUCH.screen, 22);
+  Math.random = random;
+  assert.ok(hit && hit.kind === "bat", `15 px off its middle is still the batfish (${hit && hit.kind})`);
+  assert.ok(Math.hypot(hit.x - pal.x, hit.z - pal.z) < 1.5, "and it says where the animal is");
+  assert.equal(rolls, 0, "finding and touching rolled none of the sea's dice");
+  window.EXPLORE.pointAt = null; assert.equal(SL.touch(p[0], p[1], TOUCH.screen, 22), null, "without the camera's pointAt a touch does nothing");
+  done();
+});
+
+test("a touched batfish plays: all three come right up to the mask and weave in front of it, then hang back again", () => {
+  for (const query of ["", "shoal"]) {
+    const { SL, window, done } = sea(9, query, true);
+    steps(SL, 0, 20);
+    const at = eyes(window, 0, 0, -1.2); steps(SL, 20, 34);
+    const pals = SL.debug().pals, from = (f) => Math.hypot(f.x - 0, f.z - 0), before = pals.map(from);
+    assert.ok(before.every((d) => d > 1.2), `${query || "live"}: left alone they keep a little way off (${before.map((d) => d.toFixed(2))})`);
+    assert.equal(SL.touch(...at(pals[0]), TOUCH.screen, 22).kind, "bat");
+    let near = [9, 9, 9], swing = [[9, -9], [9, -9], [9, -9]];
+    for (let now = 34.05; now < 39.5; now += 0.05) { SL.step(0.05, now, STILL); pals.forEach((f, k) => { near[k] = Math.min(near[k], from(f)); const p = at(f); if (p) swing[k] = [Math.min(swing[k][0], p[0]), Math.max(swing[k][1], p[0])];
+      for (const q of ends(f)) assert.ok(!inStone(SL, q, 0.01), "playing, it stays out of the stones"); assert.ok(f.y < -0.2 && f.y > SL.map.floor(f.x, f.z), "and in the water"); }); }
+    pals.forEach((f, k) => assert.ok(near[k] < before[k] - 0.25 && near[k] > 0.45, `${query || "live"}: touched, a batfish comes closer, to ${near[k].toFixed(2)} from ${before[k].toFixed(2)}, but not into the mask`));
+    assert.ok(swing.some(([a, b]) => b - a > 120), `${query || "live"}: and weaves across in front of it (${swing.map(([a, b]) => (b - a).toFixed(0))} px)`);
+    steps(SL, 39.5, 52);
+    pals.forEach((f) => assert.ok(from(f) > 1.2, `${query || "live"}: the game over, it hangs back again (${from(f).toFixed(2)})`));
+    done();
+  }
+});
+
+test("a touched clownfish darts into its anemone and then comes out at whoever touched it, even from above the water; reef fish dive into their coral", () => {
+  const { SL, window, done } = sea(4, "", true);
+  steps(SL, 0, 30);
+  const clowns = SL.debug().locals.filter((f) => f.kind === "clown"), a = clowns[0], mate = clowns.find((f) => f !== a && f.h === a.h), h = a.home;
+  const out = (f) => Math.hypot(f.x - f.home[0], f.y - f.home[1], f.z - f.home[2]);
+  // from above the water, looking down at it from close by
+  const l = Math.hypot(TOUCH.tree[0] - h[0], TOUCH.tree[1] - h[2]), at = eyes(window, h[0] - (TOUCH.tree[0] - h[0]) / l * 3, h[2] - (TOUCH.tree[1] - h[2]) / l * 3, 0.6);
+  steps(SL, 30, 40);
+  let alone = 0; for (let now = 40.05; now < 50; now += 0.05) { SL.step(0.05, now, STILL); alone = Math.max(alone, out(a)); }
+  const hit = SL.touch(...at(a), TOUCH.screen, 22);
+  assert.ok(hit && hit.kind === "clown", `the clownfish is touched (${hit && hit.kind})`);
+  steps(SL, 50, 50.9);
+  assert.ok(Math.hypot(a.x - a.hide[0], a.z - a.hide[2]) < 0.12 && Math.hypot(mate.x - mate.hide[0], mate.z - mate.hide[2]) < 0.12, "at once both of the pair are down in the anemone's arms");
+  let far = 0, toward = 0; const E = window.EXPLORE;
+  for (let now = 50.95; now < 59; now += 0.05) { SL.step(0.05, now, STILL); const o = out(a); if (o > far) { far = o; toward = ((a.x - h[0]) * (E.x - h[0]) + (a.y - h[1]) * (E.h - h[1]) + (a.z - h[2]) * (E.z - h[2])) / (o * Math.hypot(E.x - h[0], E.h - h[1], E.z - h[2])); }
+    assert.ok(a.y > SL.map.floor(a.x, a.z) && a.y < -0.05, "in the water all the while"); }
+  assert.ok(far > Math.max(0.3, alone + 0.1) && far < 0.9, `then it comes out further than it ever does alone: ${far.toFixed(2)} against ${alone.toFixed(2)}`);
+  assert.ok(toward > 0.6, `straight at whoever touched it (${toward.toFixed(2)})`);
+  steps(SL, 59, 75); assert.ok(out(a) < Math.max(0.3, alone + 0.05), "and after a while it is home again");
+  // a reef fish on a coral head
+  const fish = SL.debug().locals.find((f) => f.kind !== "clown" && !f.roam && f.vis > 0.9 && f.h.x > -8 && f.h.x < 2 && f.h.z < 8), lh = Math.hypot(TOUCH.tree[0] - fish.x, TOUCH.tree[1] - fish.z);
+  const at2 = eyes(window, fish.x - (TOUCH.tree[0] - fish.x) / lh * 2, fish.z - (TOUCH.tree[1] - fish.z) / lh * 2, fish.y + 0.3);
+  const got = SL.touch(...at2(fish), TOUCH.screen, 22);
+  assert.ok(got && got.kind === "reef", `a reef fish is touched (${got && got.kind})`);
+  const same = SL.debug().locals.filter((f) => f.h === fish.h && !f.roam);
+  steps(SL, 75, 77);
+  assert.ok(same.every((f) => Math.hypot(f.x - f.hide[0], f.y - f.hide[1], f.z - f.hide[2]) < 0.15), "the fish of that coral head are all gone into it");
+  steps(SL, 77, 90); assert.ok(same.some((f) => Math.hypot(f.x - f.hide[0], f.y - f.hide[1], f.z - f.hide[2]) > 0.15), "and come out again");
+  done();
+});
+
+test("an animal behind a stone cannot be touched through it; the turtle, touched while grazing, goes up for its breath", () => {
+  const { SL, window, done } = sea(3, "turtle", true);
+  let now = 0.05; for (; now < 200 && !(SL.debug().turtle && SL.debug().turtle.state === "graze"); now += 0.05) SL.step(0.05, now, STILL);
+  const t = SL.debug().turtle; assert.ok(t && t.state === "graze", "the turtle has come and is grazing");
+  const W = SL.map.wall(), S = W.stones[0];
+  // the eye on the far side of a stone from the turtle, under water, looking through the stone at it
+  const dx = S.cx - t.x, dz = S.cz - t.z, l = Math.hypot(dx, dz), E = Object.assign(window.EXPLORE, { x: S.cx + dx / l * 6, z: S.cz + dz / l * 6, h: -1 });
+  E.pointAt = (px, py, pz) => { const ex = px - E.x, ez = pz - E.z, b = -(ex * dx + ez * dz) / l; return b < 0.2 ? null : [0.5 + (ex * dz - ez * dx) / l / (1928 / 1072 * 2.2 * b), 0.5911 - (py - E.h) / (2.2 * b), b]; };
+  const p = E.pointAt(t.x, t.y, t.z), hid = SL.touch(p[0] * 1280, p[1] * 720, TOUCH.screen, 22);
+  assert.ok(!hid || hid.kind !== "turtle", "through the stone the turtle is not touched");
+  assert.equal(t.state, "graze", "and grazes on");
+  // from the open side
+  const at = eyes(window, t.x - 1.5, t.z - 3, -0.5), hit = SL.touch(...at(t), TOUCH.screen, 22);
+  assert.ok(hit && hit.kind === "turtle", `in the open it is (${hit && hit.kind})`);
+  assert.equal(t.state, "up", "it stops grazing and starts up for a breath");
+  done();
+});
+
+// The page's side (index.html, "the projects as limbs of the tree"): which presses are a touch on the sea. Cut out of the
+// page and run with what it needs stood in.
+function taps(opts = {}) {
+  const html = readFileSync(new URL("../public/island/index.html", import.meta.url), "utf8");
+  const a = html.indexOf("const TAP = {"), b = html.indexOf('addEventListener("dblclick"', a);
+  assert.ok(a > 0 && b > a, "the page still has its tap code where this test cuts it out");
+  const on = {}, calls = [], opened = [], state = { limb: null, sky: false, moon: false, above: true, open: opts.open, prevented: 0 };
+  new Function("addEventListener", "document", "PSTARS", "SETTLE", "TREE_MODE", "EXPLORE", "aboveWater", "overMoon", "sheet", "REEF", "controls", "OX", "OY", "scale", "STAGE_W", "STAGE_H", "openProject", "setTimeout", "clearTimeout", "window", "SKYEVENTS", "limbAtStub",
+    "let starTimer = 0;\n" + html.slice(a, b).replace(/function limbAt\(e\) \{[\s\S]*?\n\}/, "function limbAt(e) { return limbAtStub(e); }"))(
+    (type, f) => { (on[type] ||= []).push(f); }, { addEventListener() {} }, [], { star: {} }, true, { under: false }, () => state.above, () => state.moon, { dataset: state.open ? { open: "1" } : {} },
+    opts.noreef ? null : { touch: (...args) => { calls.push(args); return null; } }, { fish: opts.fish === undefined ? 1 : opts.fish }, 10, 20, 0.5, 1928, 1072, (ps) => opened.push(ps), () => 1, () => {}, { SKYEVENTS: { at: () => state.sky } }, { at: () => state.sky }, () => state.limb);
+  const send = (type, e) => on[type].forEach((f) => f({ isPrimary: true, button: 0, pointerId: 1, pointerType: "touch", clientX: 300, clientY: 400, timeStamp: 0, target: { closest: () => (e.on ? {} : null) }, preventDefault() { state.prevented++; }, stopPropagation() { state.prevented++; }, ...e }));
+  return { send, calls, state };
+}
+
+test("in the page: one finger that stays put and lets go soon touches the sea at once; a drag, a hold, a pinch, a double tap's second tap, the tree, a button, the moon and an open card do not", () => {
+  { const { send, calls, state } = taps();
+    send("pointerdown", { timeStamp: 1000 }); assert.equal(calls.length, 0, "nothing on the press");
+    send("pointerup", { timeStamp: 1120, clientX: 302, clientY: 401 });
+    assert.equal(calls.length, 1, "the touch goes to the sea as the finger lifts, with no wait");
+    assert.deepEqual(calls[0].slice(0, 2), [302, 401]); assert.deepEqual(calls[0][2](0.5, 0.5), [10 + 0.5 * 1928 * 0.5, 20 + 0.5 * 1072 * 0.5], "with the frame laid on the screen as the page has it");
+    assert.ok(calls[0][3] >= 22, "a finger reaches at least 22 px");
+    // the second tap of a double tap belongs to the view
+    send("pointerdown", { timeStamp: 1300, clientX: 305 }); send("pointerup", { timeStamp: 1380, clientX: 305 });
+    assert.equal(calls.length, 1, "the second of a double tap is not a second touch");
+    assert.equal(state.prevented, 0, "and no event is stopped or prevented: the view gets them all"); }
+  const not = (name, run, opts) => { const t = taps(opts); run(t); assert.equal(t.calls.length, 0, name); assert.equal(t.state.prevented, 0); };
+  not("a drag", ({ send }) => { send("pointerdown", { timeStamp: 0 }); send("pointermove", { timeStamp: 50, clientX: 310 }); send("pointerup", { timeStamp: 100, clientX: 310 }); });
+  not("a long hold", ({ send }) => { send("pointerdown", { timeStamp: 0 }); send("pointerup", { timeStamp: 700 }); });
+  not("a pinch", ({ send }) => { send("pointerdown", { timeStamp: 0 }); send("pointerdown", { timeStamp: 30, isPrimary: false, pointerId: 2, clientX: 500 }); send("pointerup", { timeStamp: 90 }); });
+  not("a press that is cancelled", ({ send }) => { send("pointerdown", { timeStamp: 0 }); send("pointercancel", {}); send("pointerup", { timeStamp: 90 }); });
+  not("a tap on a limb of the tree", ({ send, state }) => { state.limb = { name: "looksy", el: { classList: { toggle() {} } } }; send("pointerdown", { timeStamp: 0 }); send("pointerup", { timeStamp: 90 }); });
+  not("a tap on a button or a card", ({ send }) => { send("pointerdown", { timeStamp: 0, on: true }); send("pointerup", { timeStamp: 90, on: true }); });
+  not("a tap on the moon", ({ send, state }) => { state.moon = true; send("pointerdown", { timeStamp: 0 }); send("pointerup", { timeStamp: 90 }); });
+  not("a tap on something in the sky", ({ send, state }) => { state.sky = true; send("pointerdown", { timeStamp: 0 }); send("pointerup", { timeStamp: 90 }); });
+  not("a tap with a card open", ({ send }) => { send("pointerdown", { timeStamp: 0 }); send("pointerup", { timeStamp: 90 }); }, { open: true });
+  not("a right click", ({ send }) => { send("pointerdown", { timeStamp: 0, button: 2, pointerType: "mouse" }); send("pointerup", { timeStamp: 90, button: 2, pointerType: "mouse" }); });
+  not("with the fish turned off", ({ send }) => { send("pointerdown", { timeStamp: 0 }); send("pointerup", { timeStamp: 90 }); }, { fish: 0 });
+  { const t = taps({ noreef: true }); t.send("pointerdown", { timeStamp: 0 }); t.send("pointerup", { timeStamp: 90 }); assert.equal(t.calls.length, 0, "without the reef nothing breaks"); }
+  // under the water line the moon and the sky are not there to be in the way
+  { const t = taps(); t.state.moon = t.state.sky = true; t.state.above = false; t.send("pointerdown", { timeStamp: 0 }); t.send("pointerup", { timeStamp: 90 }); assert.equal(t.calls.length, 1, "below the water line a tap is the sea's whatever is in the sky behind it"); }
 });

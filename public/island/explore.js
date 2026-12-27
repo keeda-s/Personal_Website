@@ -73,6 +73,9 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
     // a point of the sea, from where it is in the frame, and back (null: it is behind us)
     seaAt(u, v) { const b = (HZ - v) * F, q = (ts - b * tc) / EX.h; return EX.toWorld((u - .5) * AF / q, (b * ts + tc) / q); },
     frameAt(x, z) { const [a, b] = EX.toEye(x, z); if (b < .2) return null; const lvl = c * (z - EX.z) - s * (x - EX.x); return [.5 + a / (AF * b), HZ - (lvl * ts - EX.h * tc) / (F * b)]; },
+    // any point of the scene (x, its height y, z): where it stands in the frame now, and how far ahead of us it is; null behind us.
+    // The same sum as the shaders do (toEye, tipped), so what the page finds under a pointer is what is drawn there
+    pointAt(x, y, z) { const dx = x - EX.x, dz = z - EX.z, a = c * dx + s * dz, lvl = c * dz - s * dx, up = y - EX.h, b = lvl * tc - up * ts; return b < .2 ? null : [.5 + a / (AF * b), HZ - (up * tc + lvl * ts) / (F * b), b]; },
     get tilted() { return tilt > 0; }, get tilt() { return tilt; },
     get lift() { return tilt ? (tc > .1 ? Math.min(3, ts / tc / F) : 3) : 0; },   // how far the horizon, and the sky with it, has gone up the frame, in its heights
     get horizon() { return HZ - EX.lift; },

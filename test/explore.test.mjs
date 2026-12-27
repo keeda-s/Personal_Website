@@ -72,3 +72,22 @@ test("Dive goes under and back, and dragging up from above never does", () => {
   X.dive(); assert.ok(X.below && X.goal.h < -0.5)
   X.dive(); assert.deepEqual({ ...X.goal }, { turn: 0, h: 1, z: 1, look: 0, over: 0 })
 })
+
+test("pointAt finds any point of the scene in the frame as the shaders draw it: level, turned, tilted over the island, under water; null behind us", () => {
+  for (const search of ["", "?turn=120", "?over=60", "?turn=-75&over=35", "?rise=-1.2", "?rise=-2&turn=200"]) {
+    const { X, settle } = page(search); settle()
+    let seen = 0
+    for (const p of [TREE, { x: -3.9, y: 0, z: 9.7 }, { x: 1.2, y: -2.4, z: 6.1 }, { x: -8.7, y: -3.1, z: 14.6 }, { x: 2.6, y: -4.9, z: 3.6 }]) {
+      const c = Math.cos(X.turn), s = Math.sin(X.turn), ahead = (c * (p.z - X.z) - s * (p.x - X.x)) * Math.cos(X.tilt) - (p.y - X.h) * Math.sin(X.tilt)
+      const at = X.pointAt(p.x, p.y, p.z)
+      if (ahead < 0.2) { assert.equal(at, null, `${search}: a point behind us has no place in the frame`); continue }
+      const want = inFrame(X, p); seen++
+      assert.ok(Math.abs(at[0] - want[0]) < 1e-9 && Math.abs(at[1] - want[1]) < 1e-9, `${search}: (${p.x}, ${p.y}, ${p.z}) is at ${at}, the shaders put it at ${want}`)
+      assert.ok(Math.abs(at[2] - ahead) < 1e-9, "and it says how far ahead the point is")
+      if (p.y === 0) { const f = X.frameAt(p.x, p.z); assert.ok(Math.abs(f[0] - at[0]) < 1e-9 && Math.abs(f[1] - at[1]) < 1e-9, "on the water it agrees with frameAt") }
+    }
+    assert.ok(seen >= 2, `${search}: points were in view`)
+  }
+  const { X, settle } = page(""); settle()
+  assert.equal(X.pointAt(X.x, 0, X.z - 5), null, "behind us: null")
+})

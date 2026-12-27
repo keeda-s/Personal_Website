@@ -711,7 +711,7 @@ void main(){
     N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   }
   wy = w.y;
-  seen = mix(1., ${SHOAL ? "exp(.2 * min(w.y, 0.)) * smoothstep(-13., -5., w.y) * (MODE < .5 && EYE.z > .05 ? smoothstep(.45, -.1, seaRim(w.xz)) : 1.)" : "exp(.38 * min(w.y, 0.)) * smoothstep(-5.4, -3., w.y)"}, smoothstep(.05, .4, EYE.z));    // looked at from the air, the deeper a thing is the more of it the water takes
+  seen = mix(1., ${SHOAL ? "exp(.2 * min(w.y, 0.)) * smoothstep(-13., -5., w.y) * (MODE < .5 && EYE.z > .05 ? 1. - smoothstep(-.1, .45, seaRim(w.xz)) : 1.)" : "exp(.38 * min(w.y, 0.)) * smoothstep(-5.4, -3., w.y)"}, smoothstep(.05, .4, EYE.z));    // looked at from the air, the deeper a thing is the more of it the water takes
   vec2 e = toEye(w.xz - EYE.xy);        // from where we are looking (explore.js)
   vec3 k = tipped(vec3(e.x, w.y - EYE.z, e.y)); float Z = k.z;
   gl_Position = framed(vec4(2. * k.x / (A * F), (1. - 2. * HZ) * Z + 2. * k.y / F, toDepth(Z), Z));
@@ -721,7 +721,7 @@ void main(){
   const FRAG = `precision mediump float; varying vec4 c; varying float lit, wy, seen;
 uniform vec4 K, WCOL; uniform float GLOW, FADE, CLIP;
 void main(){
-  if (wy > 0. || wy < CLIP) discard;      // nothing above the water; nothing of an eel that is down its hole
+  if (wy > 0. || wy < CLIP || seen < .004) discard;      // nothing above the water; nothing of an eel that is down its hole; nothing faded right out (it would still hide what is behind it)
   if (K.a > 0.) { float a = K.a * c.a * FADE * seen; gl_FragColor = vec4(K.rgb * a, a); return; }
   vec3 col = c.rgb * (.34 + .72 * lit);
   col = max(mix(vec3(dot(col, vec3(.3, .5, .2))), col, 1.3), 0.);   // the page lays water over all this; keep the colour from washing out
@@ -765,7 +765,7 @@ void main(){
   // ever rolled for it, when it is made, when it wanders and when it takes fright, is rolled with those.
   const R2 = rng(4177), rnd = SHOAL ? Math.random : R2;
   const TREE_AT = { x: -3.9, z: 9.7 }, PALHOME = SHOAL ? { x: -7.0, z: 7.0, y: -0.75 } : { x: -7.2, z: 8.2, y: -2.2 };
-  let palSince = 0, palLeft = -99;
+  let palSince = 0, palLeft = -99, clockNow = 0;
   // are the stones between a swimmer and where it wants to be, at its own depth?
   function stonesBetween(f, tx, tz) {
     const W = MAP.wall();
@@ -1010,11 +1010,13 @@ void main(){
   };
 
   SL.step = function (dt, now, env) {
+    clockNow = now;
     T = now;
     if (!born) { born = now; nextTurtle = now + (ctx.params.has("turtle") ? 0.5 : rand(25, 60)); nextManta = now + (ctx.params.has("manta") ? 0.5 : rand(140, 300)); nextThresher = now + (ctx.params.has("thresher") ? 0.5 : SHOAL ? rand(35, 80) : 60 + R2() * 90); }
     fade = Math.min(1, (now - born) / 2.5);
     const quiet = Math.max(env.night > 0.62 ? 1 : 0, env.storm > 0.35 ? 1 : 0);   // night and storms send the small fish into the coral
-    const diver = window.EXPLORE && EXPLORE.h < -0.25 && !quiet ? { x: EXPLORE.x, y: EXPLORE.h, z: EXPLORE.z } : null;      // the visitor, when under water (explore.js)
+    const eye = window.EXPLORE ? { x: EXPLORE.x, y: EXPLORE.h, z: EXPLORE.z } : { x: 0, y: 1, z: 0 };
+    const diver = window.EXPLORE && EXPLORE.h < -0.25 && !quiet ? eye : null;      // the visitor, when under water (explore.js)
     // coral heads notice trouble: a ripple from the cursor, or something big swimming close
     const big = env.threats.slice(); if (turtle) big.push(turtle); if (manta) big.push(manta);
     for (const h of heads.concat(spots)) {
@@ -1050,9 +1052,10 @@ void main(){
       const hiding = quiet || (now > f.fearAt && now < f.fearUntil);
       let sp = K.speed;
       if (hiding) { f.tx = f.hide[0]; f.ty = f.hide[1]; f.tz = f.hide[2]; sp = quiet ? 0.12 : 0.55; f.next = 0; }
-      else if (f.kind === "clown" && diver && Math.hypot(diver.x - f.home[0], diver.y - f.home[1], diver.z - f.home[2]) < 8) {
-        // a clownfish does not hide from a diver, it sees them off: out from the anemone straight at the stranger, back, and out again
-        const dx = diver.x - f.home[0], dy = diver.y - f.home[1], dz = diver.z - f.home[2], d = Math.hypot(dx, dy, dz);
+      else if (f.kind === "clown" && (diver || now < (f.tease || 0)) && Math.hypot(eye.x - f.home[0], eye.y - f.home[1], eye.z - f.home[2]) < (diver ? 8 : 40)) {
+        // a clownfish does not hide from a diver, it sees them off: out from the anemone straight at the stranger, back, and out again.
+        // Touched, it does the same at whoever touched it, from wherever they are watching
+        const diver = eye, dx = diver.x - f.home[0], dy = diver.y - f.home[1], dz = diver.z - f.home[2], d = Math.hypot(dx, dy, dz);
         const out = Math.sin(now * 2.1 + f.home[0] * 5 + f.len * 200) > 0.2 ? Math.min(0.7, Math.max(0.12, d - 0.5)) : 0.1;
         f.tx = f.home[0] + dx / d * out; f.ty = f.home[1] + 0.06 + dy / d * out * 0.6; f.tz = f.home[2] + dz / d * out; sp = 0.45; f.next = 0; f.bold = out;
       }
@@ -1085,6 +1088,7 @@ void main(){
       if (t.state === "up") { tx = t.x - t.side * 1.6; tz = t.z - 0.3; ty = -0.06; sp = 0.2; pitch = -0.4; if (t.y > -0.085) { t.state = "breath"; t.t = 0; ctx.ring(t.x + t.hx * t.len * 0.45, t.z + t.hz * t.len * 0.45, 0.5); } }
       if (t.state === "breath") { tx = t.x - t.side; tz = t.z; ty = -0.06; sp = 0.08; pitch = -0.25; flap = 0.06; if (t.t > 2.4) { t.state = "out"; ctx.ring(t.x + t.hx * t.len * 0.45, t.z + t.hz * t.len * 0.45, 0.3); } }
       if (t.state === "out") { tx = t.from[0]; tz = t.from[1]; ty = -0.7; sp = 0.32; pitch = t.y > -0.3 ? 0.25 : 0; }
+      if (now < (t.spur || 0)) { sp *= 1.8; flap = Math.max(flap, 0.3); }            // touched: a few hard strokes
       const dx = tx - t.x, dz = tz - t.z, d = Math.hypot(dx, dz) || 1e-3;
       t.speed += (sp - t.speed) * Math.min(1, dt * 0.8);
       if (d > 0.05) { const k = Math.min(1, dt * 0.9); t.hx += (dx / d - t.hx) * k; t.hz += (dz / d - t.hz) * k; const l = Math.hypot(t.hx, t.hz) || 1; t.hx /= l; t.hz /= l; }
@@ -1108,6 +1112,7 @@ void main(){
         if (m.left < 0 || !calm) m.state = "out";
       }
       if (m.state === "out") { tx = OUT.x - 1; tz = OUT.z; ty = -1.4; }
+      if (now < (m.spur || 0)) sp *= 1.8;                                            // touched: it beats its wings and glides on faster
       steer(m, tx, tz, m.state === "clean" ? 1.2 : 0.6, dt);
       m.speed += (sp - m.speed) * Math.min(1, dt * 0.6);
       m.vx = m.hx * m.speed; m.vz = m.hz * m.speed; m.x += m.vx * dt; m.z += m.vz * dt; MAP.wall().clear(m, 0.8 * m.len);
@@ -1135,14 +1140,15 @@ void main(){
       const level = SHOAL ? -2.5 : -3.1;
       let p = at(t.a + t.dir * 0.5), ty = level + 0.25 * Math.sin(now * 0.31 + t.ph);
       if (t.state === "rise") { if (t.y > level - 0.7 && Math.hypot(p[0] - t.x, p[1] - t.z) < 1.2) t.state = "round"; else if (SHOAL && t.y < -6) p = [t.x + t.hx, t.z + t.hz]; }     // up first, then in
-      if (t.state === "round") { const w = t.speed / 2 * dt; t.a += t.dir * w; t.left -= w; if (t.left < 0 || !calm) t.state = "sink"; }
+      const fast = now < (t.spur || 0) ? 2.2 : 1; t.go = (t.go || 1) + (fast - (t.go || 1)) * Math.min(1, dt * 2.5);      // touched: a flick of the long tail and it surges
+      if (t.state === "round") { const w = t.speed * t.go / 2 * dt; t.a += t.dir * w; t.left -= w; if (t.left < 0 || !calm) t.state = "sink"; }
       if (t.state === "sink") { if (SHOAL) { p = [THRESH.c[0] + THRESH.out[0] * 12, THRESH.c[1] + THRESH.out[1] * 12 + 5]; ty = -20; } else { p = [THRESH.c[0] + THRESH.out[0] * 30, THRESH.c[1] + THRESH.out[1] * 30]; ty = -4.6; } }
       steer(t, p[0], p[1], 0.6, dt);
-      const y0 = t.y; t.x += t.hx * t.speed * dt; t.z += t.hz * t.speed * dt;
+      const y0 = t.y; t.x += t.hx * t.speed * t.go * dt; t.z += t.hz * t.speed * t.go * dt;
       if (SHOAL) { const d = rimOut(t.x, t.z); if (d < 1.15) { const ox = t.x - RIM.x, oz = t.z - RIM.z, l = Math.hypot(ox, oz); t.x += ox / l * (1.15 - d); t.z += oz / l * (1.15 - d); } }     // never in over the wall: its tail needs the room
       else t.vis = clamp((19 - Math.hypot(t.x - THRESH.c[0], t.z - THRESH.c[1])) / 4, 0, 1);                     // out of the far blue and back into it
       t.y += clamp(ty - t.y, -0.3 * dt, 0.4 * dt); t.y = Math.max(t.y, MAP.floor(t.x, t.z) + 0.7);
-      t.pitch += (clamp((y0 - t.y) / dt * 1.6, -0.5, 0.5) - t.pitch) * Math.min(1, dt); t.ph += dt * 2.3;
+      t.pitch += (clamp((y0 - t.y) / dt * 1.6, -0.5, 0.5) - t.pitch) * Math.min(1, dt); t.ph += dt * 2.3 * t.go;
     }
     if (threshers.length && threshers.every((t) => t.state === "sink" && (SHOAL ? t.y < -14 : t.vis <= 0))) { threshers.length = 0; nextThresher = now + 200 + rnd() * 200; }
     // Batfish. Left alone, three of them hang together in mid water. A diver they cannot leave alone: once the
@@ -1159,9 +1165,13 @@ void main(){
       const K = KINDS.bat, turn = now * 0.35 + f.a; let tx, ty, tz;
       if (keen) {
         let dx = TREE_AT.x - diver.x, dz = TREE_AT.z - diver.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;      // in front of the visitor is towards the tree
-        const ahead = 1.55 + 0.3 * f.k + 0.25 * Math.sin(turn * 0.7), side = (f.k - 1) * 0.5 + 0.3 * Math.sin(turn);
-        tx = diver.x + dx * ahead - dz * side; tz = diver.z + dz * ahead + dx * side; ty = diver.y - 0.05 + 0.18 * Math.sin(turn * 1.3 + f.k);
-      } else { tx = PALHOME.x + 0.9 * Math.cos(now * 0.12 + f.a); tz = PALHOME.z + 0.6 * Math.sin(now * 0.12 + f.a); ty = PALHOME.y + 0.15 * Math.sin(turn); }
+        // touched, it plays: right up to the mask, weaving from side to side in front of it, for a few seconds
+        const play = now < (f.play || 0), ahead = play ? 0.9 + 0.22 * f.k : 1.55 + 0.3 * f.k + 0.25 * Math.sin(turn * 0.7), side = play ? 0.55 * Math.sin(now * 2.4 + f.k * 2.1) : (f.k - 1) * 0.5 + 0.3 * Math.sin(turn);
+        tx = diver.x + dx * ahead - dz * side; tz = diver.z + dz * ahead + dx * side; ty = diver.y - 0.05 + (play ? 0.12 * Math.sin(now * 3.1 + f.k) : 0.18 * Math.sin(turn * 1.3 + f.k));
+      } else {
+        if (now < (f.play || 0)) f.spun = (f.spun || 0) + dt * 2.2;                    // touched from above the water: a quick turn about its friends
+        const at = now * 0.12 + f.a + (f.spun || 0); tx = PALHOME.x + 0.9 * Math.cos(at); tz = PALHOME.z + 0.6 * Math.sin(at); ty = PALHOME.y + 0.15 * Math.sin(turn);
+      }
       const fear = scared ? (Math.hypot(f.x - scared[0], f.z - scared[1]) < 0.6 ? [f.x - scared[0], f.z - scared[1]] : [0, 0]) : ctx.fear(f.x, f.z, now), fl = Math.hypot(fear[0], fear[1]);
       if (fl > 0.1) { f.flee = now + 1.2; f.fx = fear[0] / fl; f.fz = fear[1] / fl; }
       const off = now < f.flee; if (off) { tx = f.x + f.fx * 2; tz = f.z + f.fz * 2; }
@@ -1176,7 +1186,7 @@ void main(){
         gx = TREE_AT.x + RING * Math.cos(on); gz = TREE_AT.z + RING * Math.sin(on);
         way = Math.abs(RING - rf) + Math.abs(da) * RING + Math.abs(RING - Math.hypot(tx - TREE_AT.x, tz - TREE_AT.z));
       }
-      const hover = Math.min(keen ? 0.85 : 0.22, d * 0.9), want = off ? 1.1 : keen && d > 1 ? Math.min(7, 0.4 + d * 2.2, Math.max(hover, way / left)) : hover;      // fast while far, slow as it comes up to the mask
+      const hover = Math.min(keen ? 0.85 : now < (f.play || 0) ? 0.7 : 0.22, d * 0.9), want = off ? 1.1 : keen && d > 1 ? Math.min(7, 0.4 + d * 2.2, Math.max(hover, way / left)) : hover;      // fast while far, slow as it comes up to the mask
       f.speed += (want - f.speed) * Math.min(1, dt * (want < f.speed ? 6 : 3));      // quick to slow as it comes up to the mask
       if (d > 0.12) steer(f, gx, gz, off ? 5 : 2.2 + f.speed * 1.5, dt); else if (keen) steer(f, diver.x, diver.z, 1.5, dt);      // there: it turns to look at you
       const under = K.below * f.len + 0.03, cap = -0.2 - 0.45 * f.len, tall = (h) => h.peak + under > cap;
@@ -1201,6 +1211,7 @@ void main(){
       let near = 9; for (const b of big) near = Math.min(near, Math.hypot(b.x - e.x, b.z - e.z) / (b.reach || 1.3));
       const f = ctx.fear(e.x, e.z, now); if (Math.hypot(f[0], f[1]) > 0.1) near = 0;
       if (near < 1 || quiet) e.wait = now + 2 + near * 2 + rand(2, 6);
+      if (e.poked) { e.wait = Math.max(e.wait || 0, now + e.poked); e.poked = 0; }       // touched: down its hole, and its neighbours after it
       e.up = clamp(e.up + (now < e.wait ? -3.5 : 0.12) * dt, 0, 1);
       const sway = 0.35 * Math.sin(now * 0.9 + e.ph) + 0.15 * Math.sin(now * 2.3 + e.ph * 2);
       e.hx = Math.cos(sway); e.hz = Math.sin(sway); e.y = e.fy - e.len * (1 - e.up);
@@ -1213,6 +1224,8 @@ void main(){
     const level = (x, z) => !SHOAL || rimOut(x, z) < -1.2;
     for (const r of rays) {
       const fy0 = MAP.floor(r.x, r.z);
+      if (r.poked && r.state === "rest") r.until = 0;                               // touched: it lifts off the sand in a puff and glides away
+      r.poked = 0;
       if (r.state === "rest" && now > r.until && swim) {
         const an = rand(0, 6.28), d = rand(0.6, 1.8); r.tx = BAR.x + Math.cos(an) * d; r.tz = BAR.z + Math.sin(an) * d * 0.8; r.state = "glide";
         for (let k = 0; k < 8 && !level(r.tx, r.tz); k++) { r.tx += (RIM.x - r.tx) * 0.2; r.tz += (RIM.z - r.tz) * 0.2; }      // a place off the lip: come in towards the shoal's middle until it is not
@@ -1364,6 +1377,48 @@ void main(){
   // the soft light each jelly gives off, for the page's phosphorescence layer: [x, z, size, brightness]
   SL.lights = function () { return jellies.map((j) => [j.x, j.z, j.len, j.vis * (0.55 + 0.25 * Math.sin(j.ph))]); };
   SL.show = function (what, now) { if (what === "turtle" && !turtle) startTurtle(now, true); if (what === "manta" && !manta) startManta(now, true); };
+  // The visitor touches an animal: a tap or a click that is not a drag (index.html decides that, and that it is not
+  // the tree, a star or the moon). px, py: where on the screen; toScreen(u, v): the frame to the screen, as the page
+  // lays it out; reach: how near in pixels counts for a small animal (a finger is wide). The animal nearest the eye
+  // under the pointer answers, each as its kind does; one behind a stone cannot be touched. Returns what was touched
+  // ({ kind, x, y, z }) or null. Nothing here rolls dice, so a touch changes no one else's day.
+  SL.touch = function (px, py, toScreen, reach) {
+    const E = window.EXPLORE; if (!E || !E.pointAt) return null;
+    reach = reach || 22;
+    const now = clockNow, W = MAP.wall(), under = E.h < 0, list = [];
+    for (const f of locals) if (f.vis > 0.4) list.push([f, f.kind === "clown" ? "clown" : "reef", f.len]);
+    for (const f of pals) list.push([f, "bat", f.len]);
+    for (const e of eels) if (e.up > 0.3) list.push([e, "eel", e.len * e.up]);
+    for (const r of rays) list.push([r, "ray", r.len]);
+    for (const t of threshers) if (t.vis === undefined || t.vis > 0.3) list.push([t, "thresher", t.len * 2]);
+    if (turtle) list.push([turtle, "turtle", turtle.len]);
+    if (manta) list.push([manta, "manta", manta.len * 1.6]);
+    let best = null;
+    for (const [o, kind, len] of list) {
+      if (!under && o.y < -5.6) continue;                                           // from the air, too deep to be seen
+      const p = E.pointAt(o.x, o.y, o.z); if (!p || p[2] > 40) continue;
+      const q = E.pointAt(o.x, o.y + len * 0.5, o.z), s = toScreen(p[0], p[1]), size = q ? Math.hypot(toScreen(q[0], q[1])[0] - s[0], toScreen(q[0], q[1])[1] - s[1]) : 0;
+      if (Math.hypot(px - s[0], py - s[1]) > Math.max(reach, size)) continue;
+      if (best && best.b <= p[2]) continue;
+      let hid = false;                                                               // is a stone between the eye and it?
+      for (let k = 2; k <= 13 && !hid; k++) {
+        const x = E.x + (o.x - E.x) * k / 15, y = Math.min(-0.05, E.h + (o.y - E.h) * k / 15), z = E.z + (o.z - E.z) * k / 15;
+        if (E.h + (o.y - E.h) * k / 15 > 0) continue;                                // above the water the page's own picture of the stones decides, not this
+        for (let i = 0; i < W.stones.length; i++) { const S = W.stones[i]; if (Math.hypot(x - S.cx, z - S.cz) < W.radius(i, Math.atan2(z - S.cz, x - S.cx), y)) hid = true; }
+      }
+      if (!hid) best = { o, kind, b: p[2] };
+    }
+    if (!best) return null;
+    const o = best.o, kind = best.kind;
+    if (kind === "reef") { for (const f of locals) if (f.h === o.h && !f.roam) { f.fearAt = now + (f === o ? 0 : 0.15); f.fearUntil = now + 3.5; } if (o.roam && o.until) o.until = now; }      // the whole head's fish are gone into the coral; a parrotfish moves on
+    else if (kind === "clown") { for (const f of locals) if (f.h === o.h) { f.fearAt = now; f.fearUntil = now + 1.1; f.tease = now + 9; } }      // into the anemone, and then out at you
+    else if (kind === "bat") { for (const f of pals) f.play = now + 6; }
+    else if (kind === "eel") { for (const e of eels) { const d = Math.hypot(e.x - o.x, e.z - o.z); if (d < 1.2) e.poked = 5 + d * 3; } }
+    else if (kind === "ray") o.poked = 1;
+    else if (kind === "turtle") { if (o.state === "graze") { o.state = "up"; o.t = 0; } else o.spur = now + 2.5; }      // grazing, it looks up and goes for a breath
+    else o.spur = now + (kind === "manta" ? 3 : 2);
+    return { kind, x: o.x, y: o.y, z: o.z };
+  };
   let scared = null;                                  // tests: a ring on the water here, as the page's ctx.fear would tell of one
   SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();
