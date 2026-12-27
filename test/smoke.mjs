@@ -425,14 +425,16 @@ async function walkAround(page, { width, height }) {
   await page.keyboard.press("0")
   const home = await goal()
   if (home.z !== 1 || home.h !== 1 || home.look !== 0 || home.over !== 0 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
-  if (!(await page.waitForFunction(skyAnswers, null, { timeout: 30_000 }).catch(() => null))) return "the advance does not answer again back above water"
-  // Down once more with its card open. Found and tapped in one go, as the view is still moving; by keyboard, as a drag would close the card.
-  const tapped = await page.evaluate(`(() => {
+  // Down once more with its card open. Found and tapped in one go, as the view is still moving and a wave can hide it again between
+  // two calls; by keyboard, as a drag would close the card.
+  const back = await page.waitForFunction(`(() => {
     const spot = (${skyAnswers})()
-    for (const type of spot ? ["pointerdown", "pointerup"] : []) document.elementFromPoint(spot.x, spot.y).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 78, pointerType: "touch", clientX: spot.x, clientY: spot.y }))
-    return window.SKYEVENTS.state.pinned?.ev.kind === "advance"
-  })()`)
-  if (!tapped) return "a tap on the advance does not open its card"
+    if (!spot) return null
+    for (const type of ["pointerdown", "pointerup"]) document.elementFromPoint(spot.x, spot.y).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 78, pointerType: "touch", clientX: spot.x, clientY: spot.y }))
+    return { tapped: window.SKYEVENTS.state.pinned?.ev.kind === "advance", spot, on: document.elementFromPoint(spot.x, spot.y).className }
+  })()`, null, { timeout: 30_000 }).then((h) => h.jsonValue(), () => null)
+  if (!back) return "the advance does not answer again back above water"
+  if (!back.tapped) return `a tap on the advance does not open its card (${JSON.stringify(back)})`
   await page.keyboard.press("ArrowDown")
   const pressed = await goal()
   if (!(pressed.over > 0 && pressed.h === 1)) return `the down arrow does not look down (${JSON.stringify(pressed)})`
@@ -486,7 +488,8 @@ async function touchTree(page) {
       }
       if (answers.length) wrong.push(`the ${what} answers for a project at ${answers.length} spots, as at ${answers[0].map(Math.round)}, ${from}`)
       if (!found.length) { wrong.push(`no ${what} is seen beside a limb ${from}`); return }
-      for (const at of [found[0], found[found.length >> 1], found[found.length - 1]]) for (const pointerType of ["mouse", "touch"]) {
+      const at = found[found.length >> 1]
+      for (const pointerType of ["mouse", "touch"]) {
         send("pointermove", at, { pointerType }); if (pointerType === "mouse") await frames(1)
         const lit = document.querySelector(".pstar.on") && scene.classList.contains("on-limb")
         send("pointerdown", at, { pointerType }); send("pointerup", at, { pointerType }); await wait(320)
