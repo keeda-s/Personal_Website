@@ -1108,7 +1108,7 @@
     if (x < b[0] - reach || x > b[2] + reach || y < b[1] - reach || y > b[3] + reach) return 0;
     // what is really there comes first: wood answers for its limb, the trunk for none
     const first = firstAt(x, y);
-    if (first.is === "trunk") return 0;
+    if (first.is === "trunk" || first.is === "stone") return 0;      // seen there itself: nobody's, however near a limb is
     if (first.is === "limb") {
       const own = SKU.uLabOf.value.toArray().indexOf(first.lab) + 1; if (own) return own;
       let near = Infinity, of = 0; for (const p of crown) { const d = p.at.distanceToSquared(first.at); if (d < near) { near = d; of = p.of; } }
@@ -1121,7 +1121,7 @@
       const cost = off / reach + p.d * .12 + (p.own ? 0 : .6);   // the nearest under the pointer, of those the one in front, and a project's own limb before a spare one
       if (cost < least) { least = cost; best = p; }
     }
-    if (!best || first.d < camera.position.distanceTo(best.at)) return 0;      // a stone in front, under the pointer
+    if (!best) return 0;
     crownRay.set(camera.position, crownV.copy(best.at).sub(camera.position).normalize()); crownRay.near = 0; crownRay.far = camera.position.distanceTo(best.at);
     return crownRay.intersectObject(stonework, true).length ? 0 : best.of;   // not through a stone
   }

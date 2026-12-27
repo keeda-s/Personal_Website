@@ -476,15 +476,16 @@ async function touchTree(page) {
         document.getElementById("sheetX").click(); await wait(310)
       }
     }
-    // The trunk, and a stone in front of the tree, open nothing even where a limb is within a finger's reach (22 px) of them.
-    // Of the stones only what is seen at the crown's height counts: that is the tall one, in front of the tree.
+    // The trunk and the stones, the tall one in front of the tree and the one it stands on, open nothing even where a limb is within a finger's reach (22 px) of them.
     const nobodys = async (what, from) => {
-      const b = window.TREE.box(), found = []
-      for (let y = Math.max(0, b[1] - 20); y < Math.min(innerHeight, b[3] + 20); y += 4) for (let x = Math.max(0, b[0] - 20); x < Math.min(innerWidth, b[2] + 20); x += 4)
-        if (window.TREE.first(x, y) === what && (what === "trunk" || y < (b[1] + b[3]) / 2) && [[-8, 0], [8, 0], [0, -8], [0, 8]].some(([i, j]) => window.TREE.at(x + i, y + j, 10))) found.push([x, y])
-      if (!found.length) { wrong.push(`no ${what} is seen beside a limb ${from}`); return }
-      const answers = found.filter(([x, y]) => window.TREE.at(x, y, 22))
+      const b = window.TREE.box(), found = [], answers = []
+      for (let y = Math.max(0, b[1] - 20); y < Math.min(innerHeight, b[3] + 20); y += 4) for (let x = Math.max(0, b[0] - 20); x < Math.min(innerWidth, b[2] + 20); x += 4) {
+        if (window.TREE.first(x, y) !== what) continue
+        if (window.TREE.at(x, y, 22)) answers.push([x, y])
+        if ([[-8, 0], [8, 0], [0, -8], [0, 8]].some(([i, j]) => window.TREE.at(x + i, y + j, 10))) found.push([x, y])
+      }
       if (answers.length) wrong.push(`the ${what} answers for a project at ${answers.length} spots, as at ${answers[0].map(Math.round)}, ${from}`)
+      if (!found.length) { wrong.push(`no ${what} is seen beside a limb ${from}`); return }
       for (const at of [found[0], found[found.length >> 1], found[found.length - 1]]) for (const pointerType of ["mouse", "touch"]) {
         send("pointermove", at, { pointerType }); if (pointerType === "mouse") await frames(1)
         const lit = document.querySelector(".pstar.on") && scene.classList.contains("on-limb")
@@ -494,8 +495,8 @@ async function touchTree(page) {
       }
       send("pointermove", [2, innerHeight / 2], { pointerType: "mouse" })
     }
-    await settle({ turn: 0.9, z: 1 }); await wait(500)
-    await nobodys("stone", "at turn 0.9")
+    await settle({ turn: 0.96, z: 1 }); await wait(500)
+    await nobodys("stone", "at turn 0.96")
     await settle({ turn: 0, z: 1 })
     await nobodys("trunk", "at the start")
     const [x, y] = parts()[2]
