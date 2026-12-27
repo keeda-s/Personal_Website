@@ -1,14 +1,14 @@
 // Every sea test runs in exactly one of the files that `npm run test:sky` runs side by side (sea-part.mjs). Asked of the
-// files themselves, from outside: a part that has lost its import, or its place in the script, can't speak up for itself.
+// files themselves, from outside: a part that has lost its import, or is gone, can't speak up for itself.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const files = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts["test:sky"].split(" ").filter((a) => a.startsWith("test/sea-life"));
+const files = readdirSync(new URL(".", import.meta.url)).filter((f) => /^sea-life-.+\.test\.mjs$/.test(f)).map((f) => `test/${f}`);
 const asked = (list) => {
   const env = { ...process.env, SEA_LIST: list };
   delete env.NODE_TEST_CONTEXT;                     // the parent runner's: what is started here is not part of its run
