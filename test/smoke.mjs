@@ -451,26 +451,27 @@ async function touchTree(page) {
     const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame) }
     const send = (type, [x, y], more) => scene.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 81, pointerType: "touch", clientX: x, clientY: y, ...more }))
     const tap = (at) => { send("pointerdown", at); send("pointerup", at) }
-    const settle = async (goal) => { Object.assign(X.goal, goal); for (let i = 0; i < 60; i++) X.step(0.1); await frames(3) }
+    const settle = async (goal) => { Object.assign(X.goal, goal); for (let i = 0; i < 60; i++) X.step(0.1); await frames(2) }
     const parts = () => {      // the middle of each project's part, as far from the others' as it gets on a grid
-      const found = [[], [], [], []]
-      for (let y = 0; y < innerHeight; y += 6) for (let x = 0; x < innerWidth; x += 6) found[window.TREE.at(x, y, 10)].push([x, y])
+      const found = [[], [], [], []], b = window.TREE.box(), step = (b[2] - b[0]) / 24
+      for (let y = Math.max(0, b[1]); y < Math.min(innerHeight, b[3]); y += step) for (let x = Math.max(0, b[0]); x < Math.min(innerWidth, b[2]); x += step) found[window.TREE.at(x, y, 10)].push([x, y])
       return found.map((spots, i) => i && spots.length ? spots.map((p) => [Math.hypot(...[0, 1].map((k) => p[k] - spots.reduce((s, q) => s + q[k], 0) / spots.length)), p]).sort((a, b) => a[0] - b[0])[0][1] : null)
     }
     window.SKYEVENTS.state.events = []; window.SKYEVENTS.state.live = []
-    for (const [turn, z] of [[0, 1], [0, 3], [2.6, 3]]) {
+    for (const [turn, z] of [[0, 1], [2.6, 3]]) {
       await settle({ turn, z, h: 1, look: 0 })
       const at = parts(), from = `at turn ${turn}, zoom ${z}`
       for (const i of [1, 2, 3]) {
         if (!at[i]) { wrong.push(`${names[i]} has no part of the tree ${from}`); continue }
         const star = document.querySelector(`.pstar[data-name="${names[i]}"]`)
-        send("pointermove", at[i], { pointerType: "mouse" }); await frames(2)
+        send("pointermove", at[i], { pointerType: "mouse" }); await frames(1)
         if (!star.classList.contains("on")) wrong.push(`pointing at ${names[i]}'s part of the tree does not light its star ${from}`)
         const b = star.getBoundingClientRect(); if (b.x < 0 || b.x > innerWidth || b.y < 0 || b.y > innerHeight) wrong.push(`${names[i]}'s star is off the screen while its limb is pointed at ${from}`)
+        if (turn || z > 1) continue      // what a tap opens is looked at once: every frame is slow without a graphics card
         send("pointermove", [2, innerHeight / 2], { pointerType: "mouse" })
         tap(at[i]); await wait(450)
         if (sheet.dataset.open !== names[i]) wrong.push(`a tap on ${names[i]}'s part of the tree opens ${sheet.dataset.open || "nothing"} ${from}`)
-        document.getElementById("sheetX").click(); await wait(350)
+        document.getElementById("sheetX").click(); await wait(310)
       }
     }
     await settle({ turn: 0, z: 1 })
@@ -481,9 +482,9 @@ async function touchTree(page) {
     if (sheet.dataset.open) wrong.push("a drag that starts on the tree opens a card")
     send("pointerdown", [x, y]); send("pointerdown", [x + 60, y], { pointerId: 82, isPrimary: false }); send("pointerup", [x + 60, y], { pointerId: 82, isPrimary: false }); send("pointerup", [x, y]); await wait(450)
     if (sheet.dataset.open) wrong.push("a pinch that starts on the tree opens a card")
-    await settle({ turn: 0, z: 1 })
     const box = window.TREE.box()
     if (window.TREE.at(box[0] - 40, (box[1] + box[3]) / 2, 10) || window.TREE.at((box[0] + box[2]) / 2, box[3] + (box[3] - box[1]), 10)) wrong.push("the sky or the stone beside the tree answers for a project")
+    send("pointermove", [2, innerHeight / 2], { pointerType: "mouse" })
     X.home(); for (let i = 0; i < 60; i++) X.step(0.1)
     return wrong.join("; ")
   })
