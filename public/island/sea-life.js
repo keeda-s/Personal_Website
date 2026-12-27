@@ -578,6 +578,10 @@ float growthAt(vec2 P){ float d = seaRim(P);
     // out in the blue: barracuda, long and silver with dark bars, turning together in a slow wheel
     barracuda: { len: 0.5, bend: 0.1, speed: 0.2, mesh: { h: 0.07, thick: 0.6, fork: 0.12, tail: 0.09, dorsal: 0.03, blunt: 0.5,
       col: (s, up, part) => part ? [0.2, 0.24, 0.26] : mix3(shade([0.6, 0.68, 0.72], up), [0.16, 0.2, 0.24], up > -0.2 && Math.sin(s * 46) > 0.55 ? 0.6 : 0) } },
+    // batfish: tall silver discs with two dark bars, long fins above and below. The friendliest fish on a reef: they
+    // come up to a diver, hang in front of the mask and follow wherever the diver goes
+    bat: { len: 0.34, bend: 0.1, speed: 0.3, mesh: { h: 0.4, thick: 0.2, fork: 0, tail: 0.2, dorsal: 0.3, blunt: 0.62,
+      col: (s, up, part) => part === 2 ? [0.24, 0.22, 0.16] : part ? mix3([0.8, 0.8, 0.7], [0.2, 0.19, 0.15], Math.abs(up) > 0.75 ? 0.8 : 0) : (s > 0.09 && s < 0.16) || (s > 0.27 && s < 0.36) ? [0.15, 0.14, 0.14] : shade([0.95, 0.95, 0.88], up * 0.6) } },
     // pilot fish: banded, and never far from the whale shark's chin
     pilot: { len: 0.24, bend: 0.14, speed: 0.4, mesh: { h: 0.12, thick: 0.5, fork: 0.12, tail: 0.13, dorsal: 0.04, col: (s, up, part) => Math.sin(s * 30 + 0.6) > 0.1 ? [0.08, 0.1, 0.16] : [0.78, 0.84, 0.9] } },
     parrot: { len: 0.34, bend: 0.12, speed: 0.13, mesh: { h: 0.2, thick: 0.5, fork: 0.02, tail: 0.15, dorsal: 0.05, blunt: 0.6,
@@ -746,12 +750,20 @@ void main(){
   const WALL = [[-2.6, 13.3, 0.46], [-0.4, 13.6, 0.52], [1.8, 13.4, 0.42], [3.8, 13.2, 0.4], [-6.6, 14.2, 0.5], [-9.6, 10.6, 0.48], [-9.9, 7.6, 0.44], [-8.6, 5.6, 0.4]];
   // where the fusiliers run: round and round along the drop-off, out along its lip and back a little deeper
   const STREAM = SHOAL ? Array.from({ length: 16 }, (q, k) => rimAt(-k / 16 * 6.28, 1.1 + 0.5 * Math.sin(k * 2.4))) : [[4.4, 14.1], [1, 14.3], [-2, 14.2], [-5.4, 14.1], [-8.6, 12.4], [-9.6, 9.6], [-9.8, 7], [-10.8, 6.2], [-11.2, 9.6], [-9.8, 13.6], [-4.6, 16], [1, 16.1], [5, 15.4]];
-  const heads = [], spots = [], threshers = [], locals = [], jellies = [], meshes = {}, lawns = [], tufts = [], eels = [], rays = [], stream = [], wheel = [], pilots = [];
+  const heads = [], spots = [], threshers = [], locals = [], jellies = [], meshes = {}, lawns = [], tufts = [], eels = [], rays = [], stream = [], wheel = [], pilots = [], pals = [];
   let turtle = null, manta = null, nextTurtle = 0, nextManta = 0, nextThresher = 0, station = null, gl = null, U = null, born = 0, fade = 0;
 
   // where the threshers go round: off the shoal's edge, front left. c: the middle of their round; out: straight away
   // from the shoal there
-  const THRESH = (() => { const an = 3.75, c = rimAt(an, 1.9), o = rimAt(an, 2.9), out = norm([o[0] - c[0], 0, o[1] - c[1]]); return { an, c, out: [out[0], out[2]] }; })();
+  const THRESH = (() => {
+    if (!SHOAL) { const out = norm([BLUE.x - ISLE.x, 0, BLUE.z - ISLE.z]); return { an: 0, c: [BLUE.x, BLUE.z], out: [out[0], out[2]] }; }   // the sea as it is live: in from the open sea, round the blue water off the drop-off
+    const an = 3.75, c = rimAt(an, 1.9), o = rimAt(an, 2.9), out = norm([o[0] - c[0], 0, o[1] - c[1]]); return { an, c, out: [out[0], out[2]] };
+  })();
+  // What came to the live sea later (threshers, batfish) throws its own dice, so that everything older than it
+  // still does exactly what it did: the tests of the older animals are seeded on Math.random.
+  const R2 = rng(4177), rnd = SHOAL ? Math.random : R2;
+  const TREE_AT = { x: -3.9, z: 9.7 }, PALHOME = SHOAL ? { x: -7.0, z: 7.0, y: -0.75 } : { x: -7.2, z: 8.2, y: -2.2 };
+  let palSince = 0, palLeft = -99;
   function resident(h, kind) {
     const K = KINDS[kind], an = Math.random() * 6.28, d = Math.random() * h.r * 0.5;
     const off = h.ledge ? 0.35 * h.r : 0;                                    // a shelf's fish keep to the part that stands out of the wall
@@ -832,6 +844,7 @@ void main(){
       jobs.push(() => lawns.push(buildRim(2399, 235, 305, 1.2)));                  // and the front of the wall once more    // front left first: where the page opens
     } else for (let s = 0; s < 2; s++) jobs.push(() => lawns.push(buildCrust(s, 733 + s, 10, 170), buildCrust(s, 977 + s, s ? -50 : 130, s ? 50 : 230)));
     jobs.push(() => wider());
+    if (!SHOAL) jobs.push(() => lawns.push(buildFinds()));      // sea stars, giant clams and anemones with their clownfish, in the sea as it is live too; last, so nothing before it is shuffled
     const idle = (f) => setTimeout(f, 50);
     const next = () => { const j = jobs.shift(); if (!j) return; try { j(); } catch (e) { console.warn("reef", e); return; } idle(next); };
     SL.rush = () => { while (jobs.length) jobs.shift()(); };          // all of it at once: for tests
@@ -985,9 +998,10 @@ void main(){
 
   SL.step = function (dt, now, env) {
     T = now;
-    if (!born) { born = now; nextTurtle = now + (ctx.params.has("turtle") ? 0.5 : rand(25, 60)); nextManta = now + (ctx.params.has("manta") ? 0.5 : rand(140, 300)); if (SHOAL) nextThresher = now + (ctx.params.has("thresher") ? 0.5 : rand(35, 80)); }
+    if (!born) { born = now; nextTurtle = now + (ctx.params.has("turtle") ? 0.5 : rand(25, 60)); nextManta = now + (ctx.params.has("manta") ? 0.5 : rand(140, 300)); nextThresher = now + (ctx.params.has("thresher") ? 0.5 : SHOAL ? rand(35, 80) : 60 + R2() * 90); }
     fade = Math.min(1, (now - born) / 2.5);
     const quiet = Math.max(env.night > 0.62 ? 1 : 0, env.storm > 0.35 ? 1 : 0);   // night and storms send the small fish into the coral
+    const diver = window.EXPLORE && EXPLORE.h < -0.25 && !quiet ? { x: EXPLORE.x, y: EXPLORE.h, z: EXPLORE.z } : null;      // the visitor, when under water (explore.js)
     // coral heads notice trouble: a ripple from the cursor, or something big swimming close
     const big = env.threats.slice(); if (turtle) big.push(turtle); if (manta) big.push(manta);
     for (const h of heads.concat(spots)) {
@@ -1023,6 +1037,12 @@ void main(){
       const hiding = quiet || (now > f.fearAt && now < f.fearUntil);
       let sp = K.speed;
       if (hiding) { f.tx = f.hide[0]; f.ty = f.hide[1]; f.tz = f.hide[2]; sp = quiet ? 0.12 : 0.55; f.next = 0; }
+      else if (f.kind === "clown" && diver && Math.hypot(diver.x - f.home[0], diver.y - f.home[1], diver.z - f.home[2]) < 8) {
+        // a clownfish does not hide from a diver, it sees them off: out from the anemone straight at the stranger, back, and out again
+        const dx = diver.x - f.home[0], dy = diver.y - f.home[1], dz = diver.z - f.home[2], d = Math.hypot(dx, dy, dz);
+        const out = Math.sin(now * 2.1 + f.home[0] * 5 + f.len * 200) > 0.2 ? Math.min(0.7, Math.max(0.12, d - 0.5)) : 0.1;
+        f.tx = f.home[0] + dx / d * out; f.ty = f.home[1] + 0.06 + dy / d * out * 0.6; f.tz = f.home[2] + dz / d * out; sp = 0.45; f.next = 0; f.bold = out;
+      }
       else if (now > f.next) {
         const an = Math.random() * 6.28, d = Math.sqrt(Math.random()) * h.r * K.range;
         f.tx = f.home[0] + Math.cos(an) * d; f.tz = f.home[2] + Math.sin(an) * d * 0.7; f.ty = f.home[1] + rand(K.h[0], K.h[1]);
@@ -1085,25 +1105,59 @@ void main(){
     }
     // Thresher sharks live far down in the dark and come up the wall to the edge of a shoal to be cleaned by its small
     // fish: one or two rise out of the blue, go slowly round and round off the edge a few times, and sink away again.
-    if (SHOAL && !threshers.length && now > nextThresher && calm) {
-      const inView = ctx.params.has("thresher"), dir = Math.random() < 0.5 ? -1 : 1, left = rand(2.2, 3.6) * 6.28;
-      for (let k = 0, n = Math.random() < 0.4 ? 2 : 1; k < n; k++)
-        threshers.push({ x: THRESH.c[0] + THRESH.out[0] * (5 + k * 2), z: THRESH.c[1] + THRESH.out[1] * (5 + k * 2) - 3 - k * 2, y: (inView ? -6 : -15) - k * 3, hx: 0, hz: 1, len: rand(1.15, 1.4), ph: rand(0, 6), a: 0, dir, left, state: "rise", pitch: 0, speed: 0.36 });
+    // In the sea as it is live there is no wall to come up: there one or two come in from the open sea, deep, go
+    // round the blue water off the drop-off where the barracuda turn, and go out the way they came.
+    if (!threshers.length && now > nextThresher && calm) {
+      const inView = ctx.params.has("thresher"), dir = rnd() < 0.5 ? -1 : 1, left = (2.2 + rnd() * 1.4) * 6.28;
+      for (let k = 0, n = rnd() < 0.4 ? 2 : 1; k < n; k++) {
+        const t = { hx: 0, hz: 1, len: 1.15 + rnd() * 0.25, ph: rnd() * 6, a: 0, dir, left, state: "rise", pitch: 0, speed: 0.36 };
+        if (SHOAL) Object.assign(t, { x: THRESH.c[0] + THRESH.out[0] * (5 + k * 2), z: THRESH.c[1] + THRESH.out[1] * (5 + k * 2) - 3 - k * 2, y: (inView ? -6 : -15) - k * 3 });
+        else Object.assign(t, { x: THRESH.c[0] + THRESH.out[0] * ((inView ? 7 : 17) + k * 2.5), z: THRESH.c[1] + THRESH.out[1] * ((inView ? 7 : 17) + k * 2.5), y: -4.6 - k * 0.5, hx: -THRESH.out[0], hz: -THRESH.out[1], vis: 0 });
+        threshers.push(t);
+      }
       nextThresher = 1e9;
     }
     for (const t of threshers) {
-      const at = (a) => rimAt(THRESH.an + 0.36 * Math.cos(a), 1.9 + 0.7 * Math.sin(a));        // a long round that keeps to the line of the edge
-      let p = at(t.a + t.dir * 0.5), ty = -2.5 + 0.25 * Math.sin(now * 0.31 + t.ph);
-      if (t.state === "rise") { if (t.y > -3.2 && Math.hypot(p[0] - t.x, p[1] - t.z) < 1.2) t.state = "round"; else if (t.y < -6) p = [t.x + t.hx, t.z + t.hz]; }     // up first, then in
+      const at = (a) => SHOAL ? rimAt(THRESH.an + 0.36 * Math.cos(a), 1.9 + 0.7 * Math.sin(a)) : [THRESH.c[0] + 2.7 * Math.cos(a), THRESH.c[1] + 2.1 * Math.sin(a)];        // a long round that keeps to the line of the edge
+      const level = SHOAL ? -2.5 : -3.1;
+      let p = at(t.a + t.dir * 0.5), ty = level + 0.25 * Math.sin(now * 0.31 + t.ph);
+      if (t.state === "rise") { if (t.y > level - 0.7 && Math.hypot(p[0] - t.x, p[1] - t.z) < 1.2) t.state = "round"; else if (SHOAL && t.y < -6) p = [t.x + t.hx, t.z + t.hz]; }     // up first, then in
       if (t.state === "round") { const w = t.speed / 2 * dt; t.a += t.dir * w; t.left -= w; if (t.left < 0 || !calm) t.state = "sink"; }
-      if (t.state === "sink") { p = [THRESH.c[0] + THRESH.out[0] * 12, THRESH.c[1] + THRESH.out[1] * 12 + 5]; ty = -20; }
+      if (t.state === "sink") { if (SHOAL) { p = [THRESH.c[0] + THRESH.out[0] * 12, THRESH.c[1] + THRESH.out[1] * 12 + 5]; ty = -20; } else { p = [THRESH.c[0] + THRESH.out[0] * 30, THRESH.c[1] + THRESH.out[1] * 30]; ty = -4.6; } }
       steer(t, p[0], p[1], 0.6, dt);
       const y0 = t.y; t.x += t.hx * t.speed * dt; t.z += t.hz * t.speed * dt;
-      { const d = rimOut(t.x, t.z); if (d < 1.15) { const ox = t.x - RIM.x, oz = t.z - RIM.z, l = Math.hypot(ox, oz); t.x += ox / l * (1.15 - d); t.z += oz / l * (1.15 - d); } }     // never in over the wall: its tail needs the room
+      if (SHOAL) { const d = rimOut(t.x, t.z); if (d < 1.15) { const ox = t.x - RIM.x, oz = t.z - RIM.z, l = Math.hypot(ox, oz); t.x += ox / l * (1.15 - d); t.z += oz / l * (1.15 - d); } }     // never in over the wall: its tail needs the room
+      else t.vis = clamp((19 - Math.hypot(t.x - THRESH.c[0], t.z - THRESH.c[1])) / 4, 0, 1);                     // out of the far blue and back into it
       t.y += clamp(ty - t.y, -0.3 * dt, 0.4 * dt); t.y = Math.max(t.y, MAP.floor(t.x, t.z) + 0.7);
       t.pitch += (clamp((y0 - t.y) / dt * 1.6, -0.5, 0.5) - t.pitch) * Math.min(1, dt); t.ph += dt * 2.3;
     }
-    if (threshers.length && threshers.every((t) => t.state === "sink" && t.y < -14)) { threshers.length = 0; nextThresher = now + rand(200, 400); }
+    if (threshers.length && threshers.every((t) => t.state === "sink" && (SHOAL ? t.y < -14 : t.vis <= 0))) { threshers.length = 0; nextThresher = now + 200 + rnd() * 200; }
+    // Batfish. Left alone, three of them hang together in mid water. A diver they cannot leave alone: once the
+    // visitor has been under for a few seconds they come over, hang in front of the mask, a little to each side,
+    // looking, and go wherever the visitor goes. A ring on the water (a tap, a click) sends them off for a moment;
+    // then they are back. When the visitor leaves the water they go home.
+    if (!pals.length) for (let k = 0; k < 3; k++) pals.push({ kind: "bat", k, x: PALHOME.x + (k - 1) * 0.5, z: PALHOME.z + (k % 2) * 0.4, y: PALHOME.y, hx: 1, hz: 0, len: KINDS.bat.len * (0.85 + R2() * 0.3), ph: R2() * 6, a: R2() * 6.28, speed: 0, flee: 0, fx: 0, fz: 0 });
+    if (diver) { if (!palSince) palSince = now; palLeft = now; } else if (now - palLeft > 4) palSince = 0;
+    const keen = !!(diver && palSince && now - palSince > 2.5);
+    for (const f of pals) {
+      const K = KINDS.bat, turn = now * 0.35 + f.a; let tx, ty, tz;
+      if (keen) {
+        let dx = TREE_AT.x - diver.x, dz = TREE_AT.z - diver.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;      // in front of the visitor is towards the tree
+        const ahead = 1.55 + 0.3 * f.k + 0.25 * Math.sin(turn * 0.7), side = (f.k - 1) * 0.5 + 0.3 * Math.sin(turn);
+        tx = diver.x + dx * ahead - dz * side; tz = diver.z + dz * ahead + dx * side; ty = diver.y - 0.05 + 0.18 * Math.sin(turn * 1.3 + f.k);
+      } else { tx = PALHOME.x + 0.9 * Math.cos(now * 0.12 + f.a); tz = PALHOME.z + 0.6 * Math.sin(now * 0.12 + f.a); ty = PALHOME.y + 0.15 * Math.sin(turn); }
+      const fear = scared ? (Math.hypot(f.x - scared[0], f.z - scared[1]) < 0.6 ? [f.x - scared[0], f.z - scared[1]] : [0, 0]) : ctx.fear(f.x, f.z, now), fl = Math.hypot(fear[0], fear[1]);
+      if (fl > 0.1) { f.flee = now + 1.2; f.fx = fear[0] / fl; f.fz = fear[1] / fl; }
+      const off = now < f.flee; if (off) { tx = f.x + f.fx * 2; tz = f.z + f.fz * 2; }
+      const d = Math.hypot(tx - f.x, tz - f.z);
+      f.speed += ((off ? 1.1 : Math.min(keen ? 0.85 : 0.22, d * 0.9)) - f.speed) * Math.min(1, dt * 2);
+      if (d > 0.12) steer(f, tx, tz, off ? 5 : 2.2, dt); else if (keen) steer(f, diver.x, diver.z, 1.5, dt);      // there: it turns to look at you
+      f.x += f.hx * f.speed * dt; f.z += f.hz * f.speed * dt;
+      MAP.wall().clear(f, 0.45);
+      f.y += clamp(ty - f.y, -0.5 * dt, 0.5 * dt);
+      f.y = Math.max(clearOf(f, 0.1, K.below * f.len + 0.03, 0.4), aboveSand(f, K), Math.min(-0.2 - 0.45 * f.len, f.y));
+      f.near = keen && d < 0.5; f.ph += dt * (2 + f.speed * 9);
+    }
     // garden eels: up out of the sand, all facing the current and swaying; anything big coming near and they are
     // gone down their holes, the nearest first, and they take their time coming back up
     if (window.EXPLORE && EXPLORE.h < 0) big.push({ x: EXPLORE.x, z: EXPLORE.z, reach: 2.2 });
@@ -1258,6 +1312,7 @@ void main(){
     if (turtle) add(turtle, "turtle", 0, [turtle.flap, turtle.ph, 0, turtle.pitch], 1, 30);
     if (manta) add(manta, "manta", 0, [0.17, manta.ph, 0, 0], 1, 30);
     for (const t of threshers) add(t, "thresher", 0.05, [0, 0, 0, t.pitch], 0, 45);
+    for (const f of pals) add(f, "bat", KINDS.bat.bend, [0, 0, 0, 0], 0.7, 30);
     if (look[2] > 0.01) for (const [a, name, bend, anim, sh] of all) if (sh) body(a, name, bend, anim, sh, look);
     gl.enable(gl.DEPTH_TEST);
     for (const [a, name, bend, anim] of all) body(a, name, bend, anim, 0, look);
@@ -1274,5 +1329,6 @@ void main(){
   // the soft light each jelly gives off, for the page's phosphorescence layer: [x, z, size, brightness]
   SL.lights = function () { return jellies.map((j) => [j.x, j.z, j.len, j.vis * (0.55 + 0.25 * Math.sin(j.ph))]); };
   SL.show = function (what, now) { if (what === "turtle" && !turtle) startTurtle(now, true); if (what === "manta" && !manta) startManta(now, true); };
-  SL.debug = () => ({ get shader() { return VERT(); }, kinds: KINDS, heads, lawns, spots, threshers, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
+  let scared = null;                                  // tests: a ring on the water here, as the page's ctx.fear would tell of one
+  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();

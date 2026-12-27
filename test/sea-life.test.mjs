@@ -30,7 +30,7 @@ function sea(seed, query = "", real = false) {
   if (real) SL.map.wall(DIST || (DIST = stoneDist()));          // the true stones, before anything is grown on them
   SL.init(gl, { HZ: 0.5911, F: 2.2, A: 1928 / 1072, small: false, params: new URLSearchParams(query), fear: () => [0, 0], ring() {} });
   SL.rush();
-  return { SL, done: () => (Math.random = random) };
+  return { SL, window, done: () => (Math.random = random) };
 }
 // the coral heads an animal's middle is over, other than the one it has come to
 const under = (SL, a, but) => SL.debug().heads.filter((h) => h !== but && Math.hypot(h.x - a.x, h.z - a.z) < h.r);
@@ -286,8 +286,8 @@ test("on the shoal, seen from the air, coral out past the edge fades with the wa
   for (let k = 0; k < 40; k++) { const p = SL.map.rim.at(k / 40 * 6.283, 0.5); assert.ok(fade(p[0], p[1]) < 0.01 && SL.map.floor(p[0], p[1]) < -4, "half a metre out past the edge, over the drop, nothing shows"); }
 });
 
-test("thresher sharks come up out of the deep to the shoal's edge, go round off it and sink away; only on the shoal", () => {
-  { const { SL, done } = sea(7, "thresher"); assert.ok(Array.isArray(SL.debug().threshers), "the sea keeps a list of its threshers (debug().threshers)"); for (let now = 0.05; now < 120; now += 0.05) SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] }); done(); assert.equal(SL.debug().threshers.length, 0, "none in the sea as it is live"); }
+test("thresher sharks come up out of the deep to the shoal's edge, go round off it and sink away", () => {
+  { const { SL, done } = sea(7, "shoal"); done(); assert.ok(Array.isArray(SL.debug().threshers), "the sea keeps a list of its threshers (debug().threshers)"); }
   const { SL, done } = sea(7, "shoal&thresher");
   let seen = 0, round = 0, top = -99, gone = 0;
   for (let now = 0.05; now < 400 && !gone; now += 0.05) {
@@ -304,4 +304,90 @@ test("thresher sharks come up out of the deep to the shoal's edge, go round off 
   assert.ok(seen > 500 && round > 500, "they came and went round");
   assert.ok(top > -3.2, "up to the edge");
   assert.ok(gone > 0, "and sank away again");
+});
+
+// ---------- more animals, and animals that mind the visitor (issue 154) ----------
+const STILL = { night: 0, storm: 0, busy: false, whale: null, threats: [] };
+
+test("in the sea as it is live, thresher sharks come in from the open sea, go round the blue water off the drop-off and leave again", () => {
+  const { SL, done } = sea(7, "thresher", true);
+  const BLUE = [-8.7, 14.6];
+  let seen = 0, round = 0, gone = 0, far = 0;
+  for (let now = 0.05; now < 700 && !gone; now += 0.05) {
+    SL.step(0.05, now, STILL);
+    const T = SL.debug().threshers; if (seen && !T.length) gone = now;
+    for (const t of T) {
+      seen++; if (t.state === "round") { round++; far = Math.max(far, Math.hypot(t.x - BLUE[0], t.z - BLUE[1])); }
+      if (t.vis < 0.5) continue;
+      for (const k of [-0.5, 0, 0.5, 1.2]) { const q = { x: t.x - t.hx * t.len * k, y: t.y, z: t.z - t.hz * t.len * k };      // nose, middle, tail root, tail tip
+        assert.ok(t.y - 0.3 * t.len > SL.map.floor(q.x, q.z), `a thresher in the sand at ${now.toFixed(1)} s`); assert.ok(!inStone(SL, q, 0.01), `a thresher in a stone at ${now.toFixed(1)} s`); }
+      assert.ok(t.y < -2.4 && t.y > -5.6, `a shark of deep water keeps deep, not at ${t.y.toFixed(2)}`);
+    }
+  }
+  done();
+  assert.ok(seen > 500 && round > 500, `they came (${seen}) and went round (${round})`);
+  assert.ok(far < 4.5, `round the blue water, never further than ${far.toFixed(1)} from its middle`);
+  assert.ok(gone > 0, "and went back out to sea");
+});
+
+test("batfish keep to themselves until the visitor dives; then they come over, hang in front of the mask and follow; they go home when the visitor leaves", () => {
+  for (const query of ["", "shoal"]) {
+    const { SL, window, done } = sea(9, query, true);
+    const tree = [-3.9, 9.7], foot = (f) => Math.max(SL.map.floor(f.x, f.z), SL.map.floor(f.x + f.hx * f.len * 0.5, f.z + f.hz * f.len * 0.5), SL.map.floor(f.x - f.hx * f.len * 0.5, f.z - f.hz * f.len * 0.5));
+    const eyeAt = (x, z, h) => Object.assign(window.EXPLORE, { x, z, h });
+    const run = (from, to, each) => { for (let now = from + 0.05; now < to; now += 0.05) { SL.step(0.05, now, STILL); for (const f of SL.debug().pals) {
+      assert.ok(f.y - 0.6 * f.len * 0.4 > foot(f) - 0.02, `${query || "live"}: a batfish in the sand at ${now.toFixed(1)} s`);
+      for (const q of ends(f)) assert.ok(!inStone(SL, q, 0.01), `${query || "live"}: a batfish in a stone at ${now.toFixed(1)} s`);
+      assert.ok(f.y < -0.2, "and under the water");
+      if (each) each(f, now); } } };
+    const from = (f) => Math.hypot(f.x - window.EXPLORE.x, f.z - window.EXPLORE.z);
+    run(0, 30);
+    const pals = SL.debug().pals, home = pals.map((f) => [f.x, f.z]);
+    assert.equal(pals.length, 3, "three batfish");
+    eyeAt(0, 0, 1); assert.ok(pals.every((f) => from(f) > 5), `${query || "live"}: left alone they are off by themselves`);
+    // the visitor dives where the page opens
+    eyeAt(0, 0, -1.2); run(30, 60);
+    for (const f of pals) {
+      const d = from(f), ahead = ((f.x - 0) * (tree[0] - 0) + (f.z - 0) * (tree[1] - 0)) / Math.hypot(tree[0], tree[1]);
+      assert.ok(d < 3 && d > 0.8, `${query || "live"}: half a minute after the dive a batfish is ${d.toFixed(2)} from the visitor`);
+      assert.ok(ahead > 0.5, "in front, where it can be seen: on the tree's side of the eye");
+      assert.ok(Math.abs(f.y + 1.2) < 0.6, `at the mask's height, not at ${f.y.toFixed(2)}`);
+    }
+    // the visitor swims a quarter of the way round the island: they follow
+    for (let k = 1; k <= 60; k++) { const an = -1.19 - k / 60 * 1.2; eyeAt(tree[0] + 10.45 * Math.cos(an), tree[1] + 10.45 * Math.sin(an), -1.2); run(60 + (k - 1) * 0.5, 60 + k * 0.5); }
+    run(90, 110);
+    for (const f of pals) assert.ok(from(f) < 3.2, `${query || "live"}: they followed the visitor round (${from(f).toFixed(2)} away)`);
+    // a ring on the water sends one off for a moment, and it comes back
+    const shy = pals[0], was = [shy.x + 0.2, shy.z];
+    SL.debug().scare(was[0], was[1]); run(110, 111.2); assert.ok(Math.hypot(shy.x - was[0], shy.z - was[1]) > 0.8, `frightened, it darts off, away from the ring (${Math.hypot(shy.x - was[0], shy.z - was[1]).toFixed(2)})`);
+    SL.debug().scare(); run(111.2, 130); assert.ok(from(shy) < 3.2, "and is soon back");
+    // out of the water: home again
+    eyeAt(window.EXPLORE.x, window.EXPLORE.z, 1); run(130, 200);
+    pals.forEach((f, k) => assert.ok(Math.hypot(f.x - home[k][0], f.z - home[k][1]) < 2.5, `${query || "live"}: left alone again, a batfish is back where it lives`));
+    done();
+  }
+});
+
+test("a clownfish does not hide from the visitor: it dashes out from its anemone at them and back; left alone it stays home", () => {
+  for (const query of ["", "shoal"]) {
+    const { SL, window, done } = sea(4, query, true);
+    const clowns = SL.debug().locals.filter((f) => f.kind === "clown");
+    assert.ok(SL.debug().spots.length === 3 && clowns.length === 6, `${query || "live"}: three anemones, two clownfish each`);
+    const out = (f) => Math.hypot(f.x - f.home[0], f.y - f.home[1], f.z - f.home[2]);
+    let alone = 0; for (let now = 0.05; now < 40; now += 0.05) { SL.step(0.05, now, STILL); for (const f of clowns) alone = Math.max(alone, out(f)); }
+    // the visitor comes down close to one anemone
+    const a = clowns[0], h = a.home; Object.assign(window.EXPLORE, { x: h[0] - 2.2, z: h[2] - 2.2, h: h[1] + 0.4 });
+    let far = 0, near = 9, toward = 0;
+    for (let now = 40.05; now < 70; now += 0.05) {
+      SL.step(0.05, now, STILL);
+      for (const f of clowns) { assert.ok(f.y >= SL.map.floor(f.x, f.z), "never into the sand"); assert.ok(!inStone(SL, f, 0.01), "nor into the stone it lives by"); }
+      const o = out(a); far = Math.max(far, o); near = Math.min(near, o);
+      if (o > 0.4) toward = Math.max(toward, ((a.x - h[0]) * -2.2 + (a.z - h[2]) * -2.2) / (o * Math.hypot(2.2, 2.2)));
+    }
+    done();
+    assert.ok(alone < 0.45, `${query || "live"}: left alone it keeps within its anemone (${alone.toFixed(2)})`);
+    assert.ok(far > 0.5 && far < 0.95, `${query || "live"}: with the visitor near it dashes ${far.toFixed(2)} out, further than it ever goes alone, but not away`);
+    assert.ok(near < 0.25, "and back to the anemone between dashes");
+    assert.ok(toward > 0.8, `straight at the visitor (${toward.toFixed(2)})`);
+  }
 });
