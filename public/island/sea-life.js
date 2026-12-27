@@ -509,8 +509,8 @@ float growthAt(vec2 P){ float d = seaRim(P);
     CLAMS.forEach(([s, deg, r, col]) => { const c = atFoot(s, deg, 0.55); clam(g, R, [c[0], c[1] - r * 0.12, c[2]], r, col); });
     NEMS.forEach(([s, deg, r, col]) => {
       const c = atFoot(s, deg, 0.7); anemone(g, R, c, r, col);
-      const spot = { x: c[0], z: c[2], r: r * 0.9, top: c[1] + r * 0.95, cur: s ? 1 : -1, scareAt: rand(20, 60), kind: "spot" };
-      spots.push(spot); for (let k = 0; k < 2; k++) locals.push(resident(spot, "clown"));
+      const spot = { x: c[0], z: c[2], r: r * 0.9, top: c[1] + r * 0.95, cur: s ? 1 : -1, scareAt: 20 + rnd() * 40, kind: "spot", R: rnd };
+      spots.push(spot); for (let k = 0; k < 2; k++) locals.push(resident(spot, "clown", rnd));
     });
     return { x: ISLE.x, z: ISLE.z, r: 9, buf: g.upload(gl), t0: 0 };
   }
@@ -759,16 +759,29 @@ void main(){
     if (!SHOAL) { const out = norm([BLUE.x - ISLE.x, 0, BLUE.z - ISLE.z]); return { an: 0, c: [BLUE.x, BLUE.z], out: [out[0], out[2]] }; }   // the sea as it is live: in from the open sea, round the blue water off the drop-off
     const an = 3.75, c = rimAt(an, 1.9), o = rimAt(an, 2.9), out = norm([o[0] - c[0], 0, o[1] - c[1]]); return { an, c, out: [out[0], out[2]] };
   })();
-  // What came to the live sea later (threshers, batfish) throws its own dice, so that everything older than it
-  // still does exactly what it did: the tests of the older animals are seeded on Math.random.
+  // What came to the live sea later (threshers, batfish, the anemones and their clownfish) throws its own dice, so
+  // that everything older than it still does exactly what it did: the older animals are seeded on Math.random.
+  // A group of residents carries its dice with it (h.R on its home, f.R on each fish), and everything that is
+  // ever rolled for it, when it is made, when it wanders and when it takes fright, is rolled with those.
   const R2 = rng(4177), rnd = SHOAL ? Math.random : R2;
   const TREE_AT = { x: -3.9, z: 9.7 }, PALHOME = SHOAL ? { x: -7.0, z: 7.0, y: -0.75 } : { x: -7.2, z: 8.2, y: -2.2 };
   let palSince = 0, palLeft = -99;
-  function resident(h, kind) {
-    const K = KINDS[kind], an = Math.random() * 6.28, d = Math.random() * h.r * 0.5;
+  // are the stones between a swimmer and where it wants to be, at its own depth?
+  function stonesBetween(f, tx, tz) {
+    const W = MAP.wall();
+    for (let k = 1; k < 10; k++) {
+      const x = f.x + (tx - f.x) * k / 10, z = f.z + (tz - f.z) * k / 10;
+      for (let s = 0; s < W.stones.length; s++) { const S = W.stones[s]; if (Math.hypot(x - S.cx, z - S.cz) < W.radius(s, Math.atan2(z - S.cz, x - S.cx), f.y) + 0.5) return true; }
+    }
+    return false;
+  }
+  function resident(h, kind, R) {
+    R = R || Math.random;
+    const rand = (a, b) => a + R() * (b - a);
+    const K = KINDS[kind], an = R() * 6.28, d = R() * h.r * 0.5;
     const off = h.ledge ? 0.35 * h.r : 0;                                    // a shelf's fish keep to the part that stands out of the wall
     const home = h.stag && kind === "chromis" ? h.stag : [h.x + (off && h.ledge[0] * off), h.top, h.z + (off && h.ledge[1] * off)];
-    return { kind, h, home, len: K.len * rand(0.8, 1.15), x: home[0], y: home[1], z: home[2], vx: 0, vy: 0, vz: 0, hx: h.cur, hz: 0,
+    return { kind, h, home, R, len: K.len * rand(0.8, 1.15), x: home[0], y: home[1], z: home[2], vx: 0, vy: 0, vz: 0, hx: h.cur, hz: 0,
       tx: home[0], ty: home[1] + 0.1, tz: home[2], next: 0, ph: rand(0, 6.28), fearAt: 1e9, fearUntil: 0, vis: 0,
       hide: [home[0] + Math.cos(an) * d * 0.5, home[1] - 0.1, home[2] + Math.sin(an) * d * 0.4] };
   }
@@ -1009,7 +1022,7 @@ void main(){
       let scare = 0;
       const f = ctx.fear(h.x, h.z, now); if (Math.hypot(f[0], f[1]) > 0.12) scare = 1;
       for (const t of env.threats) if (Math.hypot(t.x - h.x, (t.z - h.z) * 1.4) < (t.reach || 1.3)) scare = 1;
-      if (now > h.scareAt) { scare = 1; h.scareAt = now + rand(50, 120); }        // and now and then they all drop for no reason anyone can see
+      if (now > h.scareAt) { scare = 1; h.scareAt = now + 50 + (h.R || Math.random)() * 70; }        // and now and then they all drop for no reason anyone can see
       h.scare = scare;
     }
     for (const f of locals) {
@@ -1032,8 +1045,8 @@ void main(){
         f.ph += dt * (2.5 + v * 30);
         continue;
       }
-      const h = f.h;
-      if (h.scare && now > f.fearUntil) { f.fearAt = now + rand(0, 0.3); f.fearUntil = f.fearAt + rand(3, 7); }
+      const h = f.h, R = f.R || Math.random, roll = (a, b) => a + R() * (b - a);      // its own group's dice
+      if (h.scare && now > f.fearUntil) { f.fearAt = now + roll(0, 0.3); f.fearUntil = f.fearAt + roll(3, 7); }
       const hiding = quiet || (now > f.fearAt && now < f.fearUntil);
       let sp = K.speed;
       if (hiding) { f.tx = f.hide[0]; f.ty = f.hide[1]; f.tz = f.hide[2]; sp = quiet ? 0.12 : 0.55; f.next = 0; }
@@ -1044,9 +1057,9 @@ void main(){
         f.tx = f.home[0] + dx / d * out; f.ty = f.home[1] + 0.06 + dy / d * out * 0.6; f.tz = f.home[2] + dz / d * out; sp = 0.45; f.next = 0; f.bold = out;
       }
       else if (now > f.next) {
-        const an = Math.random() * 6.28, d = Math.sqrt(Math.random()) * h.r * K.range;
-        f.tx = f.home[0] + Math.cos(an) * d; f.tz = f.home[2] + Math.sin(an) * d * 0.7; f.ty = f.home[1] + rand(K.h[0], K.h[1]);
-        f.next = now + rand(1.5, 5);
+        const an = R() * 6.28, d = Math.sqrt(R()) * h.r * K.range;
+        f.tx = f.home[0] + Math.cos(an) * d; f.tz = f.home[2] + Math.sin(an) * d * 0.7; f.ty = f.home[1] + roll(K.h[0], K.h[1]);
+        f.next = now + roll(1.5, 5);
       }
       const dx = f.tx - f.x, dy = f.ty - f.y, dz = f.tz - f.z, d = Math.hypot(dx, dy, dz) || 1e-3, want = Math.min(sp, d * 1.5), k = Math.min(1, dt * (hiding ? 8 : 2.5));
       f.vx += (dx / d * want - f.vx) * k; f.vy += (dy / d * want - f.vy) * k; f.vz += (dz / d * want - f.vz) * k;
@@ -1138,7 +1151,10 @@ void main(){
     // then they are back. When the visitor leaves the water they go home.
     if (!pals.length) for (let k = 0; k < 3; k++) pals.push({ kind: "bat", k, x: PALHOME.x + (k - 1) * 0.5, z: PALHOME.z + (k % 2) * 0.4, y: PALHOME.y, hx: 1, hz: 0, len: KINDS.bat.len * (0.85 + R2() * 0.3), ph: R2() * 6, a: R2() * 6.28, speed: 0, flee: 0, fx: 0, fz: 0 });
     if (diver) { if (!palSince) palSince = now; palLeft = now; } else if (now - palLeft > 4) palSince = 0;
-    const keen = !!(diver && palSince && now - palSince > 2.5);
+    // They notice after a second and a half, and are with the visitor six seconds after the dive wherever round the
+    // island that was: how fast they travel comes from how far they still have to go and the time left (`left`),
+    // and is a different thing from the slow drift they hover with once they are there.
+    const keen = !!(diver && palSince && now - palSince > 1.5), left = Math.max(0.6, palSince + 6 - now);
     for (const f of pals) {
       const K = KINDS.bat, turn = now * 0.35 + f.a; let tx, ty, tz;
       if (keen) {
@@ -1150,12 +1166,31 @@ void main(){
       if (fl > 0.1) { f.flee = now + 1.2; f.fx = fear[0] / fl; f.fz = fear[1] / fl; }
       const off = now < f.flee; if (off) { tx = f.x + f.fx * 2; tz = f.z + f.fz * 2; }
       const d = Math.hypot(tx - f.x, tz - f.z);
-      f.speed += ((off ? 1.1 : Math.min(keen ? 0.85 : 0.22, d * 0.9)) - f.speed) * Math.min(1, dt * 2);
-      if (d > 0.12) steer(f, tx, tz, off ? 5 : 2.2, dt); else if (keen) steer(f, diver.x, diver.z, 1.5, dt);      // there: it turns to look at you
+      // The way there. Straight, if the stones are not in the way; if they are, round the island on the visitor's own
+      // ring about the tree, the shorter way, and `way` is how far that is.
+      let gx = tx, gz = tz, way = d;
+      if (!off && d > 1.5 && stonesBetween(f, tx, tz)) {
+        const RING = 10, af = Math.atan2(f.z - TREE_AT.z, f.x - TREE_AT.x), rf = Math.hypot(f.x - TREE_AT.x, f.z - TREE_AT.z);
+        let da = Math.atan2(tz - TREE_AT.z, tx - TREE_AT.x) - af; da -= Math.round(da / 6.2832) * 6.2832;
+        const on = af + Math.sign(da || 1) * Math.min(Math.abs(da), 0.55);
+        gx = TREE_AT.x + RING * Math.cos(on); gz = TREE_AT.z + RING * Math.sin(on);
+        way = Math.abs(RING - rf) + Math.abs(da) * RING + Math.abs(RING - Math.hypot(tx - TREE_AT.x, tz - TREE_AT.z));
+      }
+      const hover = Math.min(keen ? 0.85 : 0.22, d * 0.9), want = off ? 1.1 : keen && d > 1 ? Math.min(7, 0.4 + d * 2.2, Math.max(hover, way / left)) : hover;      // fast while far, slow as it comes up to the mask
+      f.speed += (want - f.speed) * Math.min(1, dt * (want < f.speed ? 6 : 3));      // quick to slow as it comes up to the mask
+      if (d > 0.12) steer(f, gx, gz, off ? 5 : 2.2 + f.speed * 1.5, dt); else if (keen) steer(f, diver.x, diver.z, 1.5, dt);      // there: it turns to look at you
+      const under = K.below * f.len + 0.03, cap = -0.2 - 0.45 * f.len, tall = (h) => h.peak + under > cap;
+      // the lowest it may swim here and a little ahead: over the sand and over the coral it can pass over (the rest it goes round)
+      const need = () => { let y = -9; for (let k = 0; k <= 3; k++) { const px = f.x + f.hx * 0.4 * k / 3, pz = f.z + f.hz * 0.4 * k / 3; y = Math.max(y, MAP.floor(px, pz)); for (const h of heads) if (!tall(h) && Math.hypot(h.x - px, h.z - pz) < h.r * 1.15 + 0.1) y = Math.max(y, h.peak); } return Math.max(Math.min(y + under, -0.09), aboveSand(f, K)); };
       f.x += f.hx * f.speed * dt; f.z += f.hz * f.speed * dt;
-      MAP.wall().clear(f, 0.45);
-      f.y += clamp(ty - f.y, -0.5 * dt, 0.5 * dt);
-      f.y = Math.max(clearOf(f, 0.1, K.below * f.len + 0.03, 0.4), aboveSand(f, K), Math.min(-0.2 - 0.45 * f.len, f.y));
+      // coral that stands too near the surface for a fish this tall to pass over: it goes round it, as it does a stone
+      for (const h of heads) { if (!tall(h)) continue; const hx = f.x - h.x, hz = f.z - h.z, hd = Math.hypot(hx, hz) || 1e-3, keep = h.r * 1.15 + 0.3; if (hd < keep) { f.x = h.x + hx / hd * keep; f.z = h.z + hz / hd * keep; } }
+      // off the stones: its middle, and its nose and tail too, for a stone's side is not smooth
+      const offStones = () => { const W = MAP.wall(); W.clear(f, 0.45); for (const k of [0.5, -0.5]) { const q = { x: f.x + f.hx * f.len * k, y: f.y, z: f.z + f.hz * f.len * k }, qx = q.x, qz = q.z; W.clear(q, 0.15); f.x += q.x - qx; f.z += q.z - qz; } };
+      offStones();
+      { const rise = keen ? Math.max(0.5, Math.abs(ty - f.y) / left) : 0.5; f.y += clamp(ty - f.y, -rise * dt, rise * dt); }
+      f.y = Math.min(cap, Math.max(need(), f.y));                                // never out of the water: what it cannot pass over it has turned from, above
+      offStones();                                                               // the stones are wider lower down: clear of them at the depth it has come to
       f.near = keen && d < 0.5; f.ph += dt * (2 + f.speed * 9);
     }
     // garden eels: up out of the sand, all facing the current and swaying; anything big coming near and they are

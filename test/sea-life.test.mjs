@@ -368,6 +368,52 @@ test("batfish keep to themselves until the visitor dives; then they come over, h
   }
 });
 
+test("wherever round the island the visitor dives, the batfish are at the mask within seven seconds, round the stones and over the sand", () => {
+  for (const query of ["", "shoal"]) {
+    const { SL, window, done } = sea(9, query, true), who = query || "live";
+    const tree = [-3.9, 9.7], foot = (f) => Math.max(SL.map.floor(f.x, f.z), SL.map.floor(f.x + f.hx * f.len * 0.5, f.z + f.hz * f.len * 0.5), SL.map.floor(f.x - f.hx * f.len * 0.5, f.z - f.hz * f.len * 0.5));
+    const run = (from, to) => { for (let now = from + 0.05; now < to; now += 0.05) { SL.step(0.05, now, STILL); for (const f of SL.debug().pals) {
+      assert.ok(f.y - 0.6 * f.len * 0.4 > foot(f) - 0.02, `${who}: a batfish in the sand at ${now.toFixed(1)} s`);
+      for (const q of ends(f)) assert.ok(!inStone(SL, q, 0.01), `${who}: a batfish in a stone at ${now.toFixed(1)} s`);
+      assert.ok(f.y < -0.2, `${who}: a batfish out of the water at ${now.toFixed(1)} s (y ${f.y}, at ${f.x.toFixed(2)}, ${f.z.toFixed(2)}, floor ${SL.map.floor(f.x, f.z).toFixed(2)}, speed ${f.speed})`); } } };
+    let now = 0;
+    // the opening view, a quarter turn each way, and right behind the island; a shallow dive, and a deeper one where the water is deep
+    for (const [turn, deep] of [[0, -1.2], [1.57, -1.2], [3.14, -1.2], [-1.57, -1.2], [-1.57, -2.4]]) {
+      const an = -1.19 + turn, eye = [tree[0] + 10.45 * Math.cos(an), tree[1] + 10.45 * Math.sin(an)];
+      Object.assign(window.EXPLORE, { x: eye[0], z: eye[1], h: 1 }); run(now, now + 45); now += 45;      // above water: they are left alone, at home
+      window.EXPLORE.h = deep; run(now, now + 7); now += 7;
+      const pals = SL.debug().pals, l = Math.hypot(tree[0] - eye[0], tree[1] - eye[1]);
+      for (const f of pals) {
+        const d = Math.hypot(f.x - eye[0], f.z - eye[1]), ahead = ((f.x - eye[0]) * (tree[0] - eye[0]) + (f.z - eye[1]) * (tree[1] - eye[1])) / l;
+        assert.ok(d < 3 && d > 0.8, `${who}, turned ${turn}: seven seconds after the dive a batfish is ${d.toFixed(2)} from the visitor`);
+        assert.ok(ahead > 0.5, `${who}, turned ${turn}: in front, on the tree's side of the eye (${ahead.toFixed(2)})`);
+        assert.ok(Math.abs(f.y - deep) < 0.6, `${who}, turned ${turn}: at the mask's height ${deep}, not at ${f.y.toFixed(2)}`);
+      }
+      run(now, now + 3); now += 3;
+      for (const f of pals) assert.ok(Math.hypot(f.hx * f.speed, f.hz * f.speed) < 0.9, `${who}, turned ${turn}: once there it hovers, it does not race about (${f.speed.toFixed(2)})`);
+    }
+    done();
+  }
+});
+
+// The anemones and clownfish came to the live sea after the turtle and the manta ray, and must not change when
+// those come or where they go: on main, before them (commit 38fb159), this seed's turtle first appeared 55.4 s in,
+// bound for the coral head at (-3.62, 8.20), and the manta ray 250.35 s in at (-13.48, 11.05).
+test("the live sea's newer animals leave the older ones' dice alone: the same turtle and manta ray come at the same moments as before", () => {
+  const { SL, window, done } = sea(9, "");
+  let turtle = null, manta = null;
+  for (let now = 0.05; now < 300 && !manta; now += 0.05) {
+    if (now > 20) Object.assign(window.EXPLORE, { h: now % 40 < 20 ? -1.2 : 1 });      // the visitor dives now and then: batfish and clownfish react
+    SL.step(0.05, now, STILL);
+    const t = SL.debug().turtle, m = SL.debug().manta;
+    if (t && !turtle) turtle = [now.toFixed(2), t.h.x.toFixed(2), t.h.z.toFixed(2)];
+    if (m && !manta) manta = [now.toFixed(2), m.x.toFixed(2), m.z.toFixed(2)];
+  }
+  done();
+  assert.deepEqual(turtle, ["55.40", "-3.62", "8.20"], "the turtle");
+  assert.deepEqual(manta, ["250.35", "-13.48", "11.05"], "the manta ray");
+});
+
 test("a clownfish does not hide from the visitor: it dashes out from its anemone at them and back; left alone it stays home", () => {
   for (const query of ["", "shoal"]) {
     const { SL, window, done } = sea(4, query, true);
