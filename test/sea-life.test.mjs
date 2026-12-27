@@ -271,6 +271,21 @@ test("on the shoal: coral only on its top and its lip, nothing swims through the
   done();
 });
 
+// From the air the shoal's wall has no width (it is all but sheer) and the water past its edge is drawn deep blue,
+// so coral standing out from the wall showed with nothing under it: floating (keeda, issue 145). Seen from above
+// the water, coral past the edge fades out; under water, and for every animal, nothing changes; nor without ?shoal.
+test("on the shoal, seen from the air, coral out past the edge fades with the water; not the animals, not under water, not without ?shoal", () => {
+  { const { SL, done } = sea(1); done(); assert.equal(typeof SL.debug().shader, "string", "the coral's shader can be read (debug().shader)"); assert.ok(!SL.debug().shader.includes("seaRim"), "the sea as it is live knows no edge"); }
+  const { SL, done } = sea(1, "shoal"); done();
+  const v = SL.debug().shader, rim = SL.map.GLSL.split("\n").find((l) => l.startsWith("float seaRim("));
+  assert.ok(rim && v.includes(rim), "the coral's shader has the map's own edge, word for word");
+  assert.ok(v.includes("(MODE < .5 && EYE.z > .05 ? smoothstep(.45, -.1, seaRim(w.xz)) : 1.)"), "coral (MODE 0) fades from the edge outwards, only for an eye above the water");
+  // the same fade by hand: whole on the shoal and on its lip, gone over the drop where the wall coral stands
+  const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, fade = (x, z) => sm(0.45, -0.1, SL.map.rim.out(x, z));
+  for (const h of SL.debug().heads) assert.ok(fade(h.x, h.z) > 0.99, `the head at ${h.x.toFixed(1)}, ${h.z.toFixed(1)} on the shoal stays whole`);
+  for (let k = 0; k < 40; k++) { const p = SL.map.rim.at(k / 40 * 6.283, 0.5); assert.ok(fade(p[0], p[1]) < 0.01 && SL.map.floor(p[0], p[1]) < -4, "half a metre out past the edge, over the drop, nothing shows"); }
+});
+
 test("thresher sharks come up out of the deep to the shoal's edge, go round off it and sink away; only on the shoal", () => {
   { const { SL, done } = sea(7, "thresher"); assert.ok(Array.isArray(SL.debug().threshers), "the sea keeps a list of its threshers (debug().threshers)"); for (let now = 0.05; now < 120; now += 0.05) SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] }); done(); assert.equal(SL.debug().threshers.length, 0, "none in the sea as it is live"); }
   const { SL, done } = sea(7, "shoal&thresher");
