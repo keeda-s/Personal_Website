@@ -54,6 +54,9 @@ test("a touch on the water lands where it is seen, looking down too", () => {
   for (const over of [0, 30, 80, 98]) {
     const { X, settle } = page(`?over=${over}&turn=40`)
     settle()
+    assert.ok(Math.abs(X.tilt - over * Math.PI / 180) < 1e-6, `asked to look ${over} degrees down, it looks ${X.tilt * 180 / Math.PI}`)
+    const seen = inFrame(X, { x: TREE.x, z: TREE.z, y: 0 }), found = X.frameAt(TREE.x, TREE.z)   // the water at the foot of the tree
+    assert.ok(Math.hypot(found[0] - seen[0], found[1] - seen[1]) < 1e-9, `${over}: the water under the tree is at ${seen}, not ${found}`)
     for (const at of [[0.5, 0.95], [0.3, 0.8]]) { const back = X.frameAt(...X.seaAt(...at)); assert.ok(Math.hypot(back[0] - at[0], back[1] - at[1]) < 1e-9, `${over}: ${at} came back as ${back}`) }
   }
 })

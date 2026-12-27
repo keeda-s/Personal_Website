@@ -980,24 +980,33 @@
   const SHOW = { value: 0 }, SHOWF = "if (uShow < .999 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) >= uShow) discard;";
   const sakIn = { bark: false, leaves: false, petals: false }; let sakParts = [];
   // Nothing can stand in for the tree's files, so each is asked for until it is here, by itself: what has arrived is kept. A try ends when
-  // the file is lost, spoiled, or silent too long (longer each time, for slow lines). The second comes at once, later ones after growing
-  // pauses, cut short when the line comes back or the page is looked at again. Several addresses (sizes of a picture) take turns.
+  // the file is lost or spoiled, or when the line is silent too long (longer each time, for slow lines): nothing came for any of the tree's files,
+  // and no other file of the page finished. A file that only waits behind others is not silent; still, 90 s without a byte of its own end any
+  // try. The second try comes at once, later ones after growing pauses, cut short when the line comes back or the page is looked at again.
+  // Several addresses (sizes of a picture) take turns, but after a silence the same one is asked again. A file that keeps arriving whole and
+  // can't be used costs its full size each time: from the third such copy on, the pauses are 5 minutes, then 10, 20 and so on, and nothing cuts them short.
   const lull = (ms) => new Promise((ok) => {
     const on = () => { if (document.hidden) return; clearTimeout(t); removeEventListener("online", on); document.removeEventListener("visibilitychange", on); ok(); }, t = setTimeout(on, ms);
     addEventListener("online", on); document.addEventListener("visibilitychange", on); });
+  let lineHeard = 0; const treeFiles = new Set();   // when anything last came down the line; the tree's own files report byte by byte, and one given up on must not count as heard
+  new PerformanceObserver((l) => { if (l.getEntries().some((e) => !treeFiles.has(e.name))) lineHeard = performance.now(); }).observe({ type: "resource" });
   const insist = async (urls, make, how) => {
-    for (let n = 0; ; n++) {
-      const url = urls[n % urls.length], stop = new AbortController(); let quiet;
-      const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => stop.abort(), Math.min(60, 15 * (n + 1)) * 1000); };
+    for (const u of urls) treeFiles.add(new URL(u, document.baseURI).href);
+    for (let n = 0, turn = 0, spoiled = 0; ; n++) {
+      const url = urls[turn % urls.length], stop = new AbortController(), limit = Math.min(60, 15 * (n + 1)) * 1000; let own = performance.now(), quiet, whole = false;
+      const heard = () => { own = lineHeard = performance.now(); };
+      const watch = () => { const left = Math.min(Math.max(own, lineHeard) + limit, own + 90_000) - performance.now(); if (left > 0) quiet = setTimeout(watch, left); else stop.abort(); };
       try {
-        heard();
+        watch();
         const r = await fetch(url, { ...how, signal: stop.signal, cache: n ? "reload" : "default" }), bits = [];   // again: past a copy that was kept spoiled
+        heard();
         if (!r.ok) throw new Error(r.status);
         for (const from = r.body.getReader(); ; ) { const { done, value } = await from.read(); if (done) break; bits.push(value); heard(); }
-        clearTimeout(quiet);
+        clearTimeout(quiet); whole = true;
         return await make(new Blob(bits, { type: r.headers.get("content-type") || "" }));
-      } catch (e) { clearTimeout(quiet); stop.abort(); console.warn("sakura: asking again for", url, e); }
-      if (n) await lull(Math.min(60_000, 500 * 2 ** (n - 1)));
+      } catch (e) { clearTimeout(quiet); if (!stop.signal.aborted) turn++; stop.abort(); console.warn("sakura: asking again for", url, e); }
+      if (whole && ++spoiled > 2) await new Promise((ok) => setTimeout(ok, 5 * 60_000 * 2 ** (spoiled - 3)));
+      else if (n) await lull(Math.min(60_000, 500 * 2 ** (n - 1)));
     }
   };
   const sakTex = (o) => Promise.all(Object.keys(o).map((k) => { const f = "sakura/" + o[k], t = SKT[k] = blank(/_diff$/.test(f)); t.flipY = false;
