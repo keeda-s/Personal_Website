@@ -9,6 +9,10 @@
 // of the head and a few scales left in the water. Then the shark comes round again, two or three passes in all,
 // and leaves. Every hunt has at least one real strike.
 //
+// The hunt also holds the school: while the shark is hunting, the school does not leave (SEAHUNT.keep), so a hunt
+// that starts as the school was about to go still gets its passes. A hunt that was asked to catch (must) ends on
+// a fish swallowed, never on a miss.
+//
 // The page calls SEAHUNT.start to get a shark and SEAHUNT.step once a frame. What happens on the way is told
 // through `on`: on.miss(shark, fish), on.catch(shark, fish), on.swallow(shark, fish), so the page can splash,
 // scatter scales and burst the school. Everything is in the sea's own units and uses Math.random only.
@@ -21,8 +25,21 @@
   // a shark, off the side of the picture the school is not on. must: this hunt ends with a catch (the page's "catch" button)
   H.start = function (now, school, halfWidth, must) {
     const side = -school.side, z = school.cz + rand(-0.6, 0.6);
-    return { x: side * (halfWidth(z) + 2), z, vx: -side * 1.2, vz: 0, ph: 0, len: 1.35, mode: "stalk", until: now + 45, must: !!must,
-      turn: Math.random() < 0.5 ? 1 : -1, an: 0, near: 0, passes: 0, caught: 0, most: 2 + (Math.random() < 0.4 ? 1 : 0), prey: null, meal: null, jaw: 0 };
+    const s = { x: side * (halfWidth(z) + 2), z, vx: -side * 1.2, vz: 0, ph: 0, len: 1.35, mode: "stalk", until: now + (must ? 90 : 45), must: !!must,
+      turn: Math.random() < 0.5 ? 1 : -1, an: 0, near: 0, passes: 0, caught: 0, most: 2 + (Math.random() < 0.4 ? 1 : 0), prey: null, meal: null, jaw: 0, last: "" };
+    H.keep(s, school, now, halfWidth);
+    return s;
+  };
+  // The school stays for the hunt. Called by the page every frame before it decides whether the school leaves:
+  // while the shark hunts, a school on its way out turns back into view and its time to go is put off.
+  H.keep = function (s, school, now, halfWidth) {
+    if (!s || s.mode === "leave") return false;
+    if (school.leaving) {
+      const w = halfWidth(3) * 0.6;
+      school.leaving = false; school.tx = clamp(school.cx, -w, w); school.tz = clamp(school.cz, 1.7, 3.8);
+    }
+    school.until = Math.max(school.until || 0, now + 8);
+    return true;
   };
   // where its snout is
   const head = (s) => { const v = Math.hypot(s.vx, s.vz) || 1; return [s.x + (s.vx / v) * s.len * 0.5, s.z + (s.vz / v) * s.len * 0.5, s.vx / v, s.vz / v]; };
@@ -50,7 +67,7 @@
           // the one it goes for: a fish in the heart of the ball, so the rush goes right through the school and opens it
           let best = 1e9; s.prey = null;
           for (const f of fish) { const e = Math.hypot(f.x - mid[0], f.z - mid[1]); if (e < best) { best = e; s.prey = f; } }
-          if (s.prey) { s.mode = "charge"; s.since = now; s.passes++; s.will = s.must ? s.caught === 0 && s.passes >= 2 || Math.random() < 0.5 : Math.random() < 0.55; if (s.must && s.passes >= s.most && !s.caught) s.will = true; }
+          if (s.prey) { s.mode = "charge"; s.since = now; s.passes++; s.will = s.must ? s.passes >= s.most || Math.random() < 0.5 : Math.random() < 0.55; }      // asked for a catch: the last pass is one
         }
       }
     } else if (s.mode === "charge") {
@@ -63,12 +80,15 @@
         if (d < 0.45 && !s.will && !f.dodged) {                                           // this one gets away: a hard break to one side, at the last moment
           const side = Math.random() < 0.5 ? 1 : -1; f.vx += -uz * side * 3.4 + ux * 1.2; f.vz += ux * side * 3.4 + uz * 1.2; f.dodged = now;
         }
-        if (d < REACH && s.will) {
+        const reach = REACH + (s.will ? Math.min(0.2, Math.max(0, now - s.since - 1.2) * 0.4) : 0);     // a fish it will take: it lunges the last of the way
+        if (d < reach && s.will) {
           const i = fish.indexOf(f); fish.splice(i, 1);
-          f.scale = 1; s.meal = { f, t0: now, from: [f.x - hx, f.z - hz] }; s.caught++; s.shake = 0.9; s.mode = "through"; s.since = now;
+          // how the fish lies as it is taken, as an angle from the way into the mouth (straight back along the shark)
+          const fv = Math.hypot(f.vx, f.vz) || 1, turn = Math.atan2((f.vz / fv) * -ux - (f.vx / fv) * -uz, (f.vx / fv) * -ux + (f.vz / fv) * -uz);
+          f.scale = 1; s.meal = { f, t0: now, from: [f.x - hx, f.z - hz], turn }; s.caught++; s.shake = 0.9; s.mode = "through"; s.since = now; s.last = "catch";
           if (on.catch) on.catch(s, f);
-        } else if ((d < REACH * 1.6 && !s.will) || (f.dodged && now - f.dodged > 0.35) || now - s.since > 2.4) {
-          s.mode = "through"; s.since = now; s.shake = 0.35; f.dodged = 0;
+        } else if ((d < REACH * 1.6 && !s.will) || (f.dodged && now - f.dodged > 0.35) || now - s.since > (s.will ? 6 : 2.4)) {
+          s.mode = "through"; s.since = now; s.shake = 0.35; f.dodged = 0; s.last = "miss";
           if (on.miss) on.miss(s, f);
         }
       }
@@ -77,7 +97,8 @@
       const v = Math.hypot(s.vx, s.vz) || 1, want = Math.max(CRUISE, CHARGE - (now - s.since) * 3.2);
       s.vx *= want / v > 1 ? 1 : 1 - Math.min(1, dt * 2.2) * (1 - want / v); s.vz *= want / v > 1 ? 1 : 1 - Math.min(1, dt * 2.2) * (1 - want / v);
       if (now - s.since > 1.3 && !s.meal) {
-        if (s.passes >= s.most || s.caught >= 2 || fish.length < 5) s.mode = "leave";
+        const done = s.passes >= s.most || s.caught >= 2 || fish.length < 5;
+        if (done && !(s.must && s.last !== "catch" && fish.length)) s.mode = "leave";      // asked for a catch, it does not go on a miss
         else { s.mode = "stalk"; s.near = 0; s.turn = -s.turn; }
       }
     } else {
@@ -88,12 +109,16 @@
 
   // The fish in its mouth. Taken by the middle or the tail as it came, it is turned head first and goes down:
   // from the snout back into the head in GULP seconds, struggling, smaller as the jaws close over it, and gone.
+  // Where it is and which way it faces both come from one line: the way in, from the snout straight back along
+  // the shark. The page draws a fish with its head toward its velocity, so head first means velocity along the way in.
+  H.mouth = (s) => { const [hx, hz, ux, uz] = head(s); return [hx, hz, -ux, -uz]; };
   function gulp(s, dt, now, on) {
-    const m = s.meal, f = m.f, [hx, hz, ux, uz] = head(s), u = clamp((now - m.t0) / GULP, 0, 1), e = u * u * (3 - 2 * u);
-    const back = s.len * (0.02 + 0.2 * e);                                               // how far behind the snout: into the head
-    f.x = hx - ux * back + m.from[0] * (1 - e) * 0.6; f.z = hz - uz * back + m.from[1] * (1 - e) * 0.6;
-    const wr = Math.sin(now * 31) * 0.5 * (1 - e);                                        // it fights
-    f.vx = ux * Math.cos(wr) - uz * Math.sin(wr); f.vz = uz * Math.cos(wr) + ux * Math.sin(wr);
+    const m = s.meal, f = m.f, [hx, hz, ix, iz] = H.mouth(s), u = clamp((now - m.t0) / GULP, 0, 1), e = u * u * (3 - 2 * u);
+    const back = s.len * (0.02 + 0.2 * e);                                               // how far in from the snout: into the head
+    f.x = hx + ix * back + m.from[0] * (1 - e) * 0.6; f.z = hz + iz * back + m.from[1] * (1 - e) * 0.6;
+    const q = clamp(u / 0.3, 0, 1), over = m.turn * (1 - q * q * (3 - 2 * q));            // turned head first in the first third
+    const wr = over + Math.sin(now * 31) * 0.35 * (1 - e);                                // and it fights
+    f.vx = ix * Math.cos(wr) - iz * Math.sin(wr); f.vz = iz * Math.cos(wr) + ix * Math.sin(wr);
     f.ph = (f.ph || 0) + dt * 24; f.depth = (s.depth === undefined ? -0.2 : s.depth) - 0.02;
     f.scale = 1 - 0.85 * e; s.jaw = Math.max(s.jaw, 1 - e);
     if (u >= 1) { s.meal = null; s.shake = Math.max(s.shake || 0, 0.7); if (on.swallow) on.swallow(s, f); }

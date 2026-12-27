@@ -1495,6 +1495,7 @@ function startDolphins(now, inView) {
 }
 let nextSchool = 4, nextShark = 0, nextWhale = 45, nextDolphins = 120;
 const schedule = (now) => {
+  SEAHUNT.keep(shark, school, now, halfWidth);                       // a school that is being hunted does not leave
   if (!school.active && now > nextSchool) { startSchool(now); nextShark = now + rand(8, 30); }
   if (school.active && !school.leaving && now > school.until) {
     school.leaving = true; school.tx = school.side * (halfWidth(school.cz) + 4); school.tz = school.cz;
