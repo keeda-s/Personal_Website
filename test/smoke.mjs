@@ -554,8 +554,8 @@ try {
     if (!(await page.evaluate(() => Boolean(window.SKYEVENTS)))) problem(`${where}: the sky events layer is not loaded`)
     else await page.waitForSelector(".skyev-canvas", { state: "attached", timeout: 15_000 }).catch(() => problem(`${where}: the sky events layer never drew`))
   }
-  // Shows the night looks one after another on the night page `visit` has open, and closes it. An error stops the island's
-  // own drawing for good, so after a look that failed the next one gets a fresh page, and is judged on its own.
+  // Shows the night looks one after another on the night page `visit` has open, and closes it. An error cuts every
+  // frame it is in short, so after a look that failed the next one gets a fresh page, and is judged on its own.
   const takeTurns = async (visit, { page, at }) => {
     const night = at.where
     for (const [kind, { lit, dark, drawn }] of Object.entries(nightLooks)) {
@@ -657,7 +657,7 @@ try {
     "the stone picture 16 s late": { file: "**/granite_diff-s.webp", late: 16_000 },
     "the stone picture lost": { file: "**/granite_diff-s.webp" },
   }
-  const averages = async (probe, page) => probe.evaluate(async ([data, areas]) => {
+  const averages = async (probe, page, areas = [[0.05, 0.72, 0.95, 0.9], [0.62, 0.58, 0.69, 0.62], [0.35, 0.605, 0.48, 0.625]]) => probe.evaluate(async ([data, areas]) => {
     const img = new Image()
     img.src = `data:image/png;base64,${data}`
     await img.decode()
@@ -672,7 +672,7 @@ try {
       for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += px[i + k]
       return sum.map((v) => Math.round(v / (px.length / 4)))
     })
-  }, [(await page.screenshot({ timeout: 45_000 })).toString("base64"), [[0.05, 0.72, 0.95, 0.9], [0.62, 0.58, 0.69, 0.62], [0.35, 0.605, 0.48, 0.625]]])
+  }, [(await page.screenshot({ timeout: 45_000 })).toString("base64"), areas])
   const badLine = async () => {
     const probe = await browser.newPage()
     for (const [name, { file, late, lost, then }] of Object.entries(openings)) {
@@ -830,8 +830,82 @@ try {
     else console.log(`${where}: there after ${Math.round((Date.now() - from) / 1000)} s`)
     await page.close()
   }
+  // The browser may take a canvas's graphics away at any moment. Whenever it does, the island is whole again by itself: judged on the
+  // picture, area by area, against the one from before, so that a sea, a stone, a reflection or a tree left out is seen.
+  const graphicsLost = async () => {
+    const probe = await browser.newPage()
+    const areas = Array.from({ length: 13 * 28 }, (_, i) => [(i % 13) / 13, Math.floor(i / 13) / 28, ((i % 13) + 1) / 13, (Math.floor(i / 13) + 1) / 28])
+    const visit = async (where, errors, early = 0) => {
+      const page = await newScene(sizes.phone)
+      page.on("pageerror", (e) => errors.push(e.message))
+      await page.route("**/sky-events.json*", (r) => r.fulfill({ json: { events: [] } }))
+      // no fish, whose shadows come and go. `early`: on that many loads the tree's canvas is lost while its second shader program is made
+      await page.addInitScript((early) => {
+        new MutationObserver((_, o) => { document.documentElement.style.setProperty("--island-fish", 0); o.disconnect() }).observe(document, { childList: true })
+        const drawn = new Set(), get = HTMLCanvasElement.prototype.getContext, link = WebGL2RenderingContext.prototype.linkProgram
+        HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { const g = get.call(this, kind, ...rest); if (g && /webgl/.test(kind)) drawn.add(g); return g }
+        const lose = (gl, back) => { const x = (gl.__lose ||= gl.getExtension("WEBGL_lose_context")); x.loseContext(); if (back) setTimeout(() => x.restoreContext(), back) }
+        window.__loseAll = (back) => { for (const gl of drawn) lose(gl, back) }
+        const loads = Number(sessionStorage.loads || 0)
+        sessionStorage.loads = loads + 1
+        let programs = 0
+        WebGL2RenderingContext.prototype.linkProgram = function (p) { link.call(this, p); if (loads < early && this.canvas.id === "tree" && ++programs === 2) { sessionStorage.lost = loads + 1; lose(this, 700) } }
+      }, early)
+      await page.goto(`${base}/?time=day&debug`, { waitUntil: "load", timeout: 45_000 })
+      return page
+    }
+    const here = () => window.TREE?.here && !document.getElementById("veil") && ["bark", "leaves", "petals"].every((k) => TREE.parts.includes(k))
+    const loads = (page) => page.evaluate(() => Number(sessionStorage.loads))
+    const moves = async (page) => { const from = await page.evaluate(() => window.__island.frames); return page.waitForFunction((n) => window.__island.frames > n + 3, from, { timeout: 45_000 }).then(() => true, () => false) }
+    // Waits until the page looks as it did, and says so if it never does.
+    const wholeAgain = async (page, where, before) => {
+      const from = Date.now()
+      let off
+      do {
+        await page.waitForTimeout(1000)
+        const now = await averages(probe, page, areas).catch(() => null)   // it may just be starting over
+        off = now ? now.filter((c, i) => (Math.abs(c[0] - before[i][0]) + Math.abs(c[1] - before[i][1]) + Math.abs(c[2] - before[i][2])) / 3 > 20).length : areas.length
+      } while (off > 2 && Date.now() - from < 75_000)
+      if (off > 2) problem(`${where}: the island never came back whole (${off} of ${areas.length} areas look different)`)
+      else if (!(await moves(page))) problem(`${where}: the scene froze`)
+      else console.log(`${where}: whole again after ${Math.round((Date.now() - from) / 1000)} s`)
+    }
+
+    const errors = []
+    let where = "/?time=day (phone), every canvas lost"
+    let page = await visit(where, errors)
+    if (!(await page.waitForFunction(here, null, { timeout: 90_000 }).then(() => true, () => false))) problem(`${where}: the island never arrived, so this proves nothing`)
+    await page.waitForTimeout(1500)
+    const before = await averages(probe, page, areas)
+    // One frame that fails is told of once, and the next ones come.
+    await page.evaluate(() => { const S = window.SKYEVENTS, f = S.frame; S.frame = () => { S.frame = f; throw new Error("one bad frame") } })
+    if (!(await moves(page))) problem(`${where}: an error in one frame stops the page`)
+    if (errors.join() !== "one bad frame") problem(`${where}: an error in one frame is reported as: ${errors.join() || "nothing"}`)
+    // With a project open the page waits for it to be closed.
+    await page.locator('.pstar[data-name="Looksy"] .hit').click({ timeout: 10_000 })
+    await page.locator(".sheet.open").waitFor({ timeout: 10_000 })
+    await page.evaluate(() => window.__loseAll(700))
+    await page.waitForTimeout(5000)
+    if ((await loads(page)) !== 1 || !(await page.locator(".sheet.open").count())) problem(`${where}: it closes the project someone has open`)
+    await page.locator("#sheetX").click({ timeout: 10_000 }).catch((e) => problem(`${where}: ${firstLine(e)}`))
+    await wholeAgain(page, where, before)
+    // Graphics that never return: no loop.
+    const had = await loads(page)
+    await page.evaluate(() => window.__loseAll(0))
+    await page.waitForTimeout(5000)
+    if ((await loads(page)) !== had) problem(`${where}, for good: the page starts over without its graphics`)
+    await page.close()
+
+    where = "/?time=day (phone), the tree's canvas lost while its shaders are made, twice in a row"
+    page = await visit(where, [], 2)
+    await wholeAgain(page, where, before)
+    const lost = await page.evaluate(() => sessionStorage.lost)
+    if (lost !== "2") problem(`${where}: it was lost ${lost || 0} times, so this proves nothing`)
+    await page.close()
+    await probe.close()
+  }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate), visitor(each(pages)).then(crew).then(villaUnscripted)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
   problem(String(e.message || e))
 } finally {

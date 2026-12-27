@@ -396,6 +396,7 @@
       const s = group.scale.x; return [group.position.x + t[0] * s, -(group.position.y + t[1] * s)];
     },
     frame(o) {
+      if (renderer.getContext().isContextLost()) return;   // recover.js sees to it
       const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
       if (w !== lastW || h !== lastH) {
         renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); lastW = w; lastH = h;

@@ -1457,6 +1457,7 @@
     tip(i) { if (sak && sakC) { const l = [0, SKU.uLabOf.value.x, SKU.uLabOf.value.y, SKU.uLabOf.value.z][i]; const c = sakC[l - 1]; return c ? toScreen(sak.localToWorld(c.clone())) : null; }
       const t = tips[i]; if (!t) return null; return toScreen(tree.localToWorld(new THREE.Vector3(...t))); },
     frame(o) {
+      if (renderer.getContext().isContextLost()) return;   // recover.js sees to it
       const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
       if (w !== lastW || h !== lastH) { renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); lastW = w; lastH = h; }
       // growth
