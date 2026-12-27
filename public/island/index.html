@@ -325,6 +325,7 @@
   .shit { position: absolute; z-index: 4; cursor: pointer; display: none; }
   /* while a card is open the other names step back, so nothing shows through it */
   .pstar { transition: opacity .4s; }
+  .scene.on-limb:not(.moving) { cursor: pointer !important; }
   body.card-up .pstar:not(.on) { opacity: .18; }
   /* phones: room around everything, safe areas respected, and the quiet things quieter */
   :root { --safe-top: env(safe-area-inset-top, 0px); }
@@ -430,6 +431,7 @@
 <script src="explore.js"></script>
 <script src="sky-bodies.js"></script>
 <script src="sea-life.js"></script>
+<script src="sea-hunt.js"></script>
 <script src="sea-code.js"></script>
 <script>
 (() => {
@@ -1443,26 +1445,26 @@ function startSchool(now, inView) {
 let shark = null;
 function startShark(now, mustCatch) {
   if (!school.active) startSchool(now, true);
-  const side = -school.side;
-  const z = school.cz + rand(-.6, .6);
-  // about one hunt in three ends with a catch
-  shark = { x: side * (halfWidth(z) + 2), z, vx: -side * 1.2, vz: 0, ph: 0, len: 1.35, mode: "hunt", until: now + 30,
-    catches: mustCatch || Math.random() < 0.34, prey: null, lockedAt: 0 };
+  shark = SEAHUNT.start(now, school, halfWidth, mustCatch);          // how it hunts: sea-hunt.js
 }
 // what a catch leaves behind: loose scales that glint as they sink, and a puff of sand
 const flecks = [], puffs = [];
-function sharkCatch(s, f, now) {
-  const i = fish.indexOf(f); if (i >= 0) fish.splice(i, 1);
-  s.meal = { f, t0: now, bites: 0, next: now + .45 };              // held in the jaws, then chewed down in a few bites
-  scatterScales(f, s, 14, 8);
-  drops.push([f.x, f.z, clock, 0.8]); if (drops.length > MAX_DROPS) drops.shift();   // a boil on the surface
-  if (nightNow > 0.02) spawn(f.x, f.z, .3, 70, 1);
-  for (const o of fish) {                                                            // the school bursts apart
-    const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz) + .05;
-    o.vx += dx / d * 2.6 / (1 + d); o.vz += dz / d * 2.6 / (1 + d);
-  }
-  s.mode = "leave"; s.until = now + 20; s.vx *= .35; s.vz *= .35; s.shake = 1.2;
-}
+// what the hunt does to the water and the school (sea-hunt.js says when)
+const burst = (f, hard) => { for (const o of fish) { const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz) + .05; o.vx += dx / d * hard / (1 + d); o.vz += dz / d * hard / (1 + d); } };
+const HUNT = {
+  catch(s, f) {                                                       // taken: a boil on the surface, the school bursts apart
+    scatterScales(f, s, 10, 8);
+    drops.push([f.x, f.z, clock, 0.8]); if (drops.length > MAX_DROPS) drops.shift();
+    if (nightNow > 0.02) spawn(f.x, f.z, .3, 70, 1);
+    burst(f, 2.6);
+  },
+  miss(s, f) {                                                        // the jaws shut on water: a smaller swirl, the school opens round it
+    drops.push([f.x, f.z, clock, 0.45]); if (drops.length > MAX_DROPS) drops.shift();
+    if (nightNow > 0.02) spawn(f.x, f.z, .2, 30, 1);
+    burst(f, 1.5);
+  },
+  swallow(s, f) { scatterScales(f, s, 12, 3); },                      // gone: a few scales drift from its mouth
+};
 function scatterScales(f, s, nf, np) {
   for (let k = 0; k < nf; k++) {
     const a = rand(0, 6.283), v = rand(.05, .45);
@@ -1471,23 +1473,6 @@ function scatterScales(f, s, nf, np) {
   }
   for (let k = 0; k < np; k++) { const a = rand(0, 6.283), v = rand(.02, .12);
     puffs.push({ x: f.x + rand(-.12, .12), z: f.z + rand(-.08, .08), vx: Math.cos(a) * v + s.vx * .05, vz: Math.sin(a) * v * .6, age: -rand(0, .6), life: rand(4, 8), r: rand(.35, .8) }); }
-}
-// the fish in the shark's jaws: crosswise in its mouth, struggling, then bitten down and gone
-function stepMeal(s, now, dt) {
-  const m = s.meal, f = m.f, sv = Math.hypot(s.vx, s.vz) || 1, hx = s.vx / sv, hz = s.vz / sv;
-  const sway = Math.sin(s.ph * 1.3) * .03;                                  // the head moves with its swimming and shaking
-  f.x = s.x + hx * s.len * .49 - hz * sway; f.z = s.z + hz * s.len * .49 + hx * sway - .05;   // just in front of the snout, on our side
-  const fight = Math.max(0, 1 - (now - m.t0) / 1.4);
-  const ang = (hx > 0 ? 1.05 : 2.1) + Math.sin(now * 23) * .45 * fight;      // held slantwise in the jaws so we see it, thrashing at first
-  f.vx = hx * Math.cos(ang) - hz * Math.sin(ang); f.vz = hz * Math.cos(ang) + hx * Math.sin(ang);
-  f.ph += dt * (6 + 16 * fight);
-  f.depth = (s.depth || -0.2) - 0.06;
-  f.scale = Math.max(.2, 1 - m.bites * .17);
-  if (now > m.next) {                                                        // a bite: the jaws work, bits drift off
-    m.bites++; m.next = now + rand(.45, .6); s.shake = Math.max(s.shake || 0, .45);
-    scatterScales(f, s, 9, 3);
-    if (m.bites >= 5) { scatterScales(f, s, 16, 6); s.meal = null; }
-  }
 }
 let whale = null;
 function startWhale(now, inView) {
@@ -1512,6 +1497,7 @@ function startDolphins(now, inView) {
 }
 let nextSchool = 4, nextShark = 0, nextWhale = 45, nextDolphins = 120;
 const schedule = (now) => {
+  SEAHUNT.keep(shark, school, now, halfWidth);                       // a school that is being hunted does not leave
   if (!school.active && now > nextSchool) { startSchool(now); nextShark = now + rand(8, 30); }
   if (school.active && !school.leaving && now > school.until) {
     school.leaving = true; school.tx = school.side * (halfWidth(school.cz) + 4); school.tz = school.cz;
@@ -1544,8 +1530,9 @@ function stepSea(dt, now) {
     for (const f of fish) { mx += f.x; mz += f.z; ax += f.vx; az += f.vz; }
     const n = fish.length || 1; mx /= n; mz /= n; ax /= n; az /= n;
     for (const f of fish) {
-      let fx = (school.cx - f.x) * 0.3 + (mx - f.x) * 0.35 + (ax - f.vx) * 0.9;
-      let fz = (school.cz - f.z) * 0.3 + (mz - f.z) * 0.35 + (az - f.vz) * 0.9;
+      const ball = shark && (shark.mode === "stalk" || shark.mode === "charge") ? 1.1 : 0;      // hunted, the school draws into a ball
+      let fx = (school.cx - f.x) * 0.3 + (mx - f.x) * (0.35 + ball) + (ax - f.vx) * 0.9;
+      let fz = (school.cz - f.z) * 0.3 + (mz - f.z) * (0.35 + ball) + (az - f.vz) * 0.9;
       for (let k = 0; k < 6; k++) {
         const o = fish[(Math.random() * n) | 0]; if (o === f) continue;
         const dx = f.x - o.x, dz = f.z - o.z, d2 = dx * dx + dz * dz;
@@ -1553,7 +1540,7 @@ function stepSea(dt, now) {
       }
       let fear = 0;
       const threats = [];
-      if (shark) threats.push([shark.x, shark.z, 1.6]);
+      if (shark) threats.push([shark.x, shark.z, shark.mode === "stalk" ? 1.25 : 1.6]);
       for (const dph of dolphins) threats.push([dph.x, dph.z, 1.2]);
       for (const [tx, tz, rad] of threats) {
         const dx = f.x - tx, dz = f.z - tz, d = Math.hypot(dx, dz);
@@ -1576,36 +1563,12 @@ function stepSea(dt, now) {
   }
   if (shark) {
     const s = shark;
-    if (s.mode === "hunt" && school.active && fish.length) {
-      let mx = 0, mz = 0; for (const f of fish) { mx += f.x; mz += f.z; } mx /= fish.length; mz /= fish.length;
-      let dx = mx - s.x, dz = mz - s.z, d = Math.hypot(dx, dz);
-      const sv = Math.hypot(s.vx, s.vz) || 1, hx = s.x + s.vx / sv * s.len * .5, hz = s.z + s.vz / sv * s.len * .5;  // the head
-      if (s.catches && !s.prey && d < 2.2) {      // pick out the nearest fish
-        let best = 1e9; for (const f of fish) { const e = Math.hypot(f.x - hx, f.z - hz); if (e < best) { best = e; s.prey = f; } }
-        s.lockedAt = now;
-      }
-      if (s.prey && fish.includes(s.prey)) {
-        dx = s.prey.x - hx; dz = s.prey.z - hz; d = Math.hypot(dx, dz) + 1e-4;
-        s.vx += (dx / d * 3.7 - s.vx) * Math.min(1, dt * 3.2);
-        s.vz += (dz / d * 3.7 - s.vz) * Math.min(1, dt * 3.2);
-        if (d < 0.2) sharkCatch(s, s.prey, now);
-        else if (now - s.lockedAt > 7) { s.prey = null; s.catches = false; }
-      } else {
-        const speed = d < 2 ? 2.4 : 1.25;
-        s.vx += (dx / d * speed - s.vx) * Math.min(1, dt * 1.6);
-        s.vz += (dz / d * speed - s.vz) * Math.min(1, dt * 1.6);
-        if ((d < 0.3 && !s.catches) || now > s.until) { s.mode = "leave"; s.until = now + 20; }
-      }
-    } else {
-      s.mode = "leave";
-      const dir = Math.sign(s.vx) || 1, cruise = s.shake !== undefined ? 0.8 : 1.4;   // after a catch it cruises off slowly
-      s.vx += (dir * cruise - s.vx) * Math.min(1, dt * 0.8); s.vz *= 1 - Math.min(1, dt);
-    }
+    { let mx = 0, mz = 0; for (const f of fish) { mx += f.x; mz += f.z; } const n = fish.length || 1;
+      SEAHUNT.step(s, school.active ? fish : [], [mx / n, mz / n], dt, now, HUNT); }
     const [sx, sz] = splashFear(s.x, s.z, now); s.vx += sx * 3 * dt; s.vz += sz * 3 * dt;
     s.x += s.vx * dt; s.z = Math.max(1.6, Math.min(4.4, s.z + s.vz * dt));
     s.ph += dt * (3 + Math.hypot(s.vx, s.vz) * 2.5);
     if (s.shake > 0) { s.ph += dt * 9 * s.shake; s.shake -= dt; }   // a head shake after the catch
-    if (s.meal) stepMeal(s, now, dt);
     s.depth = -0.16 + 0.015 * Math.sin(now * 0.7);                  // shallow water: the fin and the tail tip cut the surface
     if (now > (s.nextWake || 0) && Math.abs(s.x) < halfWidth(s.z) + .5) {   // a small wake behind the fin
       s.nextWake = now + .8; const sv = Math.hypot(s.vx, s.vz) || 1;
@@ -2553,7 +2516,7 @@ const closeCard = (delay) => {
 };
 // where you point at it, and how far around: with a planet beside it, one circle around the two
 const moonScreen = () => { const mr = moonR * scale, k = meeting.k, s = 2 - .6 * superMoon.k; return [OX + moonPos.x * STAGE_W * scale + meeting.dx * mr * .34 * k, OY + moonPos.y * STAGE_H * scale + meeting.dy * mr * .34 * k, mr * (s + (2.2 - s) * k)]; };
-const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15 || !aboveWater(e.clientX, e.clientY)) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22) && !(window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)); };   // a sky event beside the moon: the nearer one answers, never both
+const overMoon = (e) => { if (!moonPos.vis || moonPos.vis < 0.15 || !aboveWater(e.clientX, e.clientY)) return false; const [mx, my, rr] = moonScreen(); return Math.hypot(e.clientX - mx, e.clientY - my) < Math.max(rr, 22) && !limbAt(e) && !(window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)); };   // a sky event beside the moon: the nearer one answers, never both
 addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") return;
   const on = overMoon(e);
@@ -2706,7 +2669,7 @@ const PROJECTS = {
     tech: ["Unity", "three.js", "Python", "Supabase"], links: [] },
   "Next project": { status: "Coming soon", cls: "soon", slug: "next",
     tag: "Something new is forming.",
-    about: "The bamboo frame on the island is going up for it. When it ships, it gets its own star and its own place on the island.",
+    about: "It has a limb of the tree already. The leaves come as the work goes in, and the flowers when people use it.",
     tech: [], links: [] },
 };
 const sheet = document.getElementById("sheet");
@@ -2794,6 +2757,62 @@ function closeTrainer() {
 trainer.addEventListener("click", (e) => { if (e.target === trainer) closeTrainer(); });
 addEventListener("message", (e) => { if (e.data && e.data.island === "close-trainer") closeTrainer(); });
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !closeTrainer()) closeSheet(); });
+// ---------- the projects as limbs of the tree ----------
+// Each part of the crown opens its project too. Pointing at it lights the limb and the project's star; a click or a tap opens the card.
+// A drag, a pinch or a double tap that starts on the tree belongs to the view (explore.js): only one finger that stays put and lets go
+// soon is a tap, and it waits a moment for a second one before it opens anything.
+const TAP = { move: 6, hold: 500, again: 300, near: 40 };   // px (explore.js calls more than this a drag), ms, ms, px
+const limbStar = (i) => PSTARS.find((o) => SETTLE.star[o.name] === i) || null;
+function limbAt(e) {                                  // the project under a pointer event, or null
+  if (!TREE_MODE || !window.TREE || !TREE.at || EXPLORE.under || !aboveWater(e.clientX, e.clientY)) return null;
+  if (e.target.closest && e.target.closest("button, a, input, .pstar, .moon-card, .skyev-card, .sheet, .trainer, .controls")) return null;
+  if (window.SKYEVENTS && SKYEVENTS.at(e.clientX, e.clientY)) return null;
+  return limbStar(TREE.at(e.clientX, e.clientY, 10) || (e.pointerType === "touch" ? TREE.at(e.clientX, e.clientY, 22) : 0));   // what is right there; for a finger, else what is near
+}
+let limbMouse = null, limbOn = null, limbTap = null, limbOpen = 0, limbLast = null;
+addEventListener("pointermove", (e) => {
+  if (e.pointerType !== "touch") limbMouse = e;
+  if (limbTap && Math.hypot(e.clientX - limbTap.x, e.clientY - limbTap.y) >= TAP.move) limbTap = null;
+});
+document.addEventListener("mouseleave", () => { limbMouse = null; });
+addEventListener("pointerdown", (e) => {
+  clearTimeout(limbOpen);
+  const ps = e.isPrimary && !e.button && !sheet.dataset.open ? limbAt(e) : null;      // with a card open, a tap outside only closes it
+  if (limbLast && e.timeStamp - limbLast.t < TAP.again && Math.hypot(e.clientX - limbLast.x, e.clientY - limbLast.y) < TAP.near) { limbTap = null; return; }   // the second of a double tap
+  limbTap = ps && { ps, id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+});
+addEventListener("pointercancel", () => { limbTap = null; });
+addEventListener("pointerup", (e) => {
+  const tap = limbTap; limbTap = null; limbLast = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+  if (!tap || e.pointerId !== tap.id || e.timeStamp - tap.t > TAP.hold) return;
+  clearTimeout(starTimer); PSTARS.forEach((o) => o.el.classList.toggle("on", o === tap.ps));   // it answers at once, and opens a moment later
+  limbOpen = setTimeout(() => openProject(tap.ps), TAP.again);
+});
+addEventListener("dblclick", () => clearTimeout(limbOpen));                           // slower than that, but still the view's
+function pointAtLimb() {                              // each frame, as the tree also moves under a pointer that rests
+  const e = limbMouse, scene = document.getElementById("scene"), moving = scene.classList.contains("moving");
+  if (e && e.buttons && !moving) return;
+  const ps = e && !moving && !sheet.dataset.open ? limbAt(e) : null;
+  scene.classList.toggle("on-limb", !!ps);
+  if (ps) { clearTimeout(starTimer); PSTARS.forEach((o) => o.el.classList.toggle("on", o === ps)); }
+  else if (limbOn && !sheet.dataset.open) {
+    const star = e && e.target.closest && e.target.closest(".pstar");                 // straight on to a star: that one stays lit
+    if (!star) starCloseSoon(); else if (star !== limbOn.el) limbOn.el.classList.remove("on");
+  }
+  limbOn = ps;
+}
+// Zoomed in on the tree the stars are off the screen. The lit one then comes down to its limb, on the open side of the crown.
+function besideLimb(ps, dt) {
+  const W = innerWidth, H = innerHeight, away = ps.sx < 30 || ps.sx > W - 30 || ps.sy < 20 || ps.sy > H - 80;
+  const box = TREE_MODE && window.TREE && TREE.box && !EXPLORE.under && (ps.near || away) ? TREE.box(SETTLE.star[ps.name]) : null;
+  const want = box && away && ps.el.classList.contains("on") ? 1 : 0;
+  ps.near = box ? Math.max(0, Math.min(1, (ps.near || 0) + (want ? dt : -dt) * 4)) : 0;
+  ps.el.style.opacity = ps.near ? ps.near.toFixed(2) : "";
+  if (!ps.near) return;
+  const all = TREE.box(), line = ps.el.querySelector(".pline"), half = Math.max(line.offsetWidth, 120) / 2 + 14, mid = (box[0] + box[2]) / 2, narrow = W < 700;
+  const x = narrow ? mid : mid < (all[0] + all[2]) / 2 ? all[0] - half : all[2] + half, y = narrow ? all[1] - 80 : (box[1] + box[3]) / 2 - 20;   // over the crown where there is no room beside it
+  ps.sx = Math.max(half, Math.min(W - half, x)); ps.sy = Math.max(110, Math.min(H - 150, y));
+}
 // a share link (?p=looksy, ?p=rig2rescue, ?p=next) opens straight onto that project
 { const want = params.get("p"); const name = want && Object.keys(PROJECTS).find((k) => PROJECTS[k].slug === want);
   if (name) { SETTLE.hinted = true; setTimeout(() => { const ps = PSTARS.find((o) => o.name === name); if (ps) openProject(ps); }, 1400); } }
@@ -2851,7 +2870,8 @@ function placeStructureHits() {
     st.display = SETTLE.on[h.i] > .99 ? "block" : "none";
   }
 }
-function placeStars(w) {
+function placeStars(w, dt = 0) {
+  pointAtLimb();
   document.documentElement.classList.toggle("bright", (w[2] + .6 * (w[1] + w[3])) * (1 - storm.level) > .5);
   placeStructureHits();
   const ox = OX, oy = OY, narrow = innerWidth < 700;
@@ -2860,8 +2880,8 @@ function placeStars(w) {
   const L = starLayout();
   for (const ps of PSTARS) {
     const [x, y] = L[ps.name];
-    ps.sx = x; ps.sy = y;
-    ps.el.style.left = x.toFixed(1) + "px"; ps.el.style.top = y.toFixed(1) + "px";
+    ps.sx = x; ps.sy = y; besideLimb(ps, dt);
+    ps.el.style.left = ps.sx.toFixed(1) + "px"; ps.el.style.top = ps.sy.toFixed(1) + "px";
     // each has its own rhythm: Looksy breathes slowly, Rig2Rescue has a quick double beat, the next one flickers like a star being born
     const tw = ps.soon ? 0.45 + 0.25 * w[2] + 0.45 * Math.max(0, Math.sin(clock * 2.3 + ps.ph) * Math.sin(clock * .7 + ps.ph * 2))
       : ps.name === "Looksy" ? 0.88 + 0.12 * Math.sin(clock * .9)
@@ -2872,7 +2892,7 @@ function placeStars(w) {
   const on = PSTARS.find((o) => o.el.classList.contains("on")), th = document.getElementById("thread");
   const si = on ? SETTLE.star[on.name] : null;
   const tipT = TREE_MODE && window.TREE && si != null && !TREE.intro ? TREE.tip(si) : null;
-  if (on && si != null && !EXPLORE.under && (TREE_MODE ? tipT : SETTLE.on[si] > .9) && storm.level < .5) {
+  if (on && si != null && !on.near && !EXPLORE.under && (TREE_MODE ? tipT : SETTLE.on[si] > .9) && storm.level < .5) {
     const [tu, tv] = TREE_MODE ? [0, 0] : STRUCT_TOP[si];
     const x2 = TREE_MODE ? tipT[0] : ox + tu * STAGE_W * scale, y2 = TREE_MODE ? tipT[1] - 4 : oy + tv * STAGE_H * scale - 6;
     const plEl = on.el.querySelector(".pline"), x1 = on.sx, y1 = on.sy + plEl.offsetTop + plEl.offsetHeight + 8, len = Math.hypot(x2 - x1, y2 - y1);
@@ -2976,7 +2996,7 @@ function draw(t) {
   document.getElementById("stars").style.opacity = (Math.pow(night, 1.3) * (1 - st)).toFixed(3);
   EXPLORE.stars(night);
   const moonPath = placeMoon(w, st);
-  placeSpots(); placeStars(w);
+  placeSpots(); placeStars(w, dt);
 
   // the sun, all day long. low: how far it is into the colours of dawn and dusk. In the water it lies as a flat mirror shows it,
   // so the shaders of the sea get its height as a lens draws it, not laid out evenly as the sky is
