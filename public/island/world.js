@@ -1549,6 +1549,7 @@
     first(x, y) { return crown ? firstAt(x, y).is : ""; },   // "trunk", "limb", "stone" or "" (for the smoke test)
     box(i) { return crown && !intro.on ? crownOnScreen(i) : null; },   // [left, top, right, bottom] on the screen of a project's limb, or of the whole crown
     frame(o) {
+      if (renderer.getContext().isContextLost()) return;   // recover.js sees to it
       const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
       if (w !== lastW || h !== lastH) { renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); lastW = w; lastH = h; }
       // growth

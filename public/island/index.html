@@ -427,6 +427,7 @@
   </details>
 </div>
 
+<script src="recover.js"></script>
 <script src="explore.js"></script>
 <script src="sky-bodies.js"></script>
 <script src="sea-life.js"></script>
@@ -2719,7 +2720,7 @@ function openProject(ps) {
   $s("sheetTitle").textContent = ps.name; $s("sheetTag").textContent = P.tag; $s("sheetAbout").textContent = P.about;
   $s("sheetTech").textContent = P.tech.join(" \u00b7 ");
   sheet.dataset.open = ps.name; showStats(P, ps.name);
-  try { const q = new URLSearchParams(location.search); q.set("p", P.slug); history.replaceState(null, "", location.pathname + "?" + q); } catch (e) {}
+  try { const q = new URLSearchParams(location.search); q.set("p", P.slug); history.replaceState(history.state, "", location.pathname + "?" + q); } catch (e) {}
   $s("sheetLinks").innerHTML = "";
   if (P.trainer) { const b = document.createElement("button"); b.className = "try"; b.type = "button"; b.textContent = "Try the knot trainer"; b.onclick = (e) => { e.stopPropagation(); openTrainer(P.trainer); }; $s("sheetLinks").appendChild(b); }
   for (const [label, href] of P.links) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.innerHTML = `<span></span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M7 17 17 7M8 7h9v9"/></svg>`; a.firstChild.textContent = label; $s("sheetLinks").appendChild(a); }
@@ -2731,7 +2732,7 @@ function openProject(ps) {
 function closeSheet() {
   if (!sheet.dataset.open) return;
   sheet.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); sheet.dataset.open = ""; document.body.classList.remove("sheet-up");
-  try { const q = new URLSearchParams(location.search); q.delete("p"); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "")); } catch (e) {}
+  try { const q = new URLSearchParams(location.search); q.delete("p"); history.replaceState(history.state, "", location.pathname + (q.toString() ? "?" + q : "")); } catch (e) {}
   PSTARS.forEach((o) => o.el.classList.remove("on"));
 }
 $s("sheetX").addEventListener("click", (e) => { e.stopPropagation(); closeSheet(); });
@@ -2955,7 +2956,14 @@ function waterline() {
   for (const c of document.querySelectorAll("canvas.tree, .skyev-canvas")) { c.style.clipPath = onScreen; c.style.visibility = EXPLORE.under ? "hidden" : ""; }
   for (const c of document.querySelectorAll("canvas.rain, canvas.bolt")) c.style.visibility = EXPLORE.h < 0 && wet ? "hidden" : "";
 }
+// The next frame is booked before this one is drawn, so that no error in one can end the page. Each error is reported once, as an
+// uncaught one, however many frames it comes back in.
+const reported = new Set();
 function frame(t) {
+  requestAnimationFrame(frame);
+  try { draw(t); } catch (e) { const what = String(e); if (!reported.has(what)) { reported.add(what); setTimeout(() => { throw e; }); } }
+}
+function draw(t) {
   const dt = Math.min(0.1, (t - last) / 1000); last = t; clock += dt; frameN++;
   if (resizeNext) { resizeNext = false; sizeCanvases(); }   // resize before drawing, so no frame is ever blank
   if (frameN % 30 === 0) readControls();
@@ -3106,7 +3114,7 @@ function frame(t) {
 
   stepOpening();
   updateClock();
-  requestAnimationFrame(frame);
+  if (window.TREE && TREE.here && window.RECOVER) RECOVER.whole();
 }
 
 // ---------- preview controls ----------
