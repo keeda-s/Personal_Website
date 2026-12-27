@@ -449,6 +449,16 @@ async function walkAround(page, { width, height }) {
 // tap moves the view and opens nothing, the trunk, the stones and the sky beside the tree are nobody's, close up the star comes to its limb, and under water nothing answers.
 async function touchTree(page) {
   await page.waitForFunction(() => window.TREE.here, null, { timeout: 60_000 })
+  // Nothing here looks at a picture, only at places, names and cards: the drawing itself, slow without a graphics card, is left out meanwhile.
+  await page.evaluate(() => {
+    const was = []
+    for (const gl of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) for (const draw of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"])
+      if (Object.hasOwn(gl, draw)) { was.push([gl, draw, gl[draw]]); gl[draw] = () => {} }
+    window.__drawAgain = () => { for (const [gl, draw, f] of was) gl[draw] = f }
+  })
+  try { return await touches(page) } finally { await page.evaluate(() => window.__drawAgain()) }
+}
+async function touches(page) {
   const { wrong, at } = await page.evaluate(async () => {
     const X = window.EXPLORE, scene = document.getElementById("scene"), sheet = document.getElementById("sheet"), names = ["", "Looksy", "Rig2Rescue", "Next project"], wrong = []
     const wait = (ms) => new Promise((ok) => setTimeout(ok, ms))
