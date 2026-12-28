@@ -1938,8 +1938,9 @@ function drawSeaLayer() {
   const lgt = (() => { const l = [-shadowLook[0] * .4, 1, -shadowLook[1] * .4], k = Math.hypot(...l); return l.map((x) => x / k); })();
   const any3d = list.some(([, name]) => meshes[name]);
   seaList = list; seaLight = lgt;
-  if (any3d || reefOn() || EXPLORE.wet) gl.clear(gl.DEPTH_BUFFER_BIT);
-  if ((EXPLORE.wet || reefOn()) && window.TREE) SEAC.stones(TREE.stones, lgt);   // from above too: the reef grows on their walls, and they are seen going down into the deep
+  const feet = SEAC && window.TREE && (codedSea() || EXPLORE.wet || reefOn());   // from above too, reef or no reef: the stones are seen going down into the deep
+  if (any3d || feet || reefOn()) gl.clear(gl.DEPTH_BUFFER_BIT);
+  if (feet) SEAC.stones(TREE.stones, lgt);
   if (reefOn()) REEF.drawReef(lgt);
   for (const [a, name] of list) {
     if (meshes[name]) { if (shadowLook[2] > .01) drawMesh3D(a, name, true, lgt); }
@@ -2927,13 +2928,13 @@ const STRUCT_TOP = [null, [.482, .25], [.655, .35], [.745, .37]];   // the top o
 // One sequence decides what a visitor sees first, and each step starts only from the one before it:
 //   "dark"    nothing yet
 //   "names"   the projects, once each has its place and its typeface. They need no picture, so they can be reached however long the rest takes
-//   "scene"   the sea in its light and the textured stones, together, once both have been drawn under the sheet (stepOpening, after each frame)
+//   "scene"   the sea in its light and the textured stones, down to their feet in the water, together, once both have been drawn under the sheet (stepOpening, after each frame)
 //   "tree"    the sheet has gone; only now does the tree start its fade (TREE.frame, world.js)
 // If the sea or the stones can't be had at all, it stays on "names".
 let opening = "dark";
 const veil = document.getElementById("veil");
 function stepOpening() {
-  if (WORLD3D && !ARRIVED.world && window.TREE) ARRIVED.world = TREE.stone;
+  if (WORLD3D && !ARRIVED.world && window.TREE && (!codedSea() || SEAC.footed)) ARRIVED.world = TREE.stone;
   const moon = MOONFACE || moonPos.vis < .01;
   if (opening === "names" && moon && [ARRIVED.sea, ARRIVED.light, ARRIVED.world].every(drawable)) { opening = "scene"; document.body.classList.remove("veiled"); }
   else if (opening === "scene" && getComputedStyle(veil).opacity === "0") { opening = "tree"; veil.remove(); }
