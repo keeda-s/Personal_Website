@@ -222,8 +222,9 @@ test("without ?shoal the sea is the one above; with it the stones stand on a sho
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // SEALIFE.map.GLSL, by hand
   const rim = (x, z) => { const ex = (x + 0.2) / 9.8, ez = (z - 10.2) / 7.8, an = Math.atan2(ez, ex + 0.0001); return (Math.hypot(ex, ez) - 1) * 8.5 + 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2) + 0.22 * Math.sin(an * 13 + 4) + 0.14 * Math.sin(an * 23 + 0.5); };
-  const floor = (x, z) => { const d = rim(x, z), an = Math.atan2((z - 10.2) / 7.8, (x + 0.2) / 9.8 + 0.0001), w = 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2), from = (0.4 + 0.35 * sm(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * sm(-1.6, -0.3, d) * (1 - sm(0, 0.5, d)); return -(1.3 + 0.5 * sm(-4, 0, d) - lip + 4.5 * sm(0, 0.4 * w, d) + 8.5 * sm(from, from + 0.6 * w, d) + 45.2 * sm(1.2, 7, d) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
-  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5)", "w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.)", "from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w", "lip = .45 * (.5 + .5 * sin(an * 17. + 1.) * sin(an * 5. + 2.)) * smoothstep(-1.6, -.3, d) * (1. - smoothstep(0., .5, d))", "-(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P))"])
+  const drops = (an, d, sp) => { const a = 0.5 * Math.sin(an * 5 + 0.3) * Math.sin(an * 2 + 1) + 2.6 * sp, b = 0.7 * Math.sin(an * 3 + 2.1) + 0.3 * Math.sin(an * 8 + 0.5) + 2.2 * sp, c = 0.8 * Math.sin(an * 2 + 4) + 0.4 * Math.sin(an * 7 + 1.7) + 0.8 * sp, e = 0.6 * Math.sin(an * 4 + 0.9) + 0.25 * Math.sin(an * 11 + 3); return 9 * sm(1.6 + a, 2.8 + a, d) + 11 * sm(2.9 + b, 4.3 + b, d) + 12 * sm(4 + c, 5.5 + c, d) + 13.2 * sm(5.1 + e, 6.6 + e, d); };
+  const floor = (x, z) => { const d = rim(x, z), an = Math.atan2((z - 10.2) / 7.8, (x + 0.2) / 9.8 + 0.0001), w = 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2), sp = sm(-0.1, 0.8, Math.sin(an * 2 + 0.6) * Math.sin(an * 5 + 2.4) + 0.25 * Math.sin(an * 11)) * (1 - sm(0.7, 0.83, Math.cos(an - 3.75))), dn = d + 0.42 * Math.sin(x * 1.7 + z * 0.9) * Math.sin(z * 2.3 - x * 0.6) + 0.2 * Math.sin(x * 4.1 + 1) * Math.sin(z * 3.7), from = (0.4 + 0.35 * sm(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w + 3 * sp, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * sm(-1.6, -0.3, d) * (1 - sm(0, 0.5, d)); return -(1.3 + 0.5 * sm(-4, 0, d) - lip + 4.5 * sm(0, 0.4 * w, d) + 8.5 * sm(from, from + 0.6 * w * (1 + 0.8 * sp), dn) + drops(an, dn, sp) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
+  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5)", "w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.)", "smoothstep(-.1, .8, sin(an * 2. + .6) * sin(an * 5. + 2.4) + .25 * sin(an * 11.)) * (1. - smoothstep(.7, .83, cos(an - 3.75)))", "9. * smoothstep(1.6 + a, 2.8 + a, d) + 11. * smoothstep(2.9 + b, 4.3 + b, d) + 12. * smoothstep(4. + c, 5.5 + c, d) + 13.2 * smoothstep(5.1 + e, 6.6 + e, d)", "a = .5 * sin(an * 5. + .3) * sin(an * 2. + 1.) + 2.6 * sp, b = .7 * sin(an * 3. + 2.1) + .3 * sin(an * 8. + .5) + 2.2 * sp, c = .8 * sin(an * 2. + 4.) + .4 * sin(an * 7. + 1.7) + .8 * sp, e = .6 * sin(an * 4. + .9) + .25 * sin(an * 11. + 3.)", "from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w + 3. * sp", "dn = d + .42 * sin(P.x * 1.7 + P.y * .9) * sin(P.y * 2.3 - P.x * .6) + .2 * sin(P.x * 4.1 + 1.) * sin(P.y * 3.7)", "lip = .45 * (.5 + .5 * sin(an * 17. + 1.) * sin(an * 5. + 2.)) * smoothstep(-1.6, -.3, d) * (1. - smoothstep(0., .5, d))", "-(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w * (1. + .8 * sp), dn) + seaRimDeep(an, dn, sp) - .3 * seaBar(P))"])
     assert.ok(SL.map.GLSL.includes(k), `the shader still says ${k}`);
   let top = 0, deep = 0;
   for (let x = -40; x <= 40; x += 1.3) for (let z = -30; z <= 50; z += 1.1) {
@@ -235,6 +236,50 @@ test("without ?shoal the sea is the one above; with it the stones stand on a sho
   assert.ok(top > 100 && deep > 1000);
   assert.ok(SL.map.floor(0, 0) < -12, "where the page opens the eye is over the wall, not the shoal");
   for (const S of SL.map.wall().stones) for (let i = 0; i < 120; i += 5) { const p = S.at(i, 39); assert.ok(SL.map.rim.out(p[0], p[2]) < -0.8 && p[1] > -2, "the stones stand on the shoal, and end at its sand"); }
+});
+
+// keeda, 28 Dec: zoomed out under water the shoal "is very square", it "should be a little bit more natural looking".
+// It was a drum: the same sheer wall on every bearing, so from the open water its two sides were straight lines.
+test("the shoal's wall is not the same on every bearing: sheer in places, a spur running out as a slope in others, and no two levels alike", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const out = (an, y) => { let a = 0, b = 14; for (let i = 0; i < 30; i++) { const m = (a + b) / 2, q = SL.map.rim.at(an, m); if (SL.map.floor(q[0], q[1]) > y) a = m; else b = m; } return a; };      // how far off the edge the rock is at that depth
+  for (const y of [-9, -11.5, -20, -35]) {
+    const far = []; for (let k = 0; k < 120; k++) far.push(out(k / 120 * 6.2832, y));
+    const lo = Math.min(...far), hi = Math.max(...far);
+    assert.ok(hi - lo > (y > -12 ? 3 : 1.8), `${-y} down the wall stands ${lo.toFixed(2)} to ${hi.toFixed(2)} off the edge: it must differ by bearing`);
+    if (y > -12) assert.ok(lo < 1.6 && hi > 4, `${-y} down there is both sheer wall (${lo.toFixed(2)}) and a spur (${hi.toFixed(2)})`);
+  }
+  // a level's outline is not the one above it moved out: the spurs of one are not the spurs of the next
+  const A = [], B = []; for (let k = 0; k < 120; k++) { A.push(out(k / 120 * 6.2832, -8)); B.push(out(k / 120 * 6.2832, -30) - out(k / 120 * 6.2832, -16)); }
+  const mean = (v) => v.reduce((s, x) => s + x, 0) / v.length, ma = mean(A), mb = mean(B);
+  const corr = A.reduce((s, x, k) => s + (x - ma) * (B[k] - mb), 0) / Math.sqrt(A.reduce((s, x) => s + (x - ma) ** 2, 0) * B.reduce((s, x) => s + (x - mb) ** 2, 0));
+  assert.ok(Math.abs(corr) < 0.6, `the deep ledges go their own way (likeness to the upper wall ${corr.toFixed(2)})`);
+});
+
+// keeda, 28 Dec: "Perhaps we can add more coral with the sand under the water."
+test("on the shoal's sand, between the coral heads, small corals stand in loose patches; none on the rays' sandbar, in a head or at a stone; the deep sand sea has none", () => {
+  const { SL, done } = sea(5, "shoal", true); done();
+  const d = SL.debug(), lawns = d.lawns.filter((l) => l.kind === "scatter"), at = lawns.flatMap((l) => l.at);
+  assert.equal(lawns.length, 6, "six sectors of it");
+  assert.ok(at.length >= 75, `some eighty patches, not ${at.length}`);
+  for (const l of lawns) assert.ok(l.at.length >= 8, `every side of the shoal has them (${l.at.length} in one sector)`);
+  for (const l of lawns) assert.ok(l.buf.verts > 500 && l.buf.verts < 65536, `a sector's coral fits one draw (${l.buf.verts} points)`);
+  for (const [x, z] of at) {
+    assert.ok(SL.map.rim.out(x, z) < -0.85, `a patch at ${x.toFixed(1)}, ${z.toFixed(1)} is on the shoal's top`);
+    assert.ok(Math.hypot((x - 2.6) / 2.2, (z - 3.6) / 2) > 1.4, "and off the sandbar, where the rays lie and the eels stand");
+    for (const h of d.heads) assert.ok(Math.hypot(h.x - x, h.z - z) > h.r * 1.25 + 0.45, "and not in a coral head");
+    assert.ok(!SL.map.wall().clear({ x, y: SL.map.floor(x, z) + 0.05, z }, 0.3), "and not in a stone");
+  }
+  const other = sea(5, "deep", true); other.done();
+  assert.equal(other.SL.debug().lawns.filter((l) => l.kind === "scatter").length, 0, "the deep sand sea is as it was");
+});
+
+// keeda, 28 Dec: the striped fish that come up to the camera are "not super real looking".
+test("the batfish has a shape of its own: taller than it is long with its fins, flat from side to side, long fins above and below", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const m = SL.debug().meshes;
+  assert.ok(m.bat.verts > 700, `finely made (${m.bat.verts} points), since it comes right up to the mask`);
+  assert.ok(m.bat.verts > 3 * m.banner.verts, "and not the reef fish's common shape");
 });
 
 test("on the shoal: coral only on its top and its lip, nothing swims through the stones or the sand, the whale shark keeps to deep water", () => {
