@@ -445,6 +445,26 @@ async function walkAround(page, { width, height }) {
   if (!closed) return "the advance's card stays open under water"
 }
 
+// The tree grows, it does not fade in: from its foot again, the wood first and the leaves behind it, and nothing answers for a limb that
+// is not there yet. Grown, it sheds a leaf when it is time for one.
+async function growsAgain(page) {
+  const seen = await page.evaluate(() => new Promise((ok) => {
+    const all = []; window.TREE.replay()
+    const look = () => {
+      const { wood, leaves } = window.TREE.growth, b = window.TREE.box()
+      all.push({ wood, leaves, answers: wood < 1 && window.TREE.at((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 40) })
+      if (window.TREE.here || all.length > 5000) ok(all); else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  }))
+  if (!(seen[0].wood < 0.3)) return `the tree does not start small (${JSON.stringify(seen[0])})`
+  if (!(seen.at(-1).wood >= 1)) return `the tree never finishes growing (${JSON.stringify(seen.at(-1))})`
+  if (seen.some((s, i) => i && s.wood < seen[i - 1].wood)) return "the tree shrinks while it grows"
+  if (seen.some((s) => s.answers)) return "a limb answers before it has grown"
+  await page.evaluate(() => window.TREE.shed())
+  if (!(await page.waitForFunction(() => window.TREE.fallen.length > 0, null, { timeout: 30_000 }).catch(() => null))) return "no leaf ever comes off the tree"
+}
+
 // Each project's part of the tree opens it: pointed at, its star lights; tapped, its card opens. The same touch as a drag or a double
 // tap moves the view and opens nothing, the trunk, the stones and the sky beside the tree are nobody's, close up the star comes to its limb, and under water nothing answers.
 async function touchTree(page) {
@@ -707,6 +727,8 @@ try {
       // The tree comes in its own files; a broken one leaves bare stone without an error. And no other tree may load, or show, before it.
       if (path === "/") {
         await page.waitForFunction(() => window.TREE?.here, null, { timeout: 60_000 }).catch(() => problem(`${where}: the island's tree never arrived`))
+        const grows = await growsAgain(page).catch(firstLine)
+        if (grows) problem(`${where}: ${grows}`)
         const others = await page.evaluate(() => performance.getEntriesByType("resource").map((r) => r.name).filter((n) => /\/island\/(tex\/(bark|leaves)|juniper\/)/.test(n)))
         if (others.length) problem(`${where}: loads another tree's files: ${others.join(", ")}`)
       }

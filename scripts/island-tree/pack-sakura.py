@@ -9,6 +9,7 @@ before, low bytes first and high bytes after, which gzip packs far better than t
 in the order the triangles use them, so an index is stored as its distance from the newest vertex so far.
 Positions keep 14 bits (a quarter of a millimetre on a tree one metre tall); everything else is unchanged.
 world.js (unpack) reads it back.
+Then run grow-sakura.py on the result: without it the tree fades in instead of growing.
 """
 import base64, gzip, json, sys
 from pathlib import Path
