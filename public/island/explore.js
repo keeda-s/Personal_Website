@@ -1,9 +1,8 @@
 // Moving around the island: where the visitor's eyes are, and the hands that move them.
-//   drag           sideways walks around the tree; down looks up into the sky; up climbs over the island, to look down on it
+//   drag           sideways walks around the tree; down goes down through the surface into the sea; up climbs over the island, to look down on it
 //   trackpad       two fingers move the view just as a drag does; a pinch zooms
 //   wheel, pinch   goes in to the tree, wherever the pointer is: the tree is the middle of everything here;
 //                  or out, which steps back from it and up, until the island is a small thing in a wide sea
-//   Dive           the button at the bottom: down through the surface and back up. Under water a drag swims deeper or higher
 //   double tap     goes in to the tree, or back to where you started
 //   arrows, + - 0  the same from the keyboard
 // Under water zooming swims closer instead: there the water itself hides what is far away.
@@ -22,7 +21,6 @@
      painted: { turn: .065, low: .9, high: 1.2, up: .06 } };
   const OVER = 1.72, ABOVE = 1.05;                             // how far over the tree the eye can swing (radians; 0 is where the page opens, the most looks straight down), and how much further off it is at the top
   const CLIMB = 1.7, DEEPEST = -30;                            // how much the eye rises for each time further back it stands, and how deep it can go
-  const DIVE = 1.1;                                            // how deep the Dive button goes
   const LENS = .16;                                            // how far either side of the surface it still crosses the picture
   const STONE = { x: 2.9, z: 10 };                              // the tall stone
   const BEHIND = 70 * Math.PI / 180;                           // facing this way, the tall stone stands in front of the tree
@@ -101,9 +99,6 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
     get up() { return Math.max(goal.look, now.look) > 0; }, UP: () => reach(1),
     base: null,                    // the page's layout as it opens: { scale, OX, OY, EXT, W, H }, from index.html
     home() { goal.turn = Math.round(goal.turn / FULL) * FULL; goal.h = 1; goal.z = 1; goal.look = goal.over = 0; },
-    // down through the surface, facing as we are, or back up to the view the page opens with
-    get below() { return goal.h < LIMITS.coded.low; },
-    dive() { goal.look = goal.over = 0; if (EX.below) { goal.h = 1; return; } if (goal.z < 1) goal.z = 1; goal.h = -DIVE; },
     goal, step, stars,
   });
   let seen = 0;
@@ -186,23 +181,30 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
     nod(dy);
     if (painted()) lean();
   }
-  // One line from the sky overhead to looking straight down, dy px of a drag along it: the picture follows the finger all the
-  // way, and the way back is the same line. Under water the same drag swims deeper or higher, and at the top comes up out of it.
+  // One line from straight above the island to the deep, dy px of a drag along it: down, and the eye comes down over the tree to
+  // where the page opens, on through the surface and into the sea; up is the way back. The sky is looked up at only from the
+  // moon's card (lookAt); from there the same drag comes back down out of it.
   function nod(dy) {
-    const px = innerHeight && EX.base ? EX.base.H * EX.base.scale * lensGoal() : 900, top = painted() ? LIMITS.painted.high : 1;
-    if (EX.below || (goal.h < top && dy > 0)) {
-      const rate = .0042 * clamp(Math.abs(goal.h), .4, 6) / Math.sqrt(lensGoal()), h = goal.h + dy * rate;
-      goal.h = Math.min(top, h); dy = Math.max(0, h - top) / rate; if (!dy) return;
+    const px = innerHeight && EX.base ? EX.base.H * EX.base.scale * lensGoal() : 900, slow = Math.sqrt(lensGoal());
+    if (painted()) return lower(dy, px, slow);
+    if (goal.look > 0) {
+      const look = goal.look + dy / px; goal.look = clamp(look, 0, up(goal.z));
+      if (look >= 0) return; dy = look * px;
     }
-    const rate = 2.2 / clamp(innerHeight, 480, 1100) / Math.sqrt(lensGoal());     // radians a pixel: from the opening view to the top in a little over half a screen
-    if (coded() && (goal.over > 0 || (dy < 0 && goal.look <= 0))) {
-      const over = goal.over - dy * rate;
-      goal.over = clamp(over, 0, OVER); dy = over < 0 ? -over / rate : 0;
+    if (goal.h < 1 || (dy > 0 && !goal.over)) {                // near the surface and in the water: slowly by the surface, faster in the deep
+      const rate = .0042 * clamp(Math.abs(goal.h), .6, 6) / slow, h = goal.h - dy * rate;
+      goal.h = Math.min(1, h); if (h <= 1) return; dy = (1 - h) / rate;
     }
-    const look = goal.look + dy / px;
-    goal.look = clamp(look, 0, up(goal.z));
-    if (look < 0 && coded()) goal.over = clamp(-look * px * rate, 0, OVER);
-    if (look < 0 && painted()) goal.h += look * px * .0042 / Math.sqrt(lensGoal());      // the painting has no view from above: it only sinks a little
+    const rate = 2.2 / clamp(innerHeight, 480, 1100) / slow, over = goal.over - dy * rate;     // radians a pixel: from the opening view to the top in a little over half a screen
+    goal.over = clamp(over, 0, OVER);
+    if (over < 0) nod(-over / rate);
+  }
+  // the painting has no view from above and none from below: it leans, up into its sky or a little down
+  function lower(dy, px, slow) {
+    const top = LIMITS.painted.high;
+    if (dy > 0 && goal.h < top) { const rate = .0042 / slow, h = goal.h + dy * rate; goal.h = Math.min(top, h); dy = Math.max(0, h - top) / rate; }
+    const look = goal.look + dy / px; goal.look = clamp(look, 0, up(goal.z));
+    if (look < 0) goal.h += look * px * .0042 / slow;
   }
   const busy = () => !!(window.TREE && TREE.intro);
   const UI = "button, a, input, .pstar, .moon-card, .skyev-card, .sheet, .trainer, .controls";
@@ -257,7 +259,7 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
     addEventListener("dblclick", (e) => { if (onUI(e) || busy()) return; if (goal.z > 1.5 || goal.z < 1 || goal.over > .02) EX.home(); else zoomTo(3); });
     addEventListener("keydown", (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey || busy() || (e.target.closest && e.target.closest("input, textarea, .sheet, .trainer"))) return;
-      const act = { ArrowLeft: () => turnBy(60, 0), ArrowRight: () => turnBy(-60, 0), ArrowUp: () => turnBy(0, 40), ArrowDown: () => turnBy(0, -40),
+      const act = { ArrowLeft: () => turnBy(60, 0), ArrowRight: () => turnBy(-60, 0), ArrowUp: () => turnBy(0, -40), ArrowDown: () => turnBy(0, 40),
         "+": () => zoomTo(goal.z * 1.25), "=": () => zoomTo(goal.z * 1.25), "-": () => zoomTo(goal.z / 1.25), 0: EX.home }[e.key];
       if (act) { act(); e.preventDefault(); }
     });

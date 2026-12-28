@@ -4,11 +4,13 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 
 const code = readFileSync(new URL("../public/island/explore.js", import.meta.url), "utf8")
+let seaToDive
 const page = (search) => {
   const window = {}, on = {}, scene = { classList: { add() {}, remove() {} } }
   const document = { getElementById: () => scene, createElement: () => ({}), head: { appendChild() {} } }
   new Function("window", "document", "location", "addEventListener", "innerWidth", "innerHeight", code)(window, document, { search }, (type, f) => { (on[type] ||= []).push(f) }, 1280, 720)
   const X = window.EXPLORE
+  seaToDive = () => { window.SEACODE = globalThis.SEACODE = { deep: () => true, floor: () => -30 } }     // the water can be drawn from below here, and is deep
   X.sea = "code"; X.UP = null
   const send = (type, e) => on[type].forEach((f) => f({ target: {}, preventDefault() {}, timeStamp: 0, ...e }))
   return { X, send, settle: () => { for (let i = 0; i < 80; i++) X.step(0.1) } }
@@ -70,10 +72,25 @@ test("two fingers on a trackpad move the view, a pinch and a wheel zoom", () => 
   for (const wheel of [{ deltaY: -100, wheelDeltaY: 120 }, { deltaY: -4.000244140625, wheelDeltaY: 120 }, { deltaY: -3, deltaMode: 1, wheelDeltaY: 9 }]) assert.ok(after(wheel).z > 1, JSON.stringify(wheel))
 })
 
-test("Dive goes under and back, and dragging up from above never does", () => {
-  const { X } = page("")
-  X.dive(); assert.ok(X.below && X.goal.h < -0.5)
-  X.dive(); assert.deepEqual({ ...X.goal }, { turn: 0, h: 1, z: 1, look: 0, over: 0 })
+test("one drag down goes from above the island through the surface into the sea, never up into the sky, and one drag up comes all the way back", () => {
+  const { X, send, settle } = page("?over=98")
+  seaToDive()
+  let t = 0, y = 0, was = Infinity
+  const drag = (dy) => { y += dy; send("pointermove", { pointerId: 1, clientX: 600, clientY: y, timeStamp: (t += 1000) }); settle() }
+  send("pointerdown", { pointerId: 1, clientX: 600, clientY: y })
+  for (let i = 0; i < 80; i++) { drag(20); assert.ok(X.h < was, `the eye goes up from ${was} to ${X.h}`); assert.equal(X.look, 0); was = X.h }
+  assert.ok(X.under && X.goal.over === 0, `it ends ${X.h} up`)
+  for (let i = 0; i < 80; i++) drag(-20)
+  assert.ok(X.goal.h === 1 && X.goal.over > 1.6 && X.look === 0, JSON.stringify(X.goal))
+})
+
+test("looking at the sky, a drag up comes back down out of it before it climbs", () => {
+  const { X, send, settle } = page("?look=.3")
+  send("pointerdown", { pointerId: 1, clientX: 600, clientY: 700 })
+  send("pointermove", { pointerId: 1, clientX: 600, clientY: 600, timeStamp: 1000 }); settle()
+  assert.ok(X.goal.look > 0 && X.goal.look < 0.3 && X.goal.over === 0 && X.goal.h === 1, JSON.stringify(X.goal))
+  send("pointermove", { pointerId: 1, clientX: 600, clientY: 100, timeStamp: 2000 }); settle()
+  assert.ok(X.goal.look === 0 && X.goal.over > 0, JSON.stringify(X.goal))
 })
 
 test("pointAt finds any point of the scene in the frame as the shaders draw it: level, turned, tilted over the island, under water; null behind us", () => {
