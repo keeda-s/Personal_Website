@@ -119,9 +119,6 @@
     font: inherit; font-size: 13px; letter-spacing: .03em; color: rgba(255,255,255,.9); text-shadow: 0 1px 8px rgba(0,0,0,.3);
     background: rgba(12,20,34,.26); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.28), 0 6px 24px rgba(0,0,0,.18); transition: background .3s, box-shadow .3s, opacity .6s; }
-  /* down into the sea and back up: the same glass, in the middle */
-  .sound.dive, body.has-controls .sound.dive { left: 50%; transform: translateX(-50%); padding: 7px 16px; }
-  body.tree-intro .dive { display: none; }
   .sound:hover { background: rgba(12,20,34,.38); box-shadow: inset 0 0 0 1px rgba(255,255,255,.34), inset 0 1px 0 rgba(255,255,255,.36), 0 6px 24px rgba(0,0,0,.2); }
   .sound svg { width: 16px; height: 16px; flex: none; overflow: visible; }
   .sound svg .w { opacity: 0; transition: opacity .4s; }
@@ -337,7 +334,6 @@
     .pstar .pline { top: 39px; font-size: 12.5px; white-space: normal; width: 150px; text-align: center; line-height: 1.3; }
     .pstar .hit { left: -34px; top: -30px; width: 68px; height: 78px; border-radius: 34px; }   /* a finger-sized target */
     .local-time { right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); font-size: 12px; opacity: .9; }
-    .sound.dive { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }   /* the row below is full */
     .controls { left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; padding: 5px 9px; border-radius: 10px; opacity: .72; }
     .controls[open] { opacity: 1; }
     .moon-card { width: min(248px, calc(100vw - 32px)); }
@@ -370,7 +366,6 @@
   <div id="pstars"></div>
   <button class="local-time" id="localTime" type="button" aria-label="Moon and sea conditions" aria-expanded="false" aria-controls="moonCard"><canvas id="moonBadge" width="96" height="96" aria-hidden="true"></canvas><span></span></button>
   <button class="sound" id="sound" type="button" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" fill-opacity=".85"/><path class="w" d="M10.4 5.9a3 3 0 0 1 0 4.2"/><path class="w w2" d="M12.3 4a5.6 5.6 0 0 1 0 8"/><path class="x" d="M10.6 6.2l3.6 3.6M14.2 6.2l-3.6 3.6"/></svg><span>Sound off</span></button>
-  <button class="sound dive" id="dive" type="button" hidden>Dive</button>
   <div class="moon-ring" id="moonRing"></div>
   <div id="spots"></div>
   <div class="moon-card spot-card" id="spotCard" role="dialog"></div>
@@ -2477,10 +2472,11 @@ function fillCard() {
     <div class="sub">${lit}% lit · ${esc(fmtTime(new Date()))}${place.name ? ` · ${place.exact ? "" : "near "}${esc(place.name)}` : ""}</div>
     ${rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
     ${note ? `<div class="note">${esc(note)}</div>` : ""}
-    ${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.moon.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeMoon">Look at the moon</button> ` : ""}${place.exact ? "" : `<button type="button" id="exactLoc">Use my exact location</button>`}`;
+    ${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.moon.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeMoon">Look at the moon</button> ` : ""}${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.sun.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeSun">Look at the sun</button> ` : ""}${place.exact ? "" : `<button type="button" id="exactLoc">Use my exact location</button>`}`;
   if (card.classList.contains("open")) seatCard();
   if (held) (document.getElementById(held) || card).focus();
   const see = card.querySelector("#seeMoon"); if (see) see.addEventListener("click", () => { closeCard(0); EXPLORE.lookAt(SKY.moon.az, SKY.moon.alt); });
+  const sun = card.querySelector("#seeSun"); if (sun) sun.addEventListener("click", () => { closeCard(0); EXPLORE.lookAt(SKY.sun.az, SKY.sun.alt); });
   const b = card.querySelector("#exactLoc");
   if (b) b.addEventListener("click", () => {
     if (!navigator.geolocation) { b.textContent = "Exact location isn't available here"; return; }
@@ -3136,11 +3132,7 @@ function draw(t) {
 // ---------- preview controls ----------
 const names = ["night", "dawn", "day", "dusk"];
 const clockEl = document.getElementById("clock");
-const diveBtn = document.getElementById("dive");
-diveBtn.addEventListener("click", () => { EXPLORE.dive(); updateDive(); });
-function updateDive() { const can = codedSea() && SEACODE.deep(); if (diveBtn.hidden === can) diveBtn.hidden = !can; const name = EXPLORE.below ? "Surface" : "Dive"; if (diveBtn.textContent !== name) diveBtn.textContent = name; }
 function updateClock() {
-  if (performance.now() > 5000) updateDive();      // once the view from below is built, and not by counting frames: a slow machine draws few
   if (frameN % 15) return;
   clockEl.textContent = mode === "now" && !fast ? new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : names[Math.round(phase) % 4];
 }
