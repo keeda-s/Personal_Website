@@ -1,17 +1,18 @@
 // The sea where you are: what it does now, for the card on the clock, and a week of it in charts.
 //   SURF.spotFor(place)  -> { name, lat, lon } the water to report on for a place from sky-bodies.js, or null
 //   SURF.load(spot)      -> the sea there: { at: when it was asked, hours: [...] }; throws when the wave service is silent
-//   SURF.now(sea, t)     -> { swell, tide, wind } at that moment, each only if the hours cover it. Never kept: a page stays open for days
+//   SURF.now(sea, t)     -> { swell, tide, wind } now, at t, each only if the hours cover it. Never kept: a page stays open for days.
+//                          swell.measured is there when the height is the buoy's own: the moment it was measured
 //   SURF.stale(sea, t)   -> whether it is time to ask again
 //   SURF.feel(hour, spot) -> "clean", "fair" or "choppy", or null when the wind or the way the shore faces is not known
 //   SURF.open(sea, spot, back), SURF.renew(sea), SURF.close()   the forecast; `back` gets the keyboard again when it closes
-// Every number here is a model's. The swell and not the whole sea is what is shown: it is what a surfer rides, and the red line of
+// Every other number here is a model's. The swell and not the whole sea is what is shown: it is what a surfer rides, and the red line of
 // the Department of Transport's chart. Off Cape Naturaliste the model kept within .24 m of that line on average (25 to 28 Dec 2026).
 (function (root) {
-  const HOUR = 3600000, KEEP = HOUR / 4, DAYS = 7;
+  const HOUR = 3600000, KEEP = HOUR / 4, LIVE = 3 * HOUR, DAYS = 7;      // LIVE: how old a measured height may be
   // Perth's own beaches lie behind Rottnest; keeda surfs Yallingup, on the open coast. The point is where the Department's buoy lies, off Cape
   // Naturaliste: a cell nearer the beach reads low, being half in the shelter of the land.
-  const YALLINGUP = { name: "Yallingup", lat: -33.53, lon: 114.76, shore: true, off: 90 };   // off: the wind that blows off the land
+  const YALLINGUP = { name: "Yallingup", lat: -33.53, lon: 114.76, shore: true, off: 90, buoy: "/api/buoy" };   // off: the wind that blows off the land
   const km = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * Math.PI / 180)) * 111;
   function spotFor(place) {
     if (!place || place.lat == null) return null;
@@ -21,18 +22,26 @@
   const num = (v) => (typeof v === "number" && isFinite(v) ? v : null);
 
   // ---------- the data ----------
-  function read(m, w, now) {
+  function read(m, w, now, b) {
     const h = m.hourly || {}, wh = (w && w.hourly) || {}, windAt = new Map((wh.time || []).map((t, i) => [t, i]));
     const hours = (h.time || []).map((t, i) => {
       const k = windAt.get(t), of = (key) => num((h[key] || [])[i]), wind = (key) => (k == null ? null : num((wh[key] || [])[k]));
       return { t: t * 1000, swell: of("swell_wave_height"), period: of("swell_wave_period"), dir: of("swell_wave_direction"),
         tide: of("sea_level_height_msl"), wind: wind("wind_speed_10m"), windDir: wind("wind_direction_10m"), gust: wind("wind_gusts_10m") };
     });
-    return { state: "ok", at: now, off: (m.utc_offset_seconds || 0) * 1000, hours };
+    const seen = b && b.buoy, buoy = seen && num(seen.swell) && Date.parse(seen.at) ? { h: seen.swell, t: Date.parse(seen.at) } : null;
+    return { state: "ok", at: now, off: (m.utc_offset_seconds || 0) * 1000, hours, buoy };
   }
   const stale = (sea, t) => !(Math.abs(t - sea.at) < KEEP);
-  // the sea at a moment: the nearest hour's figures, if there is an hour within half of one
+  const measured = (sea, t) => (sea.buoy && t - sea.buoy.t > -HOUR / 12 && t - sea.buoy.t < LIVE ? sea.buoy : null);
+  // the sea now: as forecast, with the height that the buoy measured when it is fresh
   function nowOf(sea, t) {
+    const out = hourOf(sea, t), b = measured(sea, t);
+    if (b) out.swell = { ...(out.swell || { p: null, dir: null }), h: b.h, measured: b.t };
+    return out;
+  }
+  // the forecast for a moment: the nearest hour's figures, if there is an hour within half of one
+  function hourOf(sea, t) {
     const q = nearest(sea.hours, t), out = {}, turn = nextTurn(sea.hours, t);
     if (q && Math.abs(q.t - t) <= HOUR / 2) {
       if (q.swell != null) out.swell = { h: q.swell, p: q.period, dir: q.dir };
@@ -66,11 +75,12 @@
       try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error(`${r.status}`); return await r.json(); } finally { clearTimeout(timer); }
     };
     const ll = `latitude=${spot.lat}&longitude=${spot.lon}&timezone=auto&timeformat=unixtime&past_days=1&forecast_days=${DAYS + 1}`;
-    const [m, w] = await Promise.all([
+    const [m, w, b] = await Promise.all([
       get(`https://marine-api.open-meteo.com/v1/marine?${ll}&hourly=swell_wave_height,swell_wave_direction,swell_wave_period,sea_level_height_msl`),
       get(`https://api.open-meteo.com/v1/forecast?${ll}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m`).catch(() => null),
+      spot.buoy ? get(spot.buoy).catch(() => null) : null,
     ]);
-    const sea = read(m, w, now);
+    const sea = read(m, w, now, b);
     if (!nowOf(sea, now).swell) throw new Error("no waves");
     try { localStorage.setItem(key, JSON.stringify(sea)); } catch (e) {}
     return sea;
@@ -129,6 +139,7 @@
   const local = (sea, t, o) => new Date(t + sea.off).toLocaleString([], { ...o, timeZone: "UTC" });      // times are the spot's own
   const dayStart = (sea, t) => Math.floor((t + sea.off) / (24 * HOUR)) * 24 * HOUR - sea.off;
   const clock = (sea, t) => local(sea, t, new Date(t + sea.off).getUTCMinutes() ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" });
+  const minute = (sea, t) => local(sea, t, { hour: "numeric", minute: "2-digit" });
   const daylight = (t, spot) => root.SKYBODIES.at(new Date(t), spot.lat, spot.lon).sun.alt > -.015;
   let el = null, back = null, drawn = null;
 
@@ -182,7 +193,7 @@
   }
   // day: the one that is open, by its first moment, or null for the whole week
   function draw(sea, spot, chosen, day = null, moved) {
-    const now = Date.now(), t0 = dayStart(sea, now), DAY = 24 * HOUR, hours = week(sea, t0), light = new Set(hours.filter((q) => daylight(q.t, spot)).map((q) => q.t));
+    const now = Date.now(), real = measured(sea, now), t0 = dayStart(sea, now), DAY = 24 * HOUR, hours = week(sea, t0), light = new Set(hours.filter((q) => daylight(q.t, spot)).map((q) => q.t));
     if (day != null && (day < t0 || day >= t0 + DAYS * DAY)) day = null;                     // it is over
     const from = day ?? t0, span = day == null ? DAYS * DAY : DAY, plot = el.querySelector("#surfPlot"), w = plot.clientWidth, x = (t) => (t - from) / span * w;
     const lit = (a) => hours.filter((q) => q.t >= a && q.t < a + DAY && light.has(q.t)), name = (a, long) => (a === t0 ? "Today" : local(sea, a, { weekday: long ? "long" : "short" }));
@@ -206,7 +217,7 @@
     } else if (!known || (!c && !next.sure)) say.textContent = "";
     else if (!c) say.textContent = "No clean spell by daylight this week.";
     else {
-      const size = nowOf(sea, Math.max(now, c.from)).swell, end = clock(sea, c.to + HOUR), at = dayStart(sea, c.from);
+      const size = hourOf(sea, Math.max(now, c.from)).swell, end = clock(sea, c.to + HOUR), at = dayStart(sea, c.from);
       say.textContent = next.now ? `Clean now${next.ends ? `, until about ${end}` : ""}.` : `${next.sure ? "Next clean" : "Next clean we know of"}: ${at === t0 ? "today" : at === t0 + DAY ? "tomorrow" : name(at, true)}, ${next.ends ? `${clock(sea, c.from)} to ${end}` : `from ${clock(sea, c.from)}`}${size ? `, ${size.h.toFixed(1)} m` : ""}.`;
     }
     el.querySelector(".surf-all").hidden = day == null;
@@ -216,7 +227,7 @@
     const dark = []; for (const q of mine) if (!light.has(q.t)) { const last = dark[dark.length - 1]; if (last && q.t - last[1] === HOUR) last[1] = q.t; else dark.push([q.t, q.t]); }
     for (const p of PLOTS) {
       const vals = hours.map((q) => q[p.key]).filter((v) => v != null); if (!vals.length) continue;      // the week's scale in every view: a small day looks small
-      const top = y0 + 22, bottom = top + p.h, hi0 = Math.max(p.floor, ...vals), lo = p.key === "tide" ? Math.min(...vals) : 0;
+      const top = y0 + 22, bottom = top + p.h, hi0 = Math.max(p.floor, ...vals, p.key === "swell" && real ? real.h : 0), lo = p.key === "tide" ? Math.min(...vals) : 0;
       const step = p.step.find((s) => (hi0 - lo) / s <= 4) || p.step[p.step.length - 1], hi = p.key === "tide" ? hi0 : Math.ceil(hi0 / step) * step;
       const y = (v) => bottom - (v - lo) / (hi - lo || 1) * p.h, xy = (q) => `${x(q.t).toFixed(1)} ${y(q[p.key]).toFixed(1)}`, own = runs(mine, p.key);
       const line = own.map((run) => `M${run.map(xy).join("L")}${run.length > 1 ? "" : "h0"}`).join(""), area = own.map((run) => `M${x(run[0].t).toFixed(1)} ${bottom}L${run.map(xy).join("L")}L${x(run[run.length - 1].t).toFixed(1)} ${bottom}Z`).join("");
@@ -243,6 +254,7 @@
           }
         }
       }
+      if (p.key === "swell" && real && real.t >= from && real.t <= from + span) parts.push(`<circle class="m" cx="${x(real.t).toFixed(1)}" cy="${y(real.h).toFixed(1)}" r="4" stroke="${p.ink}"/>`);
       marks.push({ key: p.key, y, ink: p.ink });
     }
     const foot = y0 - 8;
@@ -254,19 +266,19 @@
     drawn = { sea, spot, day, chosen, i: 0, held: false,
       // the three readings, for the chosen hour or for now
       show() {
-        const t = this.chosen ?? now, q = nearest(hours, t), is = nowOf(sea, t), f = feel(q, spot), inside = q.t >= from && q.t <= from + span, X = x(q.t); this.i = hours.indexOf(q);
+        const t = this.chosen ?? now, q = nearest(hours, t), is = (this.chosen == null ? nowOf : hourOf)(sea, t), f = feel(q, spot), inside = q.t >= from && q.t <= from + span, X = x(q.t); this.i = hours.indexOf(q);
         at.style.display = this.chosen != null && inside ? "" : "none";
         at.querySelector("line").setAttribute("x1", X); at.querySelector("line").setAttribute("x2", X);
         at.querySelectorAll("circle").forEach((c, n) => { const v = q[marks[n].key]; c.style.display = v == null ? "none" : ""; if (v != null) { c.setAttribute("cx", X); c.setAttribute("cy", marks[n].y(v)); } });
         const when = this.chosen == null ? "Now" : local(sea, q.t, { weekday: "short", hour: "numeric" }), blows = is.wind && is.wind.dir != null && spot.off != null ? offshore(q, spot) : null;
         const side = blows == null ? "" : blows > .5 ? "offshore" : blows < -.5 ? "onshore" : "cross-shore";
         const tile = (p, big, small) => `<div><span><i style="background:${p.ink}"></i>${p.title}</span><b>${big}</b><small>${small}</small></div>`;
-        tiles.innerHTML = `<p>${esc(when)}${f ? ` <em>${dot(f)}${word(f)}</em>` : ""}</p>` +
+        tiles.innerHTML = `<p>${esc(when)}${f ? ` <em>${dot(f)}${word(f)}</em>` : ""}${is.swell && is.swell.measured ? ` <small>Swell measured ${esc(minute(sea, is.swell.measured))}</small>` : ""}</p>` +
           tile(PLOTS[0], is.swell ? `${is.swell.h.toFixed(1)}<em> m</em>` : "–", is.swell ? `${is.swell.dir == null ? "" : arrow(is.swell.dir)}${[is.swell.p == null ? "" : `${Math.round(is.swell.p)} s`, is.swell.dir == null ? "" : compass(is.swell.dir)].filter(Boolean).join(" ")}` : "no forecast") +
           tile(PLOTS[1], is.wind ? `${Math.round(is.wind.s)}<em> km/h</em>` : "–", is.wind ? `${is.wind.dir == null ? "" : `${arrow(is.wind.dir)}${compass(is.wind.dir)}`}${side ? ` ${side}` : ""}` : "no forecast") +
           tile(PLOTS[2], is.tide ? (is.tide.rising ? "Rising" : "Falling") : "–", is.tide ? `${is.tide.rising ? "high" : "low"} ${esc(clock(sea, Math.round(is.tide.next / 600000) * 600000))}` : "no forecast");
         const said = [];
-        if (is.swell) said.push(`swell ${is.swell.h.toFixed(1)} m${is.swell.p == null ? "" : `, ${Math.round(is.swell.p)} s`}${is.swell.dir == null ? "" : ` ${compass(is.swell.dir)}`}`);
+        if (is.swell) said.push(`swell ${is.swell.h.toFixed(1)} m${is.swell.p == null ? "" : `, ${Math.round(is.swell.p)} s`}${is.swell.dir == null ? "" : ` ${compass(is.swell.dir)}`}${is.swell.measured ? `, measured ${minute(sea, is.swell.measured)}` : ""}`);
         if (is.wind) said.push(`wind ${Math.round(is.wind.s)} km/h${is.wind.dir == null ? "" : ` ${compass(is.wind.dir)}`}${side ? `, ${side}` : ""}${f ? `, ${f}` : ""}`);
         if (is.tide) said.push(`tide ${is.tide.rising ? "rising" : "falling"}`);
         plot.setAttribute("aria-valuemin", 0); plot.setAttribute("aria-valuemax", hours.length - 1); plot.setAttribute("aria-valuenow", this.i); plot.setAttribute("aria-valuetext", `${when}: ${said.join(", ") || "no forecast"}`);
@@ -284,7 +296,7 @@
     plot.onpointerup = plot.onpointercancel = plot.onpointerleave = plot.onblur = end;
     plot.onlostpointercapture = () => { if (drawn && drawn.held) drawn.free(); };
     drawn.show();
-    el.querySelector(".surf-from").innerHTML = `Forecast: <a href="https://open-meteo.com/en/docs/marine-weather-api" target="_blank" rel="noopener">Open-Meteo</a>, Météo-France waves${now - sea.at > HOUR ? `, from ${esc(local(sea, sea.at, { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}.${spot.shore ? ` Measured: <a href="https://www.transport.wa.gov.au/marine/charts-warnings-current-conditions/coastal-data-charts/wave-data/cape-naturaliste" target="_blank" rel="noopener">Cape Naturaliste buoy</a>` : ""}`;
+    el.querySelector(".surf-from").innerHTML = `Forecast: <a href="https://open-meteo.com/en/docs/marine-weather-api" target="_blank" rel="noopener">Open-Meteo</a>, Météo-France waves${now - sea.at > HOUR ? `, from ${esc(local(sea, sea.at, { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}.${spot.shore ? ` ${real ? `<i class="surf-ring"></i>` : ""}Measured: <a href="https://www.transport.wa.gov.au/marine/charts-warnings-current-conditions/coastal-data-charts/wave-data/cape-naturaliste" target="_blank" rel="noopener">Cape Naturaliste buoy</a>` : ""}`;
   }
 
   root.SURF = { spotFor, load, now: nowOf, stale, feel, dayFeel, nextClean, open, renew, close, read };

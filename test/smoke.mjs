@@ -675,6 +675,7 @@ async function surfLater(page) {
   const cors = { "access-control-allow-origin": "*" }, one = "https://marine-api.open-meteo.com/**", two = "https://api.open-meteo.com/**"
   await page.route(one, (r) => r.fulfill({ headers: cors, json: { utc_offset_seconds: 28800, hourly: waves } }))
   await page.route(two, (r) => r.fulfill({ headers: cors, json: { hourly: wind } }))
+  await page.route("**/api/buoy", (r) => r.fulfill({ json: { buoy: { swell: 9.94, sea: 1, at: new Date((start + at) * 1000 - 600000).toISOString() } } }))      // twenty minutes old
   await page.goto(`${base}/?time=day`, { waitUntil: "commit", timeout: 45_000 })
   await page.waitForFunction(() => document.body && document.getElementById("localTime")?.textContent && !document.body.classList.contains("veiled"), null, { timeout: 60_000 })
   const open = (hours) => page.evaluate(async (hours) => {
@@ -689,11 +690,13 @@ async function surfLater(page) {
     if (button && !hours) { const plot = document.getElementById("surfPlot"); for (let i = 0; i < 100; i++) { says.push(plot.getAttribute("aria-valuetext")); plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })) } }
     const strokes = button && [...document.querySelectorAll("#surfPlot path[stroke-width='2']")].map((p) => p.getAttribute("d").split("M").length - 1)
     if (button) window.SURF.close(); else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-    return { card: (card.match(/([\d.]+) m/) || [])[1], panel: panel && (panel.match(/([\d.]+) m/) || [])[1], words: card, says, strokes }
+    const dot = !!button && !!document.querySelector("#surfPlot .m")
+    return { dot, card: (card.match(/([\d.]+) m/) || [])[1], panel: panel && (panel.match(/([\d.]+) m/) || [])[1], words: card, says, strokes }
   }, hours)
   const swell = (h) => ((at / 3600 + h) / 20).toFixed(1)
   const first = await open(0)
-  if (first.card !== swell(0) || first.panel !== swell(0)) return `the card and the charts do not show this hour's swell, ${swell(0)} (${JSON.stringify([first.card, first.panel])})`
+  if (first.card !== "9.9" || first.panel !== "9.9" || !/swell measured \d/.test(first.words) || !first.dot) return `the card and the charts do not show the swell the buoy measured, 9.9 (${JSON.stringify([first.card, first.panel, first.dot, first.words])})`
+  if (!/measured/.test(first.says[0]) || /measured/.test(first.says.slice(1).join())) return `a forecast hour is given as measured, or the measured one is not: ${first.says.slice(0, 2)}`
   if (!/from the N\b/.test(first.words)) return `a wind from 0 degrees is not from the north: ${first.words}`
   if (new Set(first.says).size !== 100) return "an hour of the forecast can't be chosen"
   const empty = first.says.filter((t) => !/ m,/.test(t))
@@ -701,7 +704,7 @@ async function surfLater(page) {
   if (first.strokes.join() !== "2,1,1") return `a line runs across missing hours (${first.strokes})`
   await page.unroute(one); await page.route(one, (r) => r.abort())
   const later = await open(4)
-  if (later.card !== swell(4) || later.panel !== swell(4)) return `four hours later the card and the charts do not show that hour's swell, ${swell(4)} (${JSON.stringify([later.card, later.panel])})`
+  if (later.card !== swell(4) || later.panel !== swell(4) || later.dot) return `four hours later the card and the charts do not show that hour's swell, ${swell(4)} (${JSON.stringify([later.card, later.panel])})`
   if (!/forecast for Yallingup, from/.test(later.words)) return `an old forecast does not say when it is from: ${later.words}`
   const over = await open(24 * 20)
   if (over.card || over.panel || !/isn't answering/.test(over.words)) return `a forecast that ended is still shown: ${over.words}`

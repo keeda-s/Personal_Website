@@ -118,3 +118,13 @@ test("the next clean spell lasts two hours, or is on; nothing is claimed about h
   assert.deepEqual(next([breeze, gone, off, off, gone], 6), [8, 9, false, false, false])
   assert.deepEqual(next([breeze, breeze, gone], 6), [null, null, false, false, undefined])
 })
+
+test("the buoy's own height is the swell now for three hours, and never a forecast's", () => {
+  const seen = (h, at = ms(10)) => read(marine(), wind, ms(10.4), { buoy: { swell: h, sea: 1, at: new Date(at).toISOString() } })
+  assert.deepEqual(at(seen(2.94), ms(10.4)).swell, { h: 2.94, p: 13, dir: 230, measured: ms(10) })
+  assert.equal(at(seen(2.94), ms(12.9)).swell.h, 2.94)
+  assert.deepEqual(at(seen(2.94), ms(13)).swell, { h: 3.3, p: 13, dir: 230 })
+  assert.equal(at(seen(2.94, ms(11)), ms(10.4)).swell.measured, undefined)      // a time to come
+  for (const answer of [null, {}, { buoy: null }, { buoy: { swell: "2.9", at: "2026-12-28T02:00:00Z" } }, { buoy: { swell: 2.9, at: "soon" } }]) assert.deepEqual(at(read(marine(), wind, ms(10.4), answer), ms(10.4)).swell, { h: 3, p: 13, dir: 230 })
+  assert.equal(spotFor(globalThis.SKYBODIES.placeOf("Australia/Sydney")).buoy, undefined)
+})

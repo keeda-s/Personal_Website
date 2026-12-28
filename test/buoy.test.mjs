@@ -1,0 +1,72 @@
+// Reads the Department of Transport's own wave pictures, saved on 28 and 29 December 2026 (© Government of Western Australia,
+// Department of Transport). Between them the heights hold every digit.
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import test from "node:test"
+import { decode, read } from "../lib/buoy.ts"
+
+const saved = (name) => new Uint8Array(readFileSync(new URL(`./buoy/${name}.gif`, import.meta.url)))
+const morning = saved("cape-naturaliste-29-dec-0725"), posted = Date.parse("2026-12-28T23:26:11Z")
+const MIN = 60000, DAY = 1440 * MIN
+
+test("the swell, the sea and the time are read as printed", () => {
+  assert.deepEqual(read(morning, posted), { swell: 2.94, sea: 1.37, at: "2026-12-28T23:25:00.000Z" })
+  assert.deepEqual(read(saved("cape-naturaliste-28-dec-1555"), Date.parse("2026-12-28T07:56:00Z")), { swell: 2.59, sea: 1.68, at: "2026-12-28T07:55:00.000Z" })
+  assert.deepEqual(read(saved("cape-naturaliste-29-dec-0755"), Date.parse("2026-12-28T23:56:11Z")), { swell: 2.85, sea: 1.26, at: "2026-12-28T23:55:00.000Z" })
+  assert.deepEqual(read(saved("rottnest-29-dec-0725"), posted), { swell: 2, sea: 1.35, at: "2026-12-28T23:25:00.000Z" })
+})
+
+test("a picture whose time does not fit when it was put up gives nothing", () => {
+  assert.equal(read(morning, posted + 170 * MIN).swell, 2.94)
+  for (const off of [-5 * MIN, 190 * MIN, DAY, 7 * DAY, 31 * DAY, 365 * DAY, -DAY, NaN]) assert.equal(read(morning, posted + off), null, `${off / DAY} days`)
+})
+
+test("a damaged file gives nothing", () => {
+  for (const file of [new Uint8Array(), morning.slice(0, 9), morning.slice(0, 20000), morning.slice(0, -3), new TextEncoder().encode("<html>Not found</html>")]) assert.equal(read(file, posted), null)
+  // a dot anywhere in the packed data turned to something else: the right figures or none
+  for (let i = 900; i < morning.length; i += 211) {
+    const hurt = morning.slice()
+    hurt[i] ^= 0x55
+    const got = read(hurt, posted)
+    if (got) assert.deepEqual(got, { swell: 2.94, sea: 1.37, at: "2026-12-28T23:25:00.000Z" }, `byte ${i}`)
+  }
+})
+
+// The same picture written again with some of its dots changed.
+function redrawn(change) {
+  const { width, height, at } = decode(morning), table = [], known = new Map(), dots = []
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const c = change(x, y, at), key = c.join()
+      if (!known.has(key)) known.set(key, table.push(c) - 1)
+      dots.push(known.get(key))
+    }
+  assert.ok(table.length <= 256)
+  // 9-bit codes throughout: the table is cleared before it would need ten
+  const bytes = [], data = []
+  let held = 0, bits = 0
+  const code = (c) => { held |= c << bits; bits += 9; while (bits >= 8) { data.push(held & 255); held >>>= 8; bits -= 8 } }
+  dots.forEach((c, i) => { if (i % 250 === 0) code(256); code(c) })
+  code(257)
+  if (bits) data.push(held & 255)
+  for (let i = 0; i < data.length; i += 255) { const part = data.slice(i, i + 255); bytes.push(part.length, ...part) }
+  const colours = Array.from({ length: 256 }, (_, i) => table[i] ?? [0, 0, 0]).flat(), two = (n) => [n & 255, n >> 8]
+  return new Uint8Array([...Buffer.from("GIF89a"), ...two(width), ...two(height), 0xf7, 0, 0, ...colours, 0x2c, 0, 0, 0, 0, ...two(width), ...two(height), 0, 8, ...bytes, 0, 0x3b])
+}
+
+test("a figure that is not clearly one digit gives nothing", () => {
+  assert.equal(read(redrawn((x, y, at) => at(x, y)), posted).swell, 2.94)
+  const white = [255, 255, 255], box = (x, y, l, t, w, h) => x >= l && x < l + w && y >= t && y < t + h
+  const spoiled = {
+    "the first digit is gone": (x, y, at) => (box(x, y, 73, 45, 9, 9) ? white : at(x, y)),
+    "a digit is half gone": (x, y, at) => (box(x, y, 96, 45, 9, 5) ? white : at(x, y)),
+    "the point is gone": (x, y, at) => (box(x, y, 82, 51, 4, 3) ? white : at(x, y)),
+    "the text is three dots further on": (x, y, at) => (box(x, y, 73, 45, 60, 9) ? at(x - 3, y) : at(x, y)),
+    "the two heights have changed places": (x, y, at) => (box(x, y, 14, 45, 100, 9) ? at(x, y - 18) : box(x, y, 14, 27, 100, 9) ? at(x, y + 18) : at(x, y)),
+    "the time is gone": (x, y, at) => (box(x, y, 14, 403, 40, 12) ? white : at(x, y)),
+    "the date is gone": (x, y, at) => (box(x, y, 100, 403, 110, 12) ? white : at(x, y)),
+    "the weekday is another": (x, y, at) => (box(x, y, 104, 403, 24, 12) ? (x < 118 ? at(x - 32, y) : white) : at(x, y)),
+    "the year is another": (x, y, at) => (box(x, y, 195, 403, 8, 12) ? at(x - 64, y) : at(x, y)),
+  }
+  for (const [what, change] of Object.entries(spoiled)) assert.equal(read(redrawn(change), posted), null, what)
+})
