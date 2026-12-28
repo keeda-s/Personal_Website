@@ -37,7 +37,7 @@ const under = (SL, a, but) => SL.debug().heads.filter((h) => h !== but && Math.h
 
 for (const [name, query, who, belly] of [["the turtle, coming to graze on the reef flat", "turtle", "turtle", 0.06], ["the turtle, on its way to the meadow", "turtle=grass", "turtle", 0.06], ["the turtle, in from the open sea across the garden", "", "turtle", 0.06], ["the manta ray, coming to be cleaned", "manta", "manta", 0.07]]) {
   test(`${name}, passes over coral and never through it`, () => {
-    const { SL, done } = sea(query ? 3 : 7, query);      // 7: a day on which the turtle, unasked, comes for the coral and not the meadow
+    const { SL, done } = sea(query ? 3 : 7, "deep&" + query);      // 7: a day on which the turtle, unasked, comes for the coral and not the meadow
     let seen = 0, over = 0;
     for (let now = 0.05; now < 400; now += 0.05) {
       SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
@@ -136,7 +136,7 @@ const ends = (a) => { const len = a.len * (a.vis === undefined ? 1 : a.vis); ret
 for (const [real, seed, queries] of [[true, 5, ["", "turtle", "manta"]], [false, 5, ["turtle=grass", "manta"]]]) {
   for (const query of queries) {
     test(`nothing swims through the stones, nose to tail (${real ? "the stones' true shape" : "plain ovals"}, ${query || "no visitor asked for"}): reef fish, parrotfish, fusiliers, barracuda, rays, the turtle and the manta ray`, () => {
-      const { SL, done } = sea(seed, query, real);
+      const { SL, done } = sea(seed, "deep&" + query, real);
       assert.equal(!!SL.map.wall().real, real);
       let seen = 0, near = 0;
       for (let now = 0.05; now < 300; now += 0.05) {
@@ -455,7 +455,7 @@ function eyes(window, x, z, h, to = TOUCH.tree) {
 const steps = (SL, from, to) => { for (let now = from + 0.05; now < to + 1e-6; now += 0.05) SL.step(0.05, now, STILL); };
 
 test("a touch finds the animal under the pointer, a finger's width counts, open water answers nothing, and no dice are rolled", () => {
-  const { SL, window, done } = sea(9, "", true);
+  const { SL, window, done } = sea(9, "deep", true);
   steps(SL, 0, 20);
   const at = eyes(window, 0, 0, -1.2); steps(SL, 20, 32);
   const pal = SL.debug().pals[1], p = at(pal);
@@ -473,7 +473,7 @@ test("a touch finds the animal under the pointer, a finger's width counts, open 
 });
 
 test("a touched batfish plays: all three come right up to the mask and weave in front of it, then hang back again", () => {
-  for (const query of ["", "shoal"]) {
+  for (const query of ["deep", "shoal"]) {
     const { SL, window, done } = sea(9, query, true);
     steps(SL, 0, 20);
     const at = eyes(window, 0, 0, -1.2); steps(SL, 20, 34);
@@ -492,7 +492,7 @@ test("a touched batfish plays: all three come right up to the mask and weave in 
 });
 
 test("a touched clownfish darts into its anemone and then comes out at whoever touched it, even one too far off for it to mind; reef fish dive into their coral", () => {
-  const { SL, window, done } = sea(4, "", true);
+  const { SL, window, done } = sea(4, "deep", true);
   steps(SL, 0, 30);
   const clowns = SL.debug().locals.filter((f) => f.kind === "clown"), a = clowns[0], mate = clowns.find((f) => f !== a && f.h === a.h), h = a.home;
   const out = (f) => Math.hypot(f.x - f.home[0], f.y - f.home[1], f.z - f.home[2]);
@@ -524,7 +524,7 @@ test("a touched clownfish darts into its anemone and then comes out at whoever t
 });
 
 test("an animal behind a stone cannot be touched through it; the turtle, touched while grazing, goes up for its breath", () => {
-  const { SL, window, done } = sea(3, "turtle", true);
+  const { SL, window, done } = sea(3, "deep&turtle", true);
   let now = 0.05; for (; now < 400 && !(SL.debug().turtle && SL.debug().turtle.state === "graze"); now += 0.05) SL.step(0.05, now, STILL);
 
   const t = SL.debug().turtle; assert.ok(t && t.state === "graze", "the turtle has come and is grazing");
@@ -591,7 +591,7 @@ test("in the page: one finger that stays put and lets go soon touches the sea at
 // What may be touched is what is drawn and not hidden: checked here by a rule of this test's own, for every reef fish
 // from eyes all round the island. The line of sight is walked in steps of 0.05 right up to the fish.
 test("from all round the island: no fish is touched through a stone, however close behind it the fish is, nor one too far off to be drawn", () => {
-  const { SL, window, done } = sea(9, "", true);
+  const { SL, window, done } = sea(9, "deep", true);
   steps(SL, 0, 20);
   const tree = TOUCH.tree;
   const hidden = (E, o) => { const n = Math.ceil(Math.hypot(o.x - E.x, o.y - E.h, o.z - E.z) / 0.05); for (let k = 1; k <= n; k++) { const t = k / n, p = { x: E.x + (o.x - E.x) * t, y: Math.min(-0.05, E.h + (o.y - E.h) * t), z: E.z + (o.z - E.z) * t }; if (inStone(SL, p, 0.02)) return true; } return false; };
@@ -636,7 +636,7 @@ function twice(seed, query, touchAt, pick, eye) {
 }
 
 test("a touched ray lifts off the sand and glides away, and no other animal's day changes: not one roll of the shared dice while the sea runs", () => {
-  const [calm, poked] = twice(9, "", 6, (SL) => SL.debug().rays[0], [0, 0, -3.5, [2.6, 3.6]]);
+  const [calm, poked] = twice(9, "deep", 6, (SL) => SL.debug().rays[0], [0, 0, -3.5, [2.6, 3.6]]);
   assert.ok(poked.hit && poked.hit.kind === "ray", `the ray is touched (${poked.hit && poked.hit.kind})`);
   assert.equal(calm.rolls, 0, "left alone, the running sea rolls no shared dice"); assert.equal(poked.rolls, 0, "nor when an animal is touched");
   const R = poked.SL.debug().rays, i = R.indexOf(poked.hit.o);
@@ -648,7 +648,7 @@ test("a touched ray lifts off the sand and glides away, and no other animal's da
 
 test("a touched reef fish sends its own coral head's fish into hiding and changes nothing for the fish of any other head, the rays or the eels", () => {
   const eye = [-5.21 - 1.2, 6.96 - 2.4, -3.6];
-  const [calm, poked] = twice(9, "", 8, (SL) => SL.debug().locals.find((f) => !f.roam && f.kind !== "clown" && f.vis > 0.9 && Math.hypot(f.h.x + 5.21, f.h.z - 6.96) < 0.1), eye);
+  const [calm, poked] = twice(9, "deep", 8, (SL) => SL.debug().locals.find((f) => !f.roam && f.kind !== "clown" && f.vis > 0.9 && Math.hypot(f.h.x + 5.21, f.h.z - 6.96) < 0.1), eye);
   assert.ok(poked.hit && poked.hit.kind === "reef", `a fish of the head at (-5.21, 6.96) is touched (${poked.hit && poked.hit.kind})`);
   const L = poked.SL.debug().locals, head = poked.hit.o.h; let same = 0, moved = 0;
   L.forEach((f, k) => { if (f.h === head && !f.roam) { if (poked.locals[k] !== calm.locals[k]) moved++; } else if (!f.roam) { same++; assert.equal(poked.locals[k], calm.locals[k], `fish ${k} of another head is where it would have been`); } });
