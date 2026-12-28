@@ -114,6 +114,17 @@ test("a file that always comes spoiled is downloaded 4 times in 10 minutes at mo
   }
 })
 
+test("a file that comes spoiled for weeks is asked for again after 5 minutes at the soonest and a day at the latest", async () => {
+  const p = page(), copies = []; p.want("a.bin")
+  const spoil = () => { for (const a of p.asked) if (a.ended === null) { a.whole("bad"); copies.push(a) } }
+  for (let day = 0; day < 40 && copies.length < 21; day++) await p.pass(24 * 60 * MINUTE, spoil)
+  assert.ok(copies.length >= 21, `only ${copies.length} spoiled copies came`)
+  copies.slice(2, -1).forEach((copy, i) => {
+    const pause = p.asked[p.asked.indexOf(copy) + 1].at - copy.ended
+    assert.ok(pause >= 5 * MINUTE && pause <= 24 * 60 * MINUTE, `asked again ${pause / MINUTE} minutes after spoiled copy ${i + 3}`)
+  })
+})
+
 test("a file that is only lost is still asked for as soon as the line is back", async () => {
   const p = page(), got = p.want("a.webp")
   const lose = () => { for (const a of p.asked) if (a.ended === null) a.lose() }
