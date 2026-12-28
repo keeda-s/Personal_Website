@@ -83,3 +83,12 @@ test("an island that stood whole for a while has its tries back; one that did no
   never.lose(world); never.back(world)
   assert.equal(never.reloads, 0)
 })
+
+test("after a first loss, no time on the same page gives the tries back", () => {
+  const page = load({ state: { islandTries: 3 } })
+  page.now = 10_000
+  page.lose(world); page.whole()
+  page.now += 305_000; page.whole()
+  page.lose(tree); page.back(world); page.back(tree)
+  assert.equal(page.reloads, 0)
+})

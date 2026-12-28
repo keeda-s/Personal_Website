@@ -948,6 +948,9 @@ try {
     const asked = {}   // its colour: both sizes lost twice
     await page.route("**/sakura/bark_diff*", (r) => { const u = r.request().url(); asked[u] = (asked[u] || 0) + 1; return asked[u] > 2 ? r.continue() : r.abort() })
     await page.route("**/sakura/leaves.bin", (r) => r.abort())   // the leaves for good: the flowers don't wait for them
+    let letFlowers   // the flowers come once the wood is grown
+    const flowersMay = new Promise((ok) => { letFlowers = ok })
+    await page.route("**/sakura/petals.bin", async (r) => { await flowersMay; await r.continue().catch(() => {}) })   // a request the page gave up on meanwhile can't go on
     await page.addInitScript(() => {
       const gl = WebGL2RenderingContext.prototype, ext = gl.getExtension, param = gl.getProgramParameter, DONE = 0x91b1
       gl.getExtension = function (name) { return name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: DONE } : ext.call(this, name) }
@@ -955,10 +958,24 @@ try {
     })
     const from = Date.now()
     await page.goto(`${base}/?time=day`, { waitUntil: "domcontentloaded", timeout: 45_000 })
-    const came = await page.waitForFunction(() => window.TREE?.here && TREE.parts.includes("petals"), null, { timeout: 120_000 }).then(() => true, () => false)
+    const grown = await page.waitForFunction(() => window.TREE?.here, null, { timeout: 120_000 }).then(() => true, () => false)
+    if (grown) await page.evaluate(() => {   // how far the flowers have grown when the first piece is off the tree
+      const look = () => { if (TREE.fallen.length) window.__firstFall = TREE.growth.flowers; else requestAnimationFrame(look) }
+      look()
+    })
+    letFlowers()
+    const came = grown && await page.waitForFunction(() => TREE.parts.includes("petals"), null, { timeout: 120_000 }).then(() => true, () => false)
     if (!came) problem(`${where}: never arrived (there: ${(await page.evaluate(() => window.TREE?.parts?.join(", ")).catch(firstLine)) || "nothing"})`)
     else if (wood.length || Object.keys(asked).length !== 2) problem(`${where}: the files were not lost as planned, so this proves nothing`)
     else console.log(`${where}: there after ${Math.round((Date.now() - from) / 1000)} s`)
+    // A flower that falls is seen leaving the tree: none does before the flowers are out.
+    if (came) {
+      await page.evaluate(() => TREE.shed())
+      const first = await page.waitForFunction(() => window.__firstFall, null, { timeout: 60_000 }).then((h) => h.jsonValue(), () => null)
+      if (first === null) problem(`${where}: no flower ever falls`)
+      else if (first < 1.45) problem(`${where}: a flower falls that nobody saw on the tree (grown to ${first.toFixed(2)} of 1.45)`)
+      else console.log(`${where}: the first flower falls once they are all out`)
+    }
     await page.close()
   }
   // The browser may take a canvas's graphics away at any moment. Whenever it does, the island is whole again by itself: judged on the
