@@ -423,6 +423,7 @@
 </div>
 
 <script src="recover.js"></script>
+<script src="far-isles.js"></script>
 <script src="explore.js"></script>
 <script src="sky-bodies.js"></script>
 <script src="sea-life.js"></script>
@@ -1887,7 +1888,7 @@ let nightNow = 0;
 const REEF = window.SEALIFE && !params.has("noreef") ? window.SEALIFE : null;
 if (REEF) try { REEF.init(wgl, { HZ, F, A, small, params, fear: (x, z, now) => splashFear(x, z, now),
   ring: (x, z, k) => { drops.push([x, z, clock, k]); if (drops.length > MAX_DROPS) drops.shift(); } }); } catch (e) { console.warn("reef", e); }
-const reefOn = () => REEF && REEF.ready && controls.fish > 0;
+const reefOn = () => REEF && REEF.ready && controls.fish > 0 && EXPLORE.far < 1;   // from a far island it is out of sight
 let shadowLook = [.55, 1, .3];   // shadow offset on the sand (x, z, per unit of depth) and strength, from the sun
 let seaList = [], seaLight = [0, 1, 0];
 // fins, backs and tails that break the surface are drawn over the water, dry of its colour and bending

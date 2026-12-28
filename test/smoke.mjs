@@ -428,6 +428,13 @@ async function walkAround(page, { width, height }) {
   await page.keyboard.press("0")
   const home = await goal()
   if (home.z !== 1 || home.h !== 1 || home.look !== 0 || home.over !== 0 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
+  // The far islands are on the horizon, and one can be travelled to: the full island is drawn there, and 0 flies home.
+  if (!(await page.waitForFunction(() => window.ISLES.ready, null, { timeout: 30_000 }).catch(() => null))) return "the far islands never come"
+  await page.evaluate(() => { const X = window.EXPLORE; X.travel(window.ISLES.list[1]); while (X.flying) X.step(0.1) })
+  if (!(await page.waitForFunction(() => window.TREE.isleShown === window.ISLES.list[1].name && window.EXPLORE.isle, null, { timeout: 30_000 }).catch(() => null))) return "travelling to a far island does not get there"
+  await page.keyboard.press("0")
+  const left = await page.evaluate(() => { const X = window.EXPLORE; while (X.flying) X.step(0.1); for (let i = 0; i < 60; i++) X.step(0.1); return Math.hypot(X.x, X.z) })
+  if (!(left < 0.01)) return `0 does not fly home from a far island (${left} away)`
   // Down once more with its card open. Found and tapped in one go, as the view is still moving and a wave can hide it again between
   // two calls; by keyboard, as a drag would close the card.
   const back = await page.waitForFunction(`(() => {

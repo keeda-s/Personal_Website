@@ -1531,23 +1531,39 @@
   }
 
   // ---------- each frame ----------
+  // the far islands (far-isles.js): a plain one of each for the horizon, made in turn once the page has opened, and the full
+  // one of the island being travelled to, made on the way. Only the last full one is kept
+  const FAR = window.ISLES || null; let isleKit = null, plain = [], full = null, isleNext = 0, warmed = 0;
+  function stepIsles(opening) {
+    if (!FAR || intro.on || opening !== "tree" || !here() || !stoneDrawn) return;
+    if (plain.length < FAR.list.length && performance.now() > isleNext) {
+      isleNext = performance.now() + 60; isleKit = isleKit || FAR.build({ THREE, boulder, rockMat, NOISE, UG, water, rng, small });
+      const g = isleKit.island(FAR.list[plain.length], false); scene.add(g); plain.push(g); FAR.ready = plain.length === FAR.list.length;
+    } else if (warmed < 4 && performance.now() > isleNext) { isleNext = performance.now() + 200; isleKit.warm(warmed++); }
+    FAR.list.forEach((o, i) => { if (!plain[i]) return; const near = full && full.o === o && Math.hypot(EXPLORE.x - o.x, EXPLORE.z - o.z) < 60; plain[i].visible = !near; if (full && full.o === o) full.g.visible = near; });
+  }
+  const here = () => (SAK ? sakIn.bark && SHOW.value === 1 : true);
   let built = "";
   window.TREE = {
+    isle(o) { if (!isleKit || (full && full.o === o)) return;
+      if (full) { scene.remove(full.g); full.g.traverse((m) => { if (m.isInstancedMesh) m.dispose(); else if (m.geometry) m.geometry.dispose(); }); }
+      full = { o, g: isleKit.island(o, true) }; full.g.visible = false; scene.add(full.g); },
+    get isleShown() { return full && full.g.visible ? full.o.name : ""; },   // for the smoke test
     get intro() { return intro.on; },
     stones: { g: FORM.g, dist: FORM.dist },   // for the water below (sea-code.js), which draws the part of them that stands in it
     get stone() { return stoneDrawn; },   // "" until the textured stones are on the canvas (the opening, in index.html, waits for it)
     seek(t) { intro.on = true; intro.hold = true; intro.t = t; },   // for checking the close-up frame by frame
     replay() { intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
     get shown() { return SAK ? SHOW.value : 1; },   // how far the tree has faded in
-    get here() { return SAK ? sakIn.bark && SHOW.value === 1 : true; },   // the tree has arrived (the smoke test waits for it)
+    get here() { return here(); },   // the tree has arrived (the smoke test waits for it)
     get parts() { return Object.keys(sakIn).filter((k) => sakIn[k]); },   // of the wood, the leaves and the flowers, those in the picture (also for the smoke test)
     metrics(o) { setTM(o); },
     preview(o) { preview(o); },
-    tip(i) { if (sak && sakC) { const l = [0, SKU.uLabOf.value.x, SKU.uLabOf.value.y, SKU.uLabOf.value.z][i]; const c = sakC[l - 1]; return c ? toScreen(sak.localToWorld(c.clone())) : null; }
+    tip(i) { if (EXPLORE.far) return null; if (sak && sakC) { const l = [0, SKU.uLabOf.value.x, SKU.uLabOf.value.y, SKU.uLabOf.value.z][i]; const c = sakC[l - 1]; return c ? toScreen(sak.localToWorld(c.clone())) : null; }
       const t = tips[i]; if (!t) return null; return toScreen(tree.localToWorld(new THREE.Vector3(...t))); },
-    at(x, y, reach = 12) { return crownAt(x, y, reach); },   // which project's part of the tree is there: 1, 2, 3, or 0
+    at(x, y, reach = 12) { return EXPLORE.far ? 0 : crownAt(x, y, reach); },   // which project's part of the tree is there: 1, 2, 3, or 0
     first(x, y) { return crown ? firstAt(x, y).is : ""; },   // "trunk", "limb", "stone" or "" (for the smoke test)
-    box(i) { return crown && !intro.on ? crownOnScreen(i) : null; },   // [left, top, right, bottom] on the screen of a project's limb, or of the whole crown
+    box(i) { return crown && !intro.on && !EXPLORE.far ? crownOnScreen(i) : null; },   // [left, top, right, bottom] on the screen of a project's limb, or of the whole crown
     frame(o) {
       if (renderer.getContext().isContextLost()) return;   // recover.js sees to it
       const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
@@ -1590,6 +1606,7 @@
         // turn the camera so the sprout stays exactly where the painting's lens puts it
         if (wE > 0) camera.quaternion.setFromUnitVectors(aim.clone().sub(CAM0).normalize(), aim.clone().sub(camera.position).normalize());
       } else { camera.position.set(EXPLORE.x, EXPLORE.h, -EXPLORE.z); camera.rotation.set(-EXPLORE.tilt, EXPLORE.turn, 0, "YXZ"); UR.uTilt.value.set(Math.cos(EXPLORE.tilt), Math.sin(EXPLORE.tilt)); }   // where the visitor has walked to (explore.js)
+      stepIsles(o.opening);
       if (jun) stepJuniper(UG.uT.value);
       if (sakIn.bark && o.opening === "tree") {
         SHOW.value = Math.min(1, SHOW.value + Math.min(o.dt, .1) / 1.4);
@@ -1625,11 +1642,12 @@
       // light
       const Lt = lightNow(o.w, o.storm, o.light);
       sun.color.setRGB(...Lt.sun); sun.intensity = Lt.si;
-      sun.position.copy(ISLAND).add(new THREE.Vector3(...norm(Lt.dir)).multiplyScalar(30));
+      { const far = EXPLORE.far > .6; sun.target.position.copy(ISLAND); if (far) { sun.target.position.x += EXPLORE.offX; sun.target.position.z -= EXPLORE.offZ; } sun.target.updateMatrixWorld(); }   // the shadows are cast where we are
+      sun.position.copy(sun.target.position).add(new THREE.Vector3(...norm(Lt.dir)).multiplyScalar(30));
       hemi.color.setRGB(...Lt.sky); hemi.groundColor.setRGB(...Lt.gnd); hemi.intensity = Lt.hi;
       scene.fog.color.setRGB(...Lt.haze);
       // inside the rain the island greys into it
-      { const vi = o.rain ? o.rain.veilIsl || 0 : 0; const off = EXPLORE.back; scene.fog.near = off; scene.fog.far = off + (vi > .001 ? Math.min(62, 26 / vi) : 62);   // a little of the sky's haze on the island, as in the painting
+      { const vi = o.rain ? o.rain.veilIsl || 0 : 0; const off = EXPLORE.back; scene.fog.near = off; scene.fog.far = off + (vi > .001 ? Math.min(62, 26 / vi) : 62 + 100 * EXPLORE.far); if (isleKit) isleKit.UF.uFar.value = vi > .001 ? Math.min(110, 30 / vi) : 110;   // a little of the sky's haze on the island, as in the painting
         if (vi > .001) scene.fog.color.lerp(new THREE.Color(.5, .54, .6).multiplyScalar(.4 + .6 * (o.w[2] + .6 * (o.w[1] + o.w[3]))), .4 * vi); }
       UG.uDay.value = (.12 + .88 * (o.w[2] + .75 * (o.w[1] + o.w[3]))) * (1 - .6 * o.storm);
       UG.uT.value = o.clock; UG.uWind.value = 1 + o.storm * (2.6 + 1.6 * Math.max(0, Math.sin(o.clock * .37) * Math.sin(o.clock * 1.13))); UG.uFlash.value = o.flash || 0;
