@@ -1628,9 +1628,11 @@
   // ---------- each frame ----------
   // the far islands (far-isles.js): a plain one of each for the horizon, made in turn once the page has opened, and the full
   // one of the island being travelled to, made on the way. Only the last full one is kept
-  const FAR = window.ISLES || null; let isleKit = null, plain = [], full = null, isleNext = 0, warmed = 0;
+  const FAR = window.ISLES || null; let isleKit = null, plain = [], full = null, isleNext = 0, warmed = 0, isleAsked = false;
+  function fetchIsles(again) { const el = document.createElement("script"); el.src = "far-isles.js"; el.onerror = () => { if (again) setTimeout(fetchIsles, 4000, again - 1); }; document.head.appendChild(el); }
   function stepIsles(opening, dt) {
     if (!FAR || intro.on || opening !== "tree" || !stoneDrawn) return;
+    if (!FAR.build) { if (!isleAsked) { isleAsked = true; fetchIsles(1); } return; }      // the page is open: only now is the file asked for
     if (plain.length < FAR.list.length && performance.now() > isleNext) {
       isleNext = performance.now() + 150; isleKit = isleKit || FAR.build({ THREE, boulder, rockMat, NOISE, UG, water, rng, small });
       const g = isleKit.island(FAR.list[plain.length], false); scene.add(g); plain.push(g); FAR.ready = plain.length === FAR.list.length;
@@ -1643,6 +1645,11 @@
     isle(o) { if (!isleKit || (full && full.o === o)) return;
       if (full) { scene.remove(full.g); full.g.traverse((m) => { if (m.isInstancedMesh) m.dispose(); else if (m.geometry) m.geometry.dispose(); }); }
       full = { o, g: isleKit.island(o, true) }; full.g.visible = false; scene.add(full.g); },
+    // is anything of the island we are at nearer than dist at this point of the screen? (a far island behind it is then not what is touched)
+    covers(x, y, dist) {
+      crownRay.setFromCamera(crownN.set(x / lastW * 2 - 1, 1 - y / lastH * 2), camera); crownRay.near = 0; crownRay.far = dist;
+      return [stonework || rocks, wood, full && full.g.visible ? full.g : null].some((o) => o && crownRay.intersectObject(o, true).length > 0);
+    },
     get isleShown() { return full && full.g.visible ? full.o.name : ""; },   // for the smoke test
     get intro() { return intro.on; },
     stones: { g: FORM.g, dist: FORM.dist },   // for the water below (sea-code.js), which draws the part of them that stands in it

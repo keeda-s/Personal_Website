@@ -1,51 +1,11 @@
-// The far islands: real places out on the horizon, which a visitor can travel to (explore.js flies there and walks around them).
-// This file is the one map of them: where each lies, its shoreline and the sea floor round it (for the page, and as GLSL for the
-// sea's shaders), and what stands on it. world.js calls build() to make them: a plain one of each, for the horizon, and the full
-// one of the island being travelled to. Units as in explore.js: x across, z away from where the page opens, the sea at 0.
+// What stands on the far islands: ground, stones, palms and trees. Where they lie and what shape they are is in explore.js (ISLES),
+// which also flies there and walks around them. The page opens without this file: world.js asks for it afterwards, and until it
+// is here the horizon is empty. world.js calls build() to make them: a plain one of each, for the horizon, and the full one of
+// the island being travelled to. Units as in explore.js: x across, z away from where the page opens, the sea at 0.
 (function () {
   "use strict";
-  const TREE = { x: -3.9, z: 9.7 };                       // the home island's tree, which they are laid out around
-  // r: how far its shore is from its middle; long, turn: it is that many times longer one way, and which way that lies; ph: the shape
-  // of its bays; top: how high its ground rises. rocks: [x, z, how wide, how high, how deep, turned, which stone, sunk by].
-  // palms and trees: how many; reach: the palms keep to this part of the way out to the shore
-  const LIST = [
-    { name: "cay", x: -60, z: 76, r: 4.3, long: 1.3, turn: .3, ph: 1.7, top: .55, y: 1.5, palms: 13, trees: 4, reach: .62, seed: 11,
-      rocks: [[3.6, -1.6, .9, .6, .7, .4, 0, .1], [4.5, -1, .55, .42, .6, 1.2, 2, .06], [-4.6, .9, .7, .5, .55, 2, 1, .1]] },
-    { name: "green", x: 84, z: 60, r: 5, long: 1.2, turn: -.4, ph: 4.1, top: 2.3, y: 2.2, palms: 9, trees: 34, reach: .84, seed: 23,
-      rocks: [[-3.4, -2.6, 1.5, 1.5, 1.2, .3, 0, .3], [-4.6, -1.9, 1, .9, .9, 1.4, 1, .2], [-2.1, -3.6, .9, .7, .8, 2.2, 2, .15], [1.1, .6, 1.5, 2.1, 1.3, .9, 3, -1.5], [2.3, 0, 1, 1.3, 1, 2, 1, -1.3], [4.9, 1.6, 1.1, .9, .9, .1, 0, .2], [3.6, -3, .6, .5, .7, 3, 2, .1]] },
-    { name: "tors", x: -97, z: 26, r: 4.2, long: 1.35, turn: .2, ph: 2.6, top: .8, y: 2.6, palms: 3, trees: 6, reach: .7, seed: 31,
-      rocks: [[-1.9, .5, 2.3, 2, 1.7, .2, 3, .35], [1.3, .3, 2.5, 2.7, 1.9, 1.3, 0, .5], [3.6, .7, 1.5, 1.4, 1.5, 2.4, 2, .3], [-4, -.5, 1.3, .9, 1.1, .8, 1, .25], [-.3, -1.5, 1.7, 1.1, 1.2, 1.9, 2, .25], [2.6, -1.4, 1.2, .7, 1, .4, 3, .15], [-2.2, -2, 1, .5, .8, 2.7, 0, .1], [4.9, -.5, .9, .6, .8, 1.6, 1, .1], [-1.2, .5, 1.1, .8, .9, .9, 1, -2.6]] },
-    { name: "needles", x: 62, z: -58, r: 3.3, long: 1.25, turn: .9, ph: .4, top: .7, y: 3, palms: 2, trees: 9, reach: .6, seed: 43,
-      rocks: [[.4, .3, 1.5, 4.7, 1.3, .3, 1, .4], [-1.3, .1, 1.1, 3.3, 1.1, 1.5, 3, .3], [2, -.3, 1, 2.4, 1, 2.3, 1, .3], [-2.6, .5, .9, 1.8, .8, .7, 0, .2], [.3, -1.5, 1.1, 1, .9, 2.9, 2, .2], [2.9, .7, .8, 1.1, .8, .2, 3, .2], [-1.4, -1.6, .7, .6, .7, 1, 0, .1]] },
-    { name: "bank", x: -36, z: -90, r: 3.8, long: 1.7, turn: -.25, ph: 5.2, top: .34, y: 1.2, palms: 3, trees: 0, reach: .3, seed: 57,
-      rocks: [[4.9, .4, .6, .35, .5, .7, 2, .08], [5.7, .1, .4, .26, .36, 1.9, 0, .05]] },
-    { name: "crown", x: 104, z: -10, r: 4.8, long: 1.15, turn: 1.1, ph: 3.3, top: 1.5, y: 2.6, palms: 10, trees: 20, reach: .8, seed: 71,
-      rocks: [[0, .6, 2.2, 2.6, 1.8, .5, 0, -1.1], [-1.7, 0, 1.4, 1.9, 1.2, 1.6, 3, -.9], [1.9, .3, 1.3, 1.5, 1.3, 2.6, 2, -.9], [.6, .7, 1.1, 1, 1, .1, 1, -3.4], [-3.6, -2.2, 1.2, 1, 1, .9, 1, .2], [3.4, -2.6, 1.3, 1.1, 1.1, 2.1, 0, .2], [2.2, -3.6, .7, .5, .6, 1.4, 2, .1], [-4.8, .8, .9, .8, .9, 0, 3, .1]] },
-  ];
-  LIST.forEach((o) => { o.c = Math.cos(o.turn); o.s = Math.sin(o.turn); o.tall = Math.max(o.top + (o.palms ? 2.2 : 0), ...o.rocks.map((q) => 1.2 * q[3] - q[7])); o.wide = o.r * o.long; });
-
+  const { shore, bays } = window.ISLES;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-  // how far a point is outside an island's shore (less than nothing: inland), and the sea floor there: a wide shelf of pale sand, then the drop
-  const bays = (an, ph) => .13 * Math.sin(an * 3 + ph) + .08 * Math.sin(an * 5 + 2.1 * ph) + .04 * Math.sin(an * 11 + 3.3 * ph);
-  function shore(o, x, z) {
-    x -= o.x; z -= o.z; const a = (o.c * x + o.s * z) / o.long, b = o.c * z - o.s * x;
-    return Math.hypot(a, b) - o.r * (1 + bays(Math.atan2(b, a + 1e-4), o.ph));
-  }
-  const under = (d) => -(.3 * Math.max(d, 0) + .5 * ss(1, 4, d) + 7 * ss(4.4, 7, d) + 60 * ss(6.4, 16, d)) + .3 * Math.max(-d, 0);
-  const nearest = (x, z) => LIST.reduce((a, b) => (Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b));
-  const ISLES = (window.ISLES = {
-    list: LIST, shore, nearest, ready: false,
-    here: LIST[0],                                       // the one whose shallows the sea draws: explore.js says which
-    floor: (x, z) => under(shore(nearest(x, z), x, z)),
-    GLSL: `uniform vec4 ISLE, ISLEB;   // x, z, r, ph; long, cos and sin of how it is turned
-float isleOut(vec2 P){ P -= ISLE.xy; vec2 q = vec2((ISLEB.y * P.x + ISLEB.z * P.y) / ISLEB.x, ISLEB.y * P.y - ISLEB.z * P.x); float an = atan(q.y, q.x + .0001);
-  return length(q) - ISLE.z * (1. + .13 * sin(an * 3. + ISLE.w) + .08 * sin(an * 5. + 2.1 * ISLE.w) + .04 * sin(an * 11. + 3.3 * ISLE.w)); }
-float isleFloor(vec2 P){ vec2 e = P - ISLE.xy; if (dot(e, e) > 900.) return -99.; float d = isleOut(P);
-  return -(.3 * d + .5 * smoothstep(1., 4., d) + 7. * smoothstep(4.4, 7., d) + 60. * smoothstep(6.4, 16., d)); }
-`,
-    set(gl, u) { const o = ISLES.here; if (!u.ISLE) return; gl.uniform4f(u.ISLE, o.x, o.z, o.r, o.ph); gl.uniform4f(u.ISLEB, o.long, o.c, o.s, 0); },
-    build, TREE,
-  });
 
   // ---------- what they are made of ----------
   // kit: from world.js { THREE, boulder, rockMat, NOISE, UG, rng, small (a phone), water (the clipping plane) }.
@@ -214,4 +174,5 @@ float isleFloor(vec2 P){ vec2 e = P - ISLE.xy; if (dot(e, e) > 900.) return -99.
     }
     return { UF, island, warm: (k) => stoneOf(k, true) };      // warm: the four full stones take a moment to make, so they are made one by one before anyone sets off
   }
+  window.ISLES.build = build;
 })();

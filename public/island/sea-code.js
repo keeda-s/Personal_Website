@@ -59,7 +59,7 @@ ${unroll(LENS, (k, a, w, p) => `a = dot(P, ${k}) - T * ${w} * .6 + ${p}; s -= ${
   const FLOOR = (window.SEALIFE && SEALIFE.map && SEALIFE.map.GLSL) || `
 float floorAt(vec2 P){ return -(.7 + .06 * max(P.y - 3., 0.) + 1.5 * smoothstep(5., 17., P.y + P.x * .55 + 2.5 * n2(P * .22)) + 3. * smoothstep(12., 40., P.y)); }
 `;
-  // and round the far island one is at (far-isles.js) it rises to that one's shore
+  // and round the far island one is at (ISLES, in explore.js) it rises to that one's shore
   const FAR = window.ISLES || null, ALL_FLOOR = FAR ? FLOOR.replace("float floorAt(", "float homeFloor(") + FAR.GLSL + "float floorAt(vec2 P){ return max(homeFloor(P), isleFloor(P)); }\n" : FLOOR;
   const fr = (x) => x - Math.floor(x), ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
   const h21 = (x, y) => { x = fr(x * 123.34); y = fr(y * 456.21); const d = x * (x + 45.32) + y * (y + 45.32); return fr((x + d) * (y + d)); };
