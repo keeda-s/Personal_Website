@@ -817,7 +817,9 @@ try {
         if (held && bright(sea)) { problem(`${where}: the sea shows without it (${sea})`); up = true; break }
         if (bright(sea) && !stones.every((c) => bright(c) && c[0] > c[2] * 1.05)) { problem(`${where}: the sea shows without textured stones (sea ${sea}, stones ${stones.join(" and ")})`); up = true; break }
         if (held && due) { held = false; release() }
-        up = sea[0] + sea[1] + sea[2] > 450
+        // Fully up: the painted sea is bright sand all down the screen. The coded sea is the shoal since issue 164,
+        // and on a phone its lower part is the deep water off the shoal's edge: 360 to 384 once it is up, stone picture or none, so its bar sits as close under that as the old one did.
+        up = sea[0] + sea[1] + sea[2] > (lost ? 450 : 340)
         await page.waitForTimeout(400)
       }
       if (!up) problem(`${where}: the sea never came up`)
