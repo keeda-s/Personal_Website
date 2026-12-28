@@ -1033,6 +1033,31 @@ void main(){
     f.away = (f.away || 0) + (want - (f.away || 0)) * Math.min(1, dt * 5);
     return f.away > 0.005 ? [-hz * f.aside * f.away, 0, hx * f.aside * f.away] : null;
   }
+  // A big swimmer and a visitor who is in its way. It does not speed up into them: from a few lengths off it slides to
+  // the side it is already on, so as to pass `room` clear, nose turning the way it goes; anything nearer than that
+  // is pushed out. Its own steering takes it back to its route once it is by. True while it is giving way.
+  function giveWay(a, diver, room, speed, dt) {
+    if (!diver || Math.abs(a.y - diver.y) > room) return false;
+    const rx = diver.x - a.x, rz = diver.z - a.z, along = rx * a.hx + rz * a.hz, lat = rz * a.hx - rx * a.hz, d = Math.hypot(rx, rz) || 1e-3;      // lat: how far to its left the visitor is
+    const close = d < room * 1.25 && along > -0.3 * room;
+    if (!close && (along < 0 || along > room * 4 || Math.abs(lat) >= room)) return false;
+    if (!a.gave) a.aside = lat > 0 ? -1 : 1;                                            // which side: chosen as it starts, kept until it is past
+    a.gave = true;
+    const nx = -a.hz * a.aside, nz = a.hx * a.aside; let gx, gz;
+    if (close) {
+      // beside them: along the circle round the visitor, the way that is most its own way
+      let tx = -rz / d, tz = rx / d; if (tx * a.hx + tz * a.hz + 0.3 * (tx * nx + tz * nz) < 0) { tx = -tx; tz = -tz; }
+      gx = tx; gz = tz;
+      if (d < room) { const push = Math.min(room - d, (speed + 0.5) * dt); a.x -= rx / d * push; a.z -= rz / d * push; }
+    } else {
+      // still coming: far enough aside, soon enough, to pass clear
+      const slide = Math.min(1.4 * speed + 0.2, Math.max(0, room + a.aside * lat) * speed / Math.max(along - room, 0.4));
+      a.x += nx * slide * dt; a.z += nz * slide * dt; gx = a.hx * speed + nx * slide; gz = a.hz * speed + nz * slide;
+    }
+    const k = Math.min(1, dt * (close ? 7 : 3)), l = Math.hypot(gx, gz) || 1;
+    a.hx += (gx / l - a.hx) * k; a.hz += (gz / l - a.hz) * k; { const n = Math.hypot(a.hx, a.hz) || 1; a.hx /= n; a.hz /= n; }
+    return true;
+  }
   // turning towards a point, no faster than the animal can
   function steer(a, tx, tz, turn, dt) {
     const want = Math.atan2(tz - a.z, tx - a.x), at = Math.atan2(a.hz, a.hx);
@@ -1235,12 +1260,13 @@ void main(){
       if (t.state === "up") { tx = t.x - t.side * 1.6; tz = t.z - 0.3; ty = -0.06; sp = 0.2; pitch = -0.4; if (t.y > -0.085) { t.state = "breath"; t.t = 0; ctx.ring(t.x + t.hx * t.len * 0.45, t.z + t.hz * t.len * 0.45, 0.5); } }
       if (t.state === "breath") { tx = t.x - t.side; tz = t.z; ty = -0.06; sp = 0.08; pitch = -0.25; flap = 0.06; if (t.t > 2.4) { t.state = "out"; ctx.ring(t.x + t.hx * t.len * 0.45, t.z + t.hz * t.len * 0.45, 0.3); } }
       if (t.state === "out") { tx = t.from[0]; tz = t.from[1]; ty = -0.7; sp = 0.32; pitch = t.y > -0.3 ? 0.25 : 0; }
-      if (diver && t.state !== "graze" && now > (t.wary || 0) && Math.hypot(diver.x - t.x, diver.y - t.y, diver.z - t.z) < 1.6) { t.spur = now + 2; t.wary = now + 8; }      // the visitor too close: a few hard strokes, as when touched
       if (now < (t.spur || 0)) { sp *= 1.8; flap = Math.max(flap, 0.3); }            // touched: a few hard strokes
       const dx = tx - t.x, dz = tz - t.z, d = Math.hypot(dx, dz) || 1e-3;
       t.speed += (sp - t.speed) * Math.min(1, dt * 0.8);
       if (d > 0.05) { const k = Math.min(1, dt * 0.9); t.hx += (dx / d - t.hx) * k; t.hz += (dz / d - t.hz) * k; const l = Math.hypot(t.hx, t.hz) || 1; t.hx /= l; t.hz /= l; }
-      t.vx = t.hx * t.speed; t.vz = t.hz * t.speed; t.x += t.vx * dt; t.z += t.vz * dt; MAP.wall().clear(t, 0.34 * t.len);
+      t.vx = t.hx * t.speed; t.vz = t.hz * t.speed; t.x += t.vx * dt; t.z += t.vz * dt;
+      if (t.state !== "graze") { if (!giveWay(t, diver, 1.3, t.speed, dt)) t.gave = false; }      // a visitor in its way: round them, unhurried, and on (one who stays right where it meant to graze, it gives up on: the ten seconds above)
+      MAP.wall().clear(t, 0.34 * t.len);
       // over whatever grows in its way, in good time; down onto the one head it has come to graze
       const mine = (t.state === "in" && d < 0.6) || t.state === "graze" ? h : null, low = clearOf(t, 0.3 * t.len, 0.1, 1.4, mine);
       t.y += clamp(Math.max(ty, low) - t.y, -0.11 * dt, (t.y < low ? 0.3 : 0.11) * dt);
@@ -1288,7 +1314,10 @@ void main(){
       const level = SHOAL ? -2.5 : -3.1;
       let p = at(t.a + t.dir * 0.5), ty = level + 0.25 * Math.sin(now * 0.31 + t.ph);
       if (t.state === "rise") { if (t.y > level - 0.7 && Math.hypot(p[0] - t.x, p[1] - t.z) < 1.2) t.state = "round"; else if (SHOAL && t.y < -6) p = [t.x + t.hx, t.z + t.hz]; }     // up first, then in
-      if (diver && now > (t.wary || 0) && Math.hypot(diver.x - t.x, diver.y - t.y, diver.z - t.z) < 4.5) { t.spur = now + 2; t.wary = now + 10; }      // a thresher is shy of divers: one within a few metres and it is off with a flick
+      // a thresher is shy of divers. One in its way it goes round, wide; one that it has beside or behind it within a
+      // few metres, and it is off with a flick (never a flick towards them)
+      const wide = giveWay(t, diver, 2.6, t.speed * (t.go || 1), dt); if (!wide) t.gave = false;
+      if (diver && now > (t.wary || 0) && Math.hypot(diver.x - t.x, diver.y - t.y, diver.z - t.z) < 4.5 && (diver.x - t.x) * t.hx + (diver.z - t.z) * t.hz < 1) { t.spur = now + 2; t.wary = now + 10; }
       const fast = now < (t.spur || 0) ? 2.2 : 1; t.go = (t.go || 1) + (fast - (t.go || 1)) * Math.min(1, dt * 2.5);      // touched: a flick of the long tail and it surges
       if (t.state === "round") { const w = t.speed * t.go / 2 * dt; t.a += t.dir * w; t.left -= w; if (t.left < 0 || !calm) t.state = "sink"; }
       if (t.state === "sink") { if (SHOAL) { p = [THRESH.c[0] + THRESH.out[0] * 12, THRESH.c[1] + THRESH.out[1] * 12 + 5]; ty = -20; } else { p = [THRESH.c[0] + THRESH.out[0] * 30, THRESH.c[1] + THRESH.out[1] * 30]; ty = -4.6; } }
@@ -1420,8 +1449,20 @@ void main(){
     for (const f of wheel) {
       const r = f.r * (1 + 0.9 * SL.wheelOpen) + 0.12 * Math.sin(now * 0.2 + f.ph);
       f.a += (KINDS.barracuda.speed * f.rate / r) * dt;
-      f.x = BLUE.x + Math.cos(f.a) * r; f.z = BLUE.z + Math.sin(f.a) * r * 0.85; f.hx = -Math.sin(f.a); f.hz = Math.cos(f.a) * 0.85;
-      { const l = Math.hypot(f.hx, f.hz) || 1, way = diver ? part(f, f.x, f.y, f.z, f.hx / l, f.hz / l, diver, 2, dt) : (f.away = 0, null); if (way) { f.x += way[0]; f.z += way[2]; } }      // and so does the visitor, swimming into it
+      // A visitor at the wheel: there is no room inside so small a ring, so each fish swings out round the outside of
+      // them as it comes by (its circle grows to pass `room` beyond the visitor) and eases back in after. Its nose goes
+      // where it is going, not where the plain circle would have had it.
+      let out = 0;
+      if (diver && Math.abs(f.y - diver.y) < 1.6) {
+        const room = 1.2, ex = diver.x - BLUE.x, ez = (diver.z - BLUE.z) / 0.85, rd = Math.hypot(ex, ez), da = f.a - Math.atan2(ez, ex), sin = Math.sin(da), cos = Math.cos(da), under = room * room - rd * rd * sin * sin;
+        if (under > 0) { const far = rd * cos + Math.sqrt(under), near = rd * cos - Math.sqrt(under); if (r > near && r < far) out = far - r; }
+      }
+      f.away = (f.away || 0) + (out - (f.away || 0)) * Math.min(1, dt * (out > (f.away || 0) ? 6 : 1.5));
+      const R = r + f.away, wx = f.x, wz = f.z;
+      f.x = BLUE.x + Math.cos(f.a) * R; f.z = BLUE.z + Math.sin(f.a) * R * 0.85;
+      if (f.away > 0.01 && f.was) { const mx = f.x - wx, mz = f.z - wz, m = Math.hypot(mx, mz); if (m > 1e-5) { f.hx += (mx / m - f.hx) * Math.min(1, dt * 6); f.hz += (mz / m - f.hz) * Math.min(1, dt * 6); } }
+      else { f.hx = -Math.sin(f.a); f.hz = Math.cos(f.a) * 0.85; }
+      f.was = true;
       const l = Math.hypot(f.hx, f.hz); f.hx /= l; f.hz /= l; f.ph += dt * 3.2; f.y = Math.max(f.y0, aboveSand(f, KINDS.barracuda), MAP.floor(f.x, f.z) + 0.3, Math.min(SL.over(f.x, f.z, null, 0.25) + 0.1, -0.1));
     }
     // pilot fish keep station under the whale shark's head for as long as it is here
@@ -1563,9 +1604,11 @@ void main(){
   // under the pointer answers, each as its kind does; one behind a stone cannot be touched. Returns what was touched
   // ({ kind, x, y, z }) or null. Nothing here rolls dice, so a touch changes no one else's day.
   // The visitor's hand. index.html tells of a mouse that moves over the sea (px, py on the screen, toScreen as for
-  // touch), and of one that has left (no arguments); a tap on open water under the sea counts as a hand held out
-  // there for a few seconds (SL.touch). Only the batfish answer, and only under water once they have come over.
-  SL.hand = function (px, py, toScreen) { hand = px === undefined || px === null ? null : { px, py, toScreen, until: clockNow + 3.5 }; };
+  // touch), and of one that has left, is dragging the view or is over a button or a card (no arguments): a mouse
+  // that lies still over the sea is still a hand held out, for as long as it lies there. A tap on open water under
+  // the sea counts as a hand held out there for five seconds (SL.touch). Only the batfish answer, and only under
+  // water once they have come over.
+  SL.hand = function (px, py, toScreen) { hand = px === undefined || px === null ? null : { px, py, toScreen, until: Infinity }; };
   // where in the water the hand is, `ahead` in front of the visitor (who looks along dx, dz): the place whose picture
   // on the screen is under the pointer, no further aside than the batfish would swim; null if there is no hand
   function handAt(diver, dx, dz, ahead, now) {
@@ -1599,7 +1642,7 @@ void main(){
     }
     hits.sort((a, b) => a.b - b.b);
     const best = hits.find((h) => clearSight(E, h.o));                              // the nearest one that no stone hides
-    if (!best) { if (E.h < -0.25) hand = { px, py, toScreen, until: now + 5 }; return null; }      // open water, under the sea: a hand held out there
+    if (!best) { if (E.h < -0.25) hand = { px, py, toScreen, until: hand && hand.until === Infinity ? Infinity : now + 5 }; return null; }      // open water, under the sea: a hand held out there
     const o = best.o, kind = best.kind;
     if (kind === "reef") { for (const f of locals) if (f.h === o.h && !f.roam) { f.fearAt = now + (f === o ? 0 : 0.15); f.fearUntil = now + 3.5; } if (o.roam && o.until) o.until = now; }      // the whole head's fish are gone into the coral; a parrotfish moves on
     else if (kind === "clown") { for (const f of locals) if (f.h === o.h) { f.fearAt = now; f.fearUntil = now + 1.1; f.tease = now + 9; } }      // into the anemone, and then out at you

@@ -851,10 +851,10 @@ test("a school opens round the visitor and closes behind them; a ray lifts off t
   for (; now < 200 && !(T.length && T[0].y > -4); now += 0.05) B.SL.step(0.05, now, STILL);
   assert.ok(T.length && T[0].y > -4, "a thresher has come up");
   const t = T[0]; assert.ok(!(now < (t.spur || 0)), "left alone it cruises");
-  Object.assign(B.window.EXPLORE, { x: t.x + 6, z: t.z, h: t.y }); steps(B.SL, now, now += 1);
-  assert.ok(!(now < (t.spur || 0)), "six metres off it does not mind");
-  Object.assign(B.window.EXPLORE, { x: t.x + 3, z: t.z, h: t.y }); steps(B.SL, now, now += 0.5);
-  assert.ok(now < t.spur, "three metres off: a flick of the tail and it surges away");
+  Object.assign(B.window.EXPLORE, { x: t.x - t.hz * 6, z: t.z + t.hx * 6, h: t.y }); steps(B.SL, now, now += 1);      // off to its side
+  assert.ok(!(now < (t.spur || 0)), "six metres off to its side it does not mind");
+  Object.assign(B.window.EXPLORE, { x: t.x - t.hz * 3, z: t.z + t.hx * 3, h: t.y }); steps(B.SL, now, now += 0.5);
+  assert.ok(now < t.spur, "three metres off beside it: a flick of the tail and it surges away");
   B.done();
 });
 
@@ -866,11 +866,11 @@ test("the batfish go to the visitor's hand: a pointer over the sea, or a tap on 
   const hand = [940, 300];                                                        // right of the middle and a little up
   const before = off(...hand);
   assert.ok(before.every((d) => d > 150), `before: they hang in front of the mask, not there (${before.map((d) => d.toFixed(0))} px off)`);
-  for (let now = 34.05; now < 40; now += 0.05) { SL.hand(hand[0], hand[1], TOUCH.screen); SL.step(0.05, now, STILL); }
+  SL.hand(hand[0], hand[1], TOUCH.screen); steps(SL, 34, 44);                       // the mouse moves there once and then lies still: no more is heard of it
   const after = off(...hand);
-  assert.ok(after.every((d) => d < 110), `a pointer held there: all three are at it within six seconds (${after.map((d) => d.toFixed(0))} px off)`);
+  assert.ok(after.every((d) => d < 110), `a pointer that came there once and stayed: all three are at it ten seconds on (${after.map((d) => d.toFixed(0))} px off)`);
   assert.ok(D.pals.every((f) => f.y < -0.3 && f.hand), "and still under water");
-  SL.hand(); steps(SL, 40, 46);
+  SL.hand(); steps(SL, 44, 46);
   assert.ok(off(...hand).some((d) => d > 150) && D.pals.every((f) => !f.hand), "the pointer gone: back to where they hang");
   // a tap on open water, lower left
   assert.equal(SL.touch(330, 420, TOUCH.screen, 16), null, "a tap on open water touches nobody");
@@ -879,5 +879,57 @@ test("the batfish go to the visitor's hand: a pointer over the sea, or a tap on 
   assert.ok(tapped.every((d) => d < 120), `but the batfish come to where it was (${tapped.map((d) => d.toFixed(0))} px off)`);
   steps(SL, 50.5, 58);
   assert.ok(D.pals.every((f) => !f.hand), "for a few seconds");
+  done();
+});
+
+// Review of PR 188: a visitor waiting in a turtle's or a thresher's path was swum into, and faster than before (the
+// animal sped up and still steered at its old waypoint): the turtle's middle came within 5 mm, the thresher's
+// within 10 cm. The reviewer's two places and moments.
+test("a turtle and a thresher go round a visitor who waits in their way, and carry on", () => {
+  for (const [query, who, eye, from, room] of [["shoal&turtle", "turtle", [-6.73, -0.38, 6.72], 1, 1.0], ["shoal&thresher", "thresher", [-10.33, -2.32, 1.32], 10, 2.0]]) {
+    const { SL, window, done } = sea(6, query, true), D = SL.debug(), get = () => (who === "turtle" ? D.turtle : D.threshers[0]);
+    Object.assign(window.EXPLORE, { x: 40, z: 40, h: 1 }); steps(SL, 0, from);
+    Object.assign(window.EXPLORE, { x: eye[0], h: eye[1], z: eye[2] });
+    let least = 9, gave = false, last = null, back = 0, first = null;
+    for (let now = from + 0.05; now < from + 60; now += 0.05) {
+      SL.step(0.05, now, STILL); const a = get(); if (!a) continue;
+      const d = Math.hypot(a.x - eye[0], a.y - eye[1], a.z - eye[2]); least = Math.min(least, d); if (a.gave) gave = true; if (first === null) first = d;
+      if (last && d < room * 2 && now > from + 1.5) { const mx = a.x - last[0], mz = a.z - last[1]; if (mx * a.hx + mz * a.hz < -1e-6) back++; }      // near the visitor it still swims nose first (after the moment the visitor drops in on top of it, when it backs off)
+      last = [a.x, a.z];
+      for (const q of ends(a)) assert.ok(!inStone(SL, q, 0.01), `the ${who}, going round, is in a stone at ${now.toFixed(1)} s`);
+    }
+    done();
+    assert.ok(gave, `the ${who} met the visitor on its way`);
+    // (a visitor who drops in nearer than that is not come any nearer to)
+    assert.ok(least > Math.min(room, first - 0.05), `the ${who} passes the waiting visitor no nearer than ${least.toFixed(2)} m (its middle; ${room} asked; ${first.toFixed(2)} off when the visitor dropped in)`);
+    assert.ok(last && Math.hypot(last[0] - eye[0], last[1] - eye[2]) > room * 1.3 || !get(), `and it is on its way again, not held up beside them`);
+    assert.equal(back, 0, `and never tail first`);
+  }
+});
+
+// Review of PR 188: with the visitor stopped beside the barracuda's wheel, fish were carried across its middle, 4.5 m
+// off a 0.9 m circle, with their noses still on the old circle: swimming tail first. The reviewer's place.
+test("barracuda swing out round a visitor who stops beside their wheel: nose first all the way round, never far off their circle, and back on it after", () => {
+  const { SL, window, done } = sea(6, "shoal"), W = SL.debug().wheel;
+  assert.ok(W.length > 10, "the wheel is there");
+  Object.assign(window.EXPLORE, { x: 40, z: 40, h: 1 }); steps(SL, 0, 3);
+  const mid = [W.reduce((s, f) => s + f.x, 0) / W.length, W.reduce((s, f) => s + f.z, 0) / W.length], wide = Math.max(...W.map((f) => Math.hypot(f.x - mid[0], f.z - mid[1])));
+  const eye = [-11.1, -1.1, 15.8]; Object.assign(window.EXPLORE, { x: eye[0], h: eye[1], z: eye[2] });
+  let least = 9, far = 0, back = 0, moved = 0, swung = 0; const was = W.map((f) => [f.x, f.z]);
+  for (let now = 3.05; now < 120; now += 0.05) {
+    SL.step(0.05, now, STILL);
+    W.forEach((f, k) => {
+      const mx = f.x - was[k][0], mz = f.z - was[k][1]; was[k] = [f.x, f.z]; moved++;
+      if (mx * f.hx + mz * f.hz < 0) back++;
+      if (now > 6 && Math.abs(f.y - eye[1]) < 1.6) least = Math.min(least, Math.hypot(f.x - eye[0], f.z - eye[2]));
+      far = Math.max(far, Math.hypot(f.x - mid[0], f.z - mid[1])); swung = Math.max(swung, f.away || 0);
+    });
+  }
+  assert.equal(back, 0, `no barracuda moves against its own nose (${back} of ${moved} steps)`);
+  assert.ok(swung > 0.2, `some swung out (${swung.toFixed(2)} m)`);
+  assert.ok(least > 0.9, `and passed the visitor no nearer than ${least.toFixed(2)} m`);
+  assert.ok(far < wide + 3.2, `none is carried off across the sea (${far.toFixed(2)} from the wheel's middle at most; the wheel is ${wide.toFixed(2)} wide)`);
+  Object.assign(window.EXPLORE, { x: 40, z: 40, h: 1 }); steps(SL, 120, 132);
+  assert.ok(W.every((f) => (f.away || 0) < 0.03), "the visitor gone, they are back on their circle");
   done();
 });
