@@ -318,6 +318,28 @@
   .moon-card .event .when { margin-top: 6px; font-size: 12px; opacity: .6; }
   .moon-card .note { opacity: .6; font-size: 12px; margin-top: 8px; }
   .moon-card button { font: inherit; font-size: 12px; color: #fff; opacity: .75; background: none; border: 0; padding: 8px 0 0; text-decoration: underline; cursor: pointer; }
+  /* the week's surf: one pane of glass over the scene, its charts on one time axis */
+  .surf-box { position: relative; box-sizing: border-box; width: min(860px, calc(100vw - 48px)); max-height: calc(100% - 40px); overflow-y: auto; padding: 28px 30px 20px; border-radius: 26px; color: #fff;
+    background: rgba(12,18,32,.74); border: 1px solid rgba(255,255,255,.16); box-shadow: 0 30px 80px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.14);
+    -webkit-backdrop-filter: blur(22px) saturate(1.2); backdrop-filter: blur(22px) saturate(1.2); }
+  .surf-title { margin: 0; font-family: "Playfair Display", Georgia, serif; font-weight: 500; font-size: 32px; line-height: 1.1; }
+  .surf-now { margin: 6px 44px 20px 0; font-size: 14px; color: rgba(255,255,255,.8); } .surf-now b { color: #fff; font-weight: 600; }
+  .surf-days { display: grid; grid-template-columns: repeat(7, 1fr); margin: 0 8px 14px 30px; text-align: center; }
+  .surf-days div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .surf-days span, .surf-days small { font-size: 12px; color: rgba(255,255,255,.72); white-space: nowrap; }
+  .surf-days b { font-size: 19px; font-weight: 600; } .surf-days i { font-style: normal; font-weight: 400; font-size: 12px; opacity: .72; }
+  .surf-arrow { width: 11px; height: 11px; margin-right: 3px; vertical-align: -1px; }
+  .surf-read { margin: 0 0 6px 30px; min-height: 20px; font-size: 13px; color: rgba(255,255,255,.86); font-variant-numeric: tabular-nums; } .surf-read b { color: #fff; margin-right: 8px; } .surf-read span { display: inline-block; margin-right: 10px; }
+  .surf-plot { cursor: crosshair; touch-action: pan-y; border-radius: 10px; } .surf-plot:focus { outline: none; } .surf-plot:focus-visible { outline: 1px solid rgba(255,255,255,.45); outline-offset: 4px; }
+  .surf-plot svg { display: block; } .surf-plot text { font-size: 12.5px; fill: #fff; } .surf-plot .u { font-size: 11px; fill: rgba(255,255,255,.66); }
+  .surf-plot .g { stroke: rgba(255,255,255,.1); } .surf-plot .n { stroke: rgba(255,255,255,.5); } .surf-plot .c { stroke: rgba(255,255,255,.85); }
+  .surf-plot .a { fill: none; stroke: rgba(255,255,255,.72); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; } .surf-at circle { stroke: #141c2c; stroke-width: 2; }
+  .surf-from { margin: 10px 0 0 30px; font-size: 11.5px; color: rgba(255,255,255,.66); } .surf-from a { color: inherit; }
+  @media (max-width: 699px), (max-height: 519px) {
+    .surf-box { width: calc(100vw - 20px); max-height: calc(100% - 20px); padding: 20px 14px 14px; }
+    .surf-days { margin-left: 30px; margin-right: 8px; } .surf-days b { font-size: 15px; } .surf-days i { display: none; } .surf-days span, .surf-days small { font-size: 11px; }
+    .surf-read { min-height: 40px; }
+  }
   .stage canvas.rain { pointer-events: none; }
   .shit { position: absolute; z-index: 4; cursor: pointer; display: none; }
   /* while a card is open the other names step back, so nothing shows through it */
@@ -425,6 +447,7 @@
 <script src="recover.js"></script>
 <script src="explore.js"></script>
 <script src="sky-bodies.js"></script>
+<script src="surf.js"></script>
 <script src="sea-life.js"></script>
 <script src="sea-hunt.js"></script>
 <script src="sea-code.js"></script>
@@ -1887,7 +1910,7 @@ let nightNow = 0;
 const REEF = window.SEALIFE && !params.has("noreef") ? window.SEALIFE : null;
 if (REEF) try { REEF.init(wgl, { HZ, F, A, small, params, fear: (x, z, now) => splashFear(x, z, now),
   ring: ringAt }); } catch (e) { console.warn("reef", e); }
-const reefOn = () => REEF && REEF.ready && controls.fish > 0 && EXPLORE.far < 1;   // from a far island it is out of sight
+const reefOn = () => REEF && REEF.ready && controls.fish > 0;
 let shadowLook = [.55, 1, .3];   // shadow offset on the sand (x, z, per unit of depth) and strength, from the sun
 let seaList = [], seaLight = [0, 1, 0];
 // fins, backs and tails that break the surface are drawn over the water, dry of its colour and bending
@@ -2418,39 +2441,19 @@ const card = document.getElementById("moonCard"), timeBtn = document.getElementB
 const fmtTime = (dt) => dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const compass = (deg) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 let sea = { state: "idle" };
+let seaSpot = null, seaAsk = 0, seaAsked = -1e9;      // the water it is about (surf.js), and when it was last asked for
 async function loadSea() {
-  if (place.lat == null) { sea = { state: "none" }; return; }
-  const key = `island-sea:${place.lat.toFixed(2)},${place.lon.toFixed(2)}`;
-  try { const c = JSON.parse(localStorage.getItem(key) || "null"); if (c && Date.now() - c.at < 30 * 60000) { sea = c; return; } } catch (e) {}
-  sea = { state: "loading" };
-  const ll = `latitude=${place.lat}&longitude=${place.lon}&timezone=auto`;
-  try {
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
-    const [m, w] = await Promise.all([
-      fetch(`https://marine-api.open-meteo.com/v1/marine?${ll}&current=wave_height,wave_direction,wave_period&hourly=sea_level_height_msl&past_days=1&forecast_days=2`, { signal: ctl.signal }).then((r) => r.json()),
-      fetch(`https://api.open-meteo.com/v1/forecast?${ll}&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m`, { signal: ctl.signal }).then((r) => r.json()),
-    ]);
-    const out = { state: "ok", at: Date.now() };
-    if (m.current && m.current.wave_height != null) out.swell = { h: m.current.wave_height, p: m.current.wave_period, dir: m.current.wave_direction };
-    if (m.hourly && m.hourly.sea_level_height_msl) {
-      const lv = m.hourly.sea_level_height_msl;
-      // times come back in the place's local time; turn them into real instants
-      const off = (m.utc_offset_seconds || 0) * 1000, real = m.hourly.time.map((s) => Date.parse(s + "Z") - off);
-      const now = Date.now(); let i = real.findIndex((t) => t > now) - 1; if (i < 0) i = 0;
-      if (lv[i] != null && lv[i + 1] != null) {
-        const rising = lv[i + 1] > lv[i];
-        let j = i + 1; while (j < lv.length - 1 && lv[j + 1] != null && (rising ? lv[j + 1] > lv[j] : lv[j + 1] < lv[j])) j++;
-        // a parabola through the turning hour gives the time of high or low water to within minutes
-        const a = lv[j - 1], b = lv[j], cc = lv[j + 1] ?? b, den = a - 2 * b + cc, shift = den ? 0.5 * (a - cc) / den : 0;
-        out.tide = { rising, next: real[j] + Math.max(-0.5, Math.min(0.5, shift)) * 3600000 };
-      }
-    }
-    if (w.current) out.wind = { s: w.current.wind_speed_10m, dir: w.current.wind_direction_10m, g: w.current.wind_gusts_10m };
-    sea = out;
-    try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) {}
-  } catch (e) { sea = { state: "blocked" }; }
+  const ask = ++seaAsk, spot = seaSpot = SURF.spotFor(place); seaAsked = Date.now();
+  if (!spot) { sea = { state: "none" }; return; }
+  if (sea.state !== "ok") sea = { state: "loading" };
+  const got = await SURF.load(spot).catch(() => null);
+  if (ask !== seaAsk) return;            // the visitor gave another place meanwhile
+  if (got) sea = got; else if (sea.state !== "ok") sea = { state: "blocked" };      // older figures stay: they are for these hours too, or show nothing
   if (card.classList.contains("open")) fillCard();
+  if (sea.state === "ok") SURF.renew(sea);
 }
+// asked again when it is a quarter of an hour old or never came, at most once a minute
+const freshSea = () => { if (sea.state === "idle" || ((sea.state === "blocked" || (sea.state === "ok" && SURF.stale(sea, Date.now()))) && Math.abs(Date.now() - seaAsked) > 55000)) loadSea(); };
 // The moon's next rise or set where the visitor is, kept until it has happened; far north or south it can be days away. Not for a
 // place we only guess at: a time to the minute would claim more than we know.
 const nextMoon = () => { const p = place.sky, N = nextMoon; if (!p) return null; if (N.p !== p || !N.is || N.is.at < Date.now()) { N.p = p; N.is = SKYBODIES.next(new Date(), p.lat, p.lon); } return N.is; };
@@ -2459,24 +2462,27 @@ function fillCard() {
   const held = card.contains(document.activeElement) && document.activeElement.id;   // its words are written anew: a button in it keeps the focus
   const age = shownAge(), evs = moonEvents(), lit = Math.round((1 - Math.cos(age / SYNODIC * 6.2832)) / 2 * 100);
   const rows = [];
-  if (sea.swell) rows.push(["Swell", `${sea.swell.h.toFixed(1)} m, ${Math.round(sea.swell.p)} s from the ${compass(sea.swell.dir)}`]);
-  if (sea.tide) rows.push(["Tide", `${sea.tide.rising ? "Rising, high" : "Falling, low"} around ${fmtTime(new Date(sea.tide.next))}`]);
-  if (sea.wind) rows.push(["Wind", `${Math.round(sea.wind.s)} km/h from the ${compass(sea.wind.dir)}, gusts ${Math.round(sea.wind.g)}`]);
+  const { swell, tide, wind } = sea.state === "ok" ? SURF.now(sea, Date.now()) : {}, told = !!(swell || tide || wind);
+  if (swell) rows.push(["Swell", `${swell.h.toFixed(1)} m${swell.p == null ? "" : `, ${Math.round(swell.p)} s`}${swell.dir == null ? "" : ` from the ${compass(swell.dir)}`}`]);
+  if (tide) rows.push(["Tide", `${tide.rising ? "Rising, high" : "Falling, low"} around ${fmtTime(new Date(tide.next))}`]);
+  if (wind) rows.push(["Wind", `${Math.round(wind.s)} km/h${wind.dir == null ? "" : ` from the ${compass(wind.dir)}`}${wind.g == null ? "" : `, gusts ${Math.round(wind.g)}`}`]);
   { const n = nextMoon(); if (n) rows.push([n.rises ? "Moonrise" : "Moonset", dayOf(n.at) + fmtTime(n.at)]); }
   const note = sea.state === "loading" ? "Checking the sea…"
-    : sea.state === "blocked" ? "This preview can't reach the weather service. On the site, swell, tide and wind show here."
+    : sea.state === "blocked" || (sea.state === "ok" && !told) ? "The wave service isn't answering right now."
     : sea.state === "none" ? "No sea nearby to report on." : "";
   const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
   card.classList.toggle("has-event", evs.length > 0);
   card.innerHTML = `${evs.map((ev) => `<div class="event"><h3>${esc(ev.title)}</h3>${ev.blurb ? `<p>${esc(ev.blurb)}</p>` : ""}${ev.when ? `<div class="when">${esc(ev.when)}</div>` : ""}</div>`).join("")}<h3>${esc(phaseName(age))}</h3>
     <div class="sub">${lit}% lit · ${esc(fmtTime(new Date()))}${place.name ? ` · ${place.exact ? "" : "near "}${esc(place.name)}` : ""}</div>
+    ${told ? `<div class="sub">Sea forecast${seaSpot.shore ? ` for ${esc(seaSpot.name)}` : ""}${Date.now() - sea.at > 3600000 ? `, from ${esc(new Date(sea.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}</div>` : ""}
     ${rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
     ${note ? `<div class="note">${esc(note)}</div>` : ""}
-    ${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.moon.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeMoon">Look at the moon</button> ` : ""}${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.sun.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeSun">Look at the sun</button> ` : ""}${place.exact ? "" : `<button type="button" id="exactLoc">Use my exact location</button>`}`;
+    ${swell ? `<button type="button" id="surfOpen">Surf forecast</button> ` : ""}${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.moon.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeMoon">Look at the moon</button> ` : ""}${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.sun.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeSun">Look at the sun</button> ` : ""}${place.exact ? "" : `<button type="button" id="exactLoc">Use my exact location</button>`}`;
   if (card.classList.contains("open")) seatCard();
   if (held) (document.getElementById(held) || card).focus();
   const see = card.querySelector("#seeMoon"); if (see) see.addEventListener("click", () => { closeCard(0); EXPLORE.lookAt(SKY.moon.az, SKY.moon.alt); });
   const sun = card.querySelector("#seeSun"); if (sun) sun.addEventListener("click", () => { closeCard(0); EXPLORE.lookAt(SKY.sun.az, SKY.sun.alt); });
+  const surf = card.querySelector("#surfOpen"); if (surf) surf.addEventListener("click", () => { closeCard(0); SURF.open(sea, seaSpot, timeBtn); });
   const b = card.querySelector("#exactLoc");
   if (b) b.addEventListener("click", () => {
     if (!navigator.geolocation) { b.textContent = "Exact location isn't available here"; return; }
@@ -2489,7 +2495,7 @@ function fillCard() {
 let cardTimer = 0, cardFrom = "";
 function openCard(from, x, y) {
   clearTimeout(cardTimer); closing = false;
-  if (sea.state === "idle") loadSea();
+  freshSea();
   cardFrom = from; fillCard();
   cardAt = [x, y]; seatCard();
   card.classList.add("open"); card.inert = false; timeBtn.setAttribute("aria-expanded", from === "clock"); ring.classList.toggle("on", from === "moon");
@@ -2548,7 +2554,12 @@ addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !card.classList.contains("open")) return;
   const back = card.contains(document.activeElement); closeCard(0); if (back) timeBtn.focus();
 });
-const tickTime = () => { timeBtn.lastElementChild.textContent = fmtTime(new Date()); };
+const tickTime = () => {
+  const now = fmtTime(new Date()), was = timeBtn.lastElementChild.textContent; if (now === was) return;
+  timeBtn.lastElementChild.textContent = now; if (!was) return;
+  const open = card.classList.contains("open"), week = document.querySelector("#surf.open");      // a new minute: what is on the screen about the sea follows it
+  if (open || week) freshSea(); if (open) fillCard(); if (week && sea.state === "ok") SURF.renew(sea);
+};
 tickTime(); setInterval(tickTime, 15000);
 drawMoon(); setInterval(drawMoon, 60000);
 
@@ -2781,8 +2792,10 @@ addEventListener("pointermove", (e) => {
   if (e.pointerType !== "touch") limbMouse = e;
   if (limbTap && !tapStill(limbTap, e)) limbTap = null;
   if (seaTap && !tapStill(seaTap, e)) seaTap = null;
+  // a mouse over the sea is the visitor's hand to the batfish (sea-life.js); a mouse that is dragging the view is not
+  if (e.pointerType === "mouse" && REEF && REEF.hand) try { if (e.buttons || sheet.dataset.open || !seaTapAt(e)) REEF.hand(); else REEF.hand(e.clientX, e.clientY, (u, v) => [OX + u * STAGE_W * scale, OY + v * STAGE_H * scale]); } catch (err) {}
 });
-document.addEventListener("mouseleave", () => { limbMouse = null; });
+document.addEventListener("mouseleave", () => { limbMouse = null; if (REEF && REEF.hand) REEF.hand(); });
 addEventListener("pointerdown", (e) => {
   clearTimeout(limbOpen);
   const ps = e.isPrimary && !e.button && !sheet.dataset.open ? limbAt(e) : null;      // with a card open, a tap outside only closes it

@@ -428,24 +428,6 @@ async function walkAround(page, { width, height }) {
   await page.keyboard.press("0")
   const home = await goal()
   if (home.z !== 1 || home.h !== 1 || home.look !== 0 || home.over !== 0 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
-  // The far islands are on the horizon, and one can be travelled to: the full island is drawn there, and 0 flies home.
-  if (!(await page.waitForFunction(() => window.ISLES.ready, null, { timeout: 30_000 }).catch(() => null))) return "the far islands never come"
-  await page.evaluate(() => { const X = window.EXPLORE; X.travel(window.ISLES.list[1]); while (X.flying) X.step(0.1) })
-  if (!(await page.waitForFunction(() => window.TREE.isleShown === window.ISLES.list[1].name && window.EXPLORE.isle, null, { timeout: 30_000 }).catch(() => null))) return "travelling to a far island does not get there"
-  // From there another island stands behind this one's rocks, and a tap on the rocks stays; seen past them, a tap on it goes there.
-  for (const [turn, goes] of [[-4.909, false], [-4.2, true]]) {
-    const drawn = await page.evaluate((turn) => { const X = window.EXPLORE; X.goal.turn = turn; for (let i = 0; i < 100; i++) X.step(0.1); return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(X.turn)))) }, turn)
-    const went = await page.evaluate(() => {
-      const X = window.EXPLORE, o = window.ISLES.list[2], B = X.base, q = X.pointAt(o.x, 1.5, o.z), x = B.OX + q[0] * B.W * B.scale, y = B.OY + q[1] * B.H * B.scale
-      for (const type of ["pointerdown", "pointerup"]) document.getElementById("scene").dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 91, pointerType: "touch", clientX: x, clientY: y }))
-      return { flying: X.flying, x, y }
-    })
-    if (went.flying !== goes) return `a tap ${goes ? "on an island in sight does not go there" : "on a rock goes to the island behind it"} (${JSON.stringify({ ...went, drawn })})`
-  }
-  await page.evaluate(() => { while (window.EXPLORE.flying) window.EXPLORE.step(0.1) })
-  await page.keyboard.press("0")
-  const left = await page.evaluate(() => { const X = window.EXPLORE; while (X.flying) X.step(0.1); for (let i = 0; i < 60; i++) X.step(0.1); return Math.hypot(X.x, X.z) })
-  if (!(left < 0.01)) return `0 does not fly home from a far island (${left} away)`
   // Down once more with its card open. Found and tapped in one go, as the view is still moving and a wave can hide it again between
   // two calls; by keyboard, as a drag would close the card.
   const back = await page.waitForFunction(`(() => {
@@ -466,6 +448,13 @@ async function walkAround(page, { width, height }) {
   await page.waitForFunction(() => window.EXPLORE.under, null, { timeout: 30_000 })
   const closed = await page.waitForFunction(() => !window.SKYEVENTS.state.pinned && !document.querySelector(".skyev-card").classList.contains("open"), null, { timeout: 10_000 }).catch(() => null)
   if (!closed) return "the advance's card stays open under water"
+}
+
+// A project without a commit for two weeks: its own limb sheds, not just any.
+async function dries(page) {
+  await page.evaluate(() => window.TREE.metrics({ rig2rescue: { leaves: 0.4, quietDays: 14 } }))
+  const own = () => window.TREE.fallen.filter((f) => f.of === 2 && f.kind === "leaves").length >= 3
+  if (!(await page.waitForFunction(own, null, { timeout: 60_000 }).catch(() => null))) return `a quiet project's limb keeps its leaves (${JSON.stringify(await page.evaluate(() => window.TREE.fallen))})`
 }
 
 // The tree grows, it does not fade in: from its foot again, the wood first and the leaves behind it, and nothing answers for a limb that
@@ -499,7 +488,7 @@ async function touchTree(page) {
       if (Object.hasOwn(gl, draw)) { was.push([gl, draw, gl[draw]]); gl[draw] = () => {} }
     window.__drawAgain = () => { for (const [gl, draw, f] of was) gl[draw] = f }
   })
-  try { return await touches(page) } finally { await page.evaluate(() => window.__drawAgain()) }
+  try { return (await touches(page)) || (await dries(page)) } finally { await page.evaluate(() => window.__drawAgain()) }
 }
 async function touches(page) {
   const { wrong, at } = await page.evaluate(async () => {
@@ -588,7 +577,7 @@ async function clockCard(page) {
   await page.keyboard.press("Tab")
   await page.waitForTimeout(500)
   const inside = await page.evaluate(() => ({ button: document.activeElement.id, open: document.querySelector("#moonCard.open") !== null }))
-  if (!inside.open || !["exactLoc", "seeMoon", "seeSun"].includes(inside.button)) return `Tab does not reach the moon card's button while it is open (${JSON.stringify(inside)})`
+  if (!inside.open || !["surfOpen", "exactLoc", "seeMoon", "seeSun"].includes(inside.button)) return `Tab does not reach the moon card's button while it is open (${JSON.stringify(inside)})`
   await page.keyboard.press("Escape")
   const left = await page.waitForFunction(() => document.activeElement.id === "localTime" && document.getElementById("moonCard").inert && !document.querySelector("#moonCard.open"), null, { timeout: 10_000 }).catch(() => null)
   if (!left) return "Escape does not close the moon's card and go back to the clock"
@@ -602,6 +591,71 @@ async function clockCard(page) {
   await page.evaluate(() => document.getElementById("scene").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 76, pointerType: "touch", clientX: 5, clientY: innerHeight / 2 })))
   await page.evaluate(() => document.getElementById("scene").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 76, pointerType: "touch", clientX: 5, clientY: innerHeight / 2 })))
   if (!(await page.waitForFunction(() => !document.getElementById("moonCard").classList.contains("open"), null, { timeout: 10_000 }).catch(() => null))) return "the moon's card stays open after a tap elsewhere"
+}
+
+// The week's surf, on a sea put there by the test: three charts on the screen, an hour chosen by keyboard, Escape back to the clock.
+async function surfWeek(page) {
+  await page.evaluate(() => {
+    const time = Array.from({ length: 216 }, (_, i) => Math.floor(Date.now() / 3600000) * 3600 + (i - 47) * 3600), of = (f) => time.map((_, i) => f(i))
+    const waves = { time, swell_wave_height: of((i) => 2 + Math.sin(i / 20)), swell_wave_period: of(() => 13), swell_wave_direction: of(() => 230), sea_level_height_msl: of((i) => Math.sin(i / 4)) }
+    const wind = { time, wind_speed_10m: of((i) => 20 + 9 * Math.sin(i / 9)), wind_direction_10m: of(() => 95), wind_gusts_10m: of(() => 40) }
+    window.SURF.open(window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()), window.SURF.spotFor({ name: "Perth", lat: 0, lon: 0 }), document.getElementById("localTime"))
+  })
+  await page.waitForTimeout(700)
+  const look = () => page.evaluate(() => {
+    const box = document.querySelector("#surf.open .surf-box")?.getBoundingClientRect(), plot = document.getElementById("surfPlot")
+    return { seen: !!box && box.top >= 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, charts: [...plot.querySelectorAll(".t")].map((t) => t.textContent).join(), days: document.querySelectorAll(".surf-days b").length, broken: /NaN|undefined/.test(document.getElementById("surf").innerHTML), says: plot.getAttribute("aria-valuetext") }
+  })
+  const first = await look()
+  if (!first.seen || first.broken || first.days !== 7 || !/^Swell.*Wind.*Tide/.test(first.charts) || !/offshore/.test(first.says)) return `the surf forecast is not whole on screen (${JSON.stringify(first)})`
+  await page.focus("#surfPlot")
+  await page.keyboard.press("PageDown")
+  if ((await look()).says === first.says) return "the surf forecast's hour does not follow the keyboard"
+  await page.keyboard.press("Escape")
+  if (await page.evaluate(() => document.querySelector("#surf.open") !== null || document.activeElement.id !== "localTime")) return "Escape does not close the surf forecast and go back to the clock"
+}
+
+// The tab stays open: the card and the charts tell the same hour of one answer, hours later too, with the service gone by then.
+// Holes in the answer stay holes: every hour can be chosen, a missing direction is not north, and no line runs over what is missing.
+async function surfLater(page) {
+  const start = Math.floor(Date.now() / 86400000) * 86400 - 28800 - 86400, time = Array.from({ length: 216 }, (_, i) => start + i * 3600), hole = [60, 66]
+  const of = (f) => time.map((_, i) => f(i)), at = Math.floor(Date.now() / 3600000) * 3600 - start, gone = (i) => i >= hole[0] && i <= hole[1]
+  const waves = { time, swell_wave_height: of((i) => (gone(i) ? null : i / 20)), swell_wave_period: of(() => 13), swell_wave_direction: of(() => 230), sea_level_height_msl: of((i) => Math.sin(i / 4)) }
+  const wind = { time, wind_speed_10m: of(() => 16), wind_direction_10m: of((i) => (gone(i) ? null : 0)), wind_gusts_10m: of(() => 40) }
+  await page.addInitScript((t) => { const real = Date.now.bind(Date), base = real(); window.__later = 0; Date.now = () => t * 1000 + 600000 + window.__later * 3600000 + real() - base }, start + at)
+  const cors = { "access-control-allow-origin": "*" }, one = "https://marine-api.open-meteo.com/**", two = "https://api.open-meteo.com/**"
+  await page.route(one, (r) => r.fulfill({ headers: cors, json: { utc_offset_seconds: 28800, hourly: waves } }))
+  await page.route(two, (r) => r.fulfill({ headers: cors, json: { hourly: wind } }))
+  await page.goto(`${base}/?time=day`, { waitUntil: "commit", timeout: 45_000 })
+  await page.waitForFunction(() => document.body && document.getElementById("localTime")?.textContent && !document.body.classList.contains("veiled"), null, { timeout: 60_000 })
+  const open = (hours) => page.evaluate(async (hours) => {
+    window.__later = hours
+    const clock = document.getElementById("localTime")
+    clock.click()
+    for (let i = 0; i < 60 && !/Swell|answering/.test(document.getElementById("moonCard").innerText); i++) await new Promise((r) => setTimeout(r, 100))
+    await new Promise((r) => setTimeout(r, 400))
+    const card = document.getElementById("moonCard").innerText, button = document.getElementById("surfOpen")
+    if (button) button.click()
+    const panel = button && document.querySelector("#surf.open .surf-now").textContent, says = []
+    if (button && !hours) { const plot = document.getElementById("surfPlot"); for (let i = 0; i < 100; i++) { says.push(plot.getAttribute("aria-valuetext")); plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })) } }
+    const strokes = button && [...document.querySelectorAll("#surfPlot path[stroke-width='2']")].map((p) => p.getAttribute("d").split("M").length - 1)
+    if (button) window.SURF.close(); else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    return { card: (card.match(/([\d.]+) m/) || [])[1], panel: panel && (panel.match(/([\d.]+) m/) || [])[1], words: card, says, strokes }
+  }, hours)
+  const swell = (h) => ((at / 3600 + h) / 20).toFixed(1)
+  const first = await open(0)
+  if (first.card !== swell(0) || first.panel !== swell(0)) return `the card and the charts do not show this hour's swell, ${swell(0)} (${JSON.stringify([first.card, first.panel])})`
+  if (!/from the N\b/.test(first.words)) return `a wind from 0 degrees is not from the north: ${first.words}`
+  if (new Set(first.says).size !== 100) return "an hour of the forecast can't be chosen"
+  const empty = first.says.filter((t) => !/ m,/.test(t))
+  if (empty.length !== 7 || empty.some((t) => !/wind 16 km\/h(,|$)/.test(t))) return `the hours without swell or wind direction read wrong: ${JSON.stringify(empty)}`
+  if (first.strokes.join() !== "2,1,1") return `a line runs across missing hours (${first.strokes})`
+  await page.unroute(one); await page.route(one, (r) => r.abort())
+  const later = await open(4)
+  if (later.card !== swell(4) || later.panel !== swell(4)) return `four hours later the card and the charts do not show that hour's swell, ${swell(4)} (${JSON.stringify([later.card, later.panel])})`
+  if (!/forecast for Yallingup, from/.test(later.words)) return `an old forecast does not say when it is from: ${later.words}`
+  const over = await open(24 * 20)
+  if (over.card || over.panel || !/isn't answering/.test(over.words)) return `a forecast that ended is still shown: ${over.words}`
 }
 
 // The painting is a picture from the front, so a flick of any speed, any way, may only lean it: what is asked for and what
@@ -760,6 +814,7 @@ try {
       if (path === CODED_SEA && at.paintings) problem(`${where}: the painted sea is downloaded though it is not shown`)
       if (path === PAINTED_SEA && (!at.paintings || (await page.evaluate(() => window.SEACODE?.on)))) problem(`${where}: the painted sea is not the one shown`)
       if (path === CODED_SEA) await clockCard(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
+      if (path === CODED_SEA) await surfWeek(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === CODED_SEA) await touchTree(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === CODED_SEA) await walkAround(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === PAINTED_SEA) await flickPainting(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
@@ -966,7 +1021,9 @@ try {
     const asked = {}   // its colour: both sizes lost twice
     await page.route("**/sakura/bark_diff*", (r) => { const u = r.request().url(); asked[u] = (asked[u] || 0) + 1; return asked[u] > 2 ? r.continue() : r.abort() })
     await page.route("**/sakura/leaves.bin", (r) => r.abort())   // the leaves for good: the flowers don't wait for them
-    let isles = 0; await page.route("**/far-isles.js", () => { isles++ })   // never answered: neither the opening nor the tree waits for the far islands
+    let letFlowers   // the flowers come once the wood is grown
+    const flowersMay = new Promise((ok) => { letFlowers = ok })
+    await page.route("**/sakura/petals.bin", async (r) => { await flowersMay; await r.continue().catch(() => {}) })   // a request the page gave up on meanwhile can't go on
     await page.addInitScript(() => {
       const gl = WebGL2RenderingContext.prototype, ext = gl.getExtension, param = gl.getProgramParameter, DONE = 0x91b1
       gl.getExtension = function (name) { return name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: DONE } : ext.call(this, name) }
@@ -974,10 +1031,24 @@ try {
     })
     const from = Date.now()
     await page.goto(`${base}/?time=day`, { waitUntil: "domcontentloaded", timeout: 45_000 })
-    const came = await page.waitForFunction(() => window.TREE?.here && TREE.parts.includes("petals"), null, { timeout: 120_000 }).then(() => true, () => false)
+    const grown = await page.waitForFunction(() => window.TREE?.here, null, { timeout: 120_000 }).then(() => true, () => false)
+    if (grown) await page.evaluate(() => {   // how far the flowers have grown when the first piece is off the tree
+      const look = () => { if (TREE.fallen.length) window.__firstFall = TREE.growth.flowers; else requestAnimationFrame(look) }
+      look()
+    })
+    letFlowers()
+    const came = grown && await page.waitForFunction(() => TREE.parts.includes("petals"), null, { timeout: 120_000 }).then(() => true, () => false)
     if (!came) problem(`${where}: never arrived (there: ${(await page.evaluate(() => window.TREE?.parts?.join(", ")).catch(firstLine)) || "nothing"})`)
-    else if (wood.length || Object.keys(asked).length !== 2 || !isles) problem(`${where}: the files were not lost as planned, so this proves nothing`)
+    else if (wood.length || Object.keys(asked).length !== 2) problem(`${where}: the files were not lost as planned, so this proves nothing`)
     else console.log(`${where}: there after ${Math.round((Date.now() - from) / 1000)} s`)
+    // A flower that falls is seen leaving the tree: none does before the flowers are out.
+    if (came) {
+      await page.evaluate(() => TREE.shed())
+      const first = await page.waitForFunction(() => window.__firstFall, null, { timeout: 60_000 }).then((h) => h.jsonValue(), () => null)
+      if (first === null) problem(`${where}: no flower ever falls`)
+      else if (first < 1.45) problem(`${where}: a flower falls that nobody saw on the tree (grown to ${first.toFixed(2)} of 1.45)`)
+      else console.log(`${where}: the first flower falls once they are all out`)
+    }
     await page.close()
   }
   // The browser may take a canvas's graphics away at any moment. Whenever it does, the island is whole again by itself: judged on the
@@ -1054,6 +1125,13 @@ try {
     await page.close()
     await probe.close()
   }
+  const surfHours = async () => {
+    const where = "/?time=day (phone), the surf hours later", page = await newScene(sizes.phone)
+    page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
+    const wrong = await surfLater(page).catch(firstLine)
+    if (wrong) problem(`${where}: ${wrong}`); else console.log(`${where}: the card and the charts tell the same hour`)
+    await page.close()
+  }
   // The stones come with their feet: what stands in the water is drawn by the time the scene opens, and doesn't wait for the reef.
   // Counted in the layer it is drawn in (the picture itself is all moving water and reflections there).
   const feetFirst = async () => {
@@ -1098,7 +1176,7 @@ try {
     await page.close()
   }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(feetFirst).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(surfHours).then(feetFirst).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
   problem(String(e.message || e))
 } finally {

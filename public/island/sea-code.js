@@ -59,8 +59,6 @@ ${unroll(LENS, (k, a, w, p) => `a = dot(P, ${k}) - T * ${w} * .6 + ${p}; s -= ${
   const FLOOR = (window.SEALIFE && SEALIFE.map && SEALIFE.map.GLSL) || `
 float floorAt(vec2 P){ return -(.7 + .06 * max(P.y - 3., 0.) + 1.5 * smoothstep(5., 17., P.y + P.x * .55 + 2.5 * n2(P * .22)) + 3. * smoothstep(12., 40., P.y)); }
 `;
-  // and round the far island one is at (ISLES, in explore.js) it rises to that one's shore
-  const FAR = window.ISLES || null, ALL_FLOOR = FAR ? FLOOR.replace("float floorAt(", "float homeFloor(") + FAR.GLSL + "float floorAt(vec2 P){ return max(homeFloor(P), isleFloor(P)); }\n" : FLOOR;
   const fr = (x) => x - Math.floor(x), ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
   const h21 = (x, y) => { x = fr(x * 123.34); y = fr(y * 456.21); const d = x * (x + 45.32) + y * (y + 45.32); return fr((x + d) * (y + d)); };
   const n2 = (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = ss(0, 1, x - i), b = ss(0, 1, y - j), m = (p, q, k) => p + (q - p) * k;
@@ -68,12 +66,11 @@ float floorAt(vec2 P){ return -(.7 + .06 * max(P.y - 3., 0.) + 1.5 * smoothstep(
   // where the dark ground under the coral lies (x, z, how wide): sea-life.js says where its reef is; without it, the old places
   const groundOf = (o) => { const own = window.SEALIFE && SEALIFE.map && SEALIFE.map.ground;
     return GROUND.flatMap(([u, v, r], i) => { if (own) return own[i] || [0, -99, .01]; const z = 1.7 / (o.F * (v - o.HZ)); return [(u - .5) * o.A * o.F * z, z, r]; }); };
-  const homeFloor = (x, z) => (window.SEALIFE && SEALIFE.map && SEALIFE.map.floor ? SEALIFE.map.floor(x, z)
+  const floorOf = (x, z) => (window.SEALIFE && SEALIFE.map && SEALIFE.map.floor ? SEALIFE.map.floor(x, z)
     : -(.7 + .06 * Math.max(z - 3, 0) + 1.5 * ss(5, 17, z + x * .55 + 2.5 * n2(x * .22, z * .22)) + 3 * ss(12, 40, z)));
-  const floorOf = (x, z) => (FAR ? Math.max(homeFloor(x, z), FAR.floor(x, z)) : homeFloor(x, z));
 
   // what the sea's two shaders share
-  const WATER = `${ALL_FLOOR}vec3 sky(float y){                                  // the live sky behind the scene, by height in the frame
+  const WATER = `${FLOOR}vec3 sky(float y){                                  // the live sky behind the scene, by height in the frame
   float k = clamp(y / HZ, 0., 1.);
   return k > .62 ? mix(SKM, HAZE, (k - .62) / .38) : mix(SKT, SKM, k / .62);
 }
@@ -95,7 +92,6 @@ vec3 ground(vec2 B, float fine){
     vec2 d = (B - GR[i].xy) * vec2(1., .8); float k = length(d) / GR[i].z;
     weed = max(weed, 1. - smoothstep(.6, 1.35, k + edge));
   }
-  ${FAR ? "{ vec2 e = B - ISLE.xy; if (dot(e, e) < 900.) B = e; }" : ""}      // out by a far island the grain is counted from there: so far from the page's own middle the numbers run out of fine steps
   weed = max(weed, smoothstep(.60, .78, n2(B * vec2(.42, .55) + 11.) * .7 + n2(B * 1.7 + 2.) * .3) * smoothstep(2.2, 4., B.y) * .75);
   ${/growthAt/.test(FLOOR) ? "weed = max(weed, growthAt(B) * .8);" : ""}                 // where sea-life.js says things grow
   float tuft = .62 + .55 * n2(B * 11.) * n2(B * 23. + 5.) * 2.;
@@ -130,12 +126,31 @@ vec2 rainRings(vec2 P){
   }
   return s;
 }
-${WATER}void main(){
+${WATER}// low far islands on the horizon: a few soft humps each
+float hump(float x, float c, float w, float h){ float k = (x - c) / w; return h * max(0., 1. - k * k); }
+float isles(float x){
+  float h = max(max(hump(x, .067, .014, .0060), hump(x, .136, .012, .0124)), max(hump(x, .150, .016, .0050), hump(x, .256, .007, .0014)));
+  h = max(h, max(max(hump(x, .832, .020, .0044), hump(x, .866, .017, .0138)), max(hump(x, .878, .022, .0070), hump(x, .926, .017, .0066))));
+  h = max(h, max(hump(x, .953, .022, .0164), max(hump(x, .986, .022, .0152), hump(x, .968, .05, .0100))));
+  return h * (.86 + .28 * n2(vec2(x * 170., 3.)));
+}
+// the same islands, by direction: they stand ahead of where the page opens, and a few more behind it
+float islesAt(float x){
+  vec2 d = toWorld(vec2((x - .5) * A * F, 1.));
+  if (d.y > .3 * abs(d.x)) return isles(.5 + d.x / d.y / (A * F)) * d.y;
+  if (d.y < -.3 * abs(d.x)) return isles(.5 + d.x / d.y / (A * F)) * -d.y * .8;
+  return 0.;
+}
+void main(){
   // the line of sight, and V: where it would be in the frame if we looked level. Everything below goes by V; only the animals' picture goes by v
   vec3 R = sight(vec2((v.x - .5) * A * F, (HZ - v.y) * F)); float ahead = max(R.z, .05);
   vec2 V = TILT.y == 0. ? v : vec2(.5 + R.x / ahead / (A * F), HZ - R.y / ahead / F);
   float up = HZ - V.y;
-  if (up > 0.) { gl_FragColor = vec4(0.); return; }   // above the horizon there is nothing of the sea; the far islands are world.js's
+  if (up > 0.) {                                    // above the horizon only the far islands are drawn
+    float isl = islesAt(V.x), a = smoothstep(-PX, PX, isl - up) * step(PX * .5, isl);
+    vec3 far = mix(HAZE * vec3(.42, .52, .70), HAZE * .85, .25 + .3 * WX.x) * (1. - .55 * W.x - .25 * W.w);
+    gl_FragColor = vec4(far * a, a); return;
+  }
   float q = max(-up, .0004) * F;                    // how steeply we look down here; 1 / q is how far away it is
   float away0 = max(EYE.z, .03) / q;                          // how far off this bit of sea is
   vec2 P = EYE.xy + toWorld(TILT.y == 0. ? vec2((v.x - .5) * A * F, 1.) * away0 : R.xz * EYE.z / max(-R.y, .0009));
@@ -169,7 +184,7 @@ ${WATER}void main(){
   vec2 bend = vec2(se.x * .5, se.y) * (.05 + .13 * min(q, 1.));
   vec3 Rb = sight(vec2((v.x + bend.x - .5) * A * F, (HZ - v.y - bend.y * .6) * F));
   vec2 B = EYE.xy + toWorld(Rb.xz * (EYE.z + BED) / clamp(-Rb.y, .02, 4.));              // where that is on the sand
-  float deep = max(-floorAt(B), .015);
+  float deep = -floorAt(B);
   float path = deep * 1.0 * (1. + min(1.27, .9 / (.35 + q)) * .5);
   float fine = smoothstep(.12, .6, q);
   vec3 sand = ground(B, fine);
@@ -177,7 +192,7 @@ ${WATER}void main(){
   float near = smoothstep(.75, 1.5, q) * (1. - smoothstep(2., 4., EYE.z)), net = sunNet(B + sl * .4, near), net2 = sunNet(B + sl * .4 + vec2(.008, .006), near);
   float soft = clamp((deep - BED) * .7, 0., 1.);
   vec3 focus = mix(vec3(net, mix(net, net2, .5), net2), vec3(1.), .8 * soft);
-  focus = mix(vec3(1.), focus, C.z * (1. - .92 * storm) * smoothstep(0., .9, deep));      // in a hand's depth of water the light has not yet drawn together
+  focus = mix(vec3(1.), focus, C.z * (1. - .92 * storm));
   float sunUp = W.z * .44 + W.y * .34 + W.w * .30 + W.x * .035;
   float cl = smoothstep(.48, .72, n2(P * .23 + vec2(T * .0045, T * .0012) * 2.1) * .65 + n2(P * .47 + 3.1 + vec2(T * .0045, T * .0012) * 4.3) * .35 + COV * .25 - .12) * C.w * COV;
   sunUp *= (1. - .75 * storm) * (1. - .5 * cl);
@@ -224,7 +239,7 @@ ${WATER}void main(){
       vec2 e = step(vec2(0.), m) * step(m, vec2(1.));
       isl += texture2D(MIR, m) * e.x * e.y / 6.;
     }
-    ${FAR ? "{ vec2 o = ISLE.xy - EYE.xy; float d = length(o); isl *= 1. - (1. - smoothstep(40., 55., d)) * smoothstep(.75, 1.05, dot(P - EYE.xy, o) / (d * d)); }      // the water behind a low island does not mirror it\n" : ""}    refl = refl * (1. - isl.a) + isl.rgb; shade = isl.a; stone = isl.rgb;
+    refl = refl * (1. - isl.a) + isl.rgb; shade = isl.a; stone = isl.rgb;
   }
   vec3 c = mix(under, refl, fres);
   c = mix(c, stone / max(shade, .01), shade * .30 * (1. - smoothstep(.22, .55, q)) * (1. - .6 * storm));   // the island's reflection, a little stronger than life
