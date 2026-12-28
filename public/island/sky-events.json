@@ -1,21 +1,19 @@
 {
   "version": 1,
-  "updated": "2026-12-25T22:46:12Z",
+  "updated": "2026-12-28T01:36:17Z",
   "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
     {
-      "id": "moon-jupiter-2026-12-27",
-      "kind": "conjunction",
-      "bodies": ["moon", "jupiter"],
-      "title": "Moon brushes Jupiter",
-      "blurb": "From Perth, the Moon slides about half a degree from Jupiter, roughly its own width. Look low in the east-north-east from 11 pm on Sunday; the bright point beside the Moon is the planet.",
-      "when": "Sun 27 Dec, 11 pm to 1 am",
-      "start": "2026-12-27T10:00:00Z",
-      "end": "2026-12-27T21:00:00Z",
-      "peak": "2026-12-27T15:42:00Z",
-      "strength": 0.6,
-      "source": "https://sky-tonight.com/object/close-approach/Jupiter-Moon-2026-12-27"
+      "id": "artemis-3-rollout-2026-12",
+      "kind": "rollout",
+      "title": "Artemis III heads out",
+      "blurb": "The core and boosters of NASA's next Moon rocket are due to crawl to their Florida pad from 7 pm Perth on Monday: 6 km at walking pace or slower, up to 12 hours. A test fuelling is set for 6 January.",
+      "when": "From Mon 28 Dec, 7 pm",
+      "start": "2026-12-28T11:00:00Z",
+      "end": "2026-12-30T22:00:00Z",
+      "strength": 0.7,
+      "source": "https://www.nasa.gov/news-release/nasa-sets-artemis-iii-short-stack-rollout-tanking-test-coverage/"
     },
     {
       "id": "voyager-1-science-returns-2026-12",
