@@ -397,19 +397,22 @@ test("wherever round the island the visitor dives, the batfish are at the mask w
 });
 
 // The anemones and clownfish came to the live sea after the turtle and the manta ray, and must not change when
-// those come: on main, before them (commit 38fb159), this seed's turtle first appeared 55.4 s in and the manta ray
-// 250.35 s in. (Where each then goes is rolled on its own dice since issue 160, so that is no longer main's.)
-test("the live sea's newer animals leave the older ones' timetable alone: the turtle and the manta ray come at the same moments as before", () => {
+// those come or where they go. On main, before them (commit 38fb159), this seed's turtle first appeared 55.4 s in
+// and the manta ray 250.35 s in: those moments still hold. Where each then goes is rolled on its own dice since
+// issue 160 (so that a touched animal changes nobody else's day), and is pinned here as it is from then on.
+test("the live sea's newer animals leave the older ones' dice alone: the same turtle and manta ray come at the same moments as before", () => {
   const { SL, window, done } = sea(9, "");
   let turtle = null, manta = null;
   for (let now = 0.05; now < 300 && !manta; now += 0.05) {
     if (now > 20) Object.assign(window.EXPLORE, { h: now % 40 < 20 ? -1.2 : 1 });      // the visitor dives now and then: batfish and clownfish react
     SL.step(0.05, now, STILL);
-    if (SL.debug().turtle && !turtle) turtle = now.toFixed(2);
-    if (SL.debug().manta && !manta) manta = now.toFixed(2);
+    const t = SL.debug().turtle, m = SL.debug().manta;
+    if (t && !turtle) turtle = [now.toFixed(2), t.h.x.toFixed(2), t.h.z.toFixed(2)];
+    if (m && !manta) manta = [now.toFixed(2), m.x.toFixed(2), m.z.toFixed(2)];
   }
   done();
-  assert.equal(turtle, "55.40", "the turtle"); assert.equal(manta, "250.35", "the manta ray");
+  assert.deepEqual(turtle, ["55.40", "2.76", "8.24"], "the turtle");
+  assert.deepEqual(manta, ["250.35", "-13.48", "10.07"], "the manta ray");
 });
 
 test("a clownfish does not hide from the visitor: it dashes out from its anemone at them and back; left alone it stays home", () => {
