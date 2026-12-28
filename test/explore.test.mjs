@@ -6,14 +6,14 @@ import { readFileSync } from "node:fs"
 const code = readFileSync(new URL("../public/island/explore.js", import.meta.url), "utf8")
 let seaToDive
 const page = (search) => {
-  const window = {}, on = {}, scene = { classList: { add() {}, remove() {} } }
+  const window = {}, on = {}, scene = { classList: { add() {}, remove() {}, toggle() {} } }
   const document = { getElementById: () => scene, createElement: () => ({}), head: { appendChild() {} } }
   new Function("window", "document", "location", "addEventListener", "innerWidth", "innerHeight", code)(window, document, { search }, (type, f) => { (on[type] ||= []).push(f) }, 1280, 720)
   const X = window.EXPLORE
   seaToDive = () => { window.SEACODE = globalThis.SEACODE = { deep: () => true, floor: () => -30 } }     // the water can be drawn from below here, and is deep
   X.sea = "code"; X.UP = null
   const send = (type, e) => on[type].forEach((f) => f({ target: {}, preventDefault() {}, timeStamp: 0, ...e }))
-  return { X, send, settle: () => { for (let i = 0; i < 80; i++) X.step(0.1) } }
+  return { X, isles: window.ISLES, send, settle: () => { for (let i = 0; i < 80; i++) X.step(0.1) } }
 }
 const opens = (search) => ({ ...page(search).X.goal })
 
@@ -72,16 +72,59 @@ test("two fingers on a trackpad move the view, a pinch and a wheel zoom", () => 
   for (const wheel of [{ deltaY: -100, wheelDeltaY: 120 }, { deltaY: -4.000244140625, wheelDeltaY: 120 }, { deltaY: -3, deltaMode: 1, wheelDeltaY: 9 }]) assert.ok(after(wheel).z > 1, JSON.stringify(wheel))
 })
 
-test("one drag down goes from above the island through the surface into the sea, never up into the sky, and one drag up comes all the way back", () => {
-  const { X, send, settle } = page("?over=98")
+// every place there is to stand straight above, at home and at the far islands, and how far zoomed out
+const TOPS = [1, .5, .3].flatMap((zoom) => [["home", 0], ["home", 70], ...["cay", "green", "tors", "needles", "bank", "crown"].map((isle) => [isle, null])].map(([isle, turn]) => ({ isle, turn, zoom, name: `${isle}${turn ? ` turned ${turn}` : ""}, zoom ${zoom}` })))
+// goes there, zooms, and climbs as far as it goes
+const above = ({ isle, turn, zoom }) => {
+  const P = page(turn ? `?turn=${turn}` : ""), { X, isles, send, settle } = P
   seaToDive()
-  let t = 0, y = 0, was = Infinity
-  const drag = (dy) => { y += dy; send("pointermove", { pointerId: 1, clientX: 600, clientY: y, timeStamp: (t += 1000) }); settle() }
-  send("pointerdown", { pointerId: 1, clientX: 600, clientY: y })
-  for (let i = 0; i < 80; i++) { drag(20); assert.ok(X.h < was, `the eye goes up from ${was} to ${X.h}`); assert.equal(X.look, 0); was = X.h }
-  assert.ok(X.under && X.goal.over === 0, `it ends ${X.h} up`)
-  for (let i = 0; i < 80; i++) drag(-20)
-  assert.ok(X.goal.h === 1 && X.goal.over > 1.6 && X.look === 0, JSON.stringify(X.goal))
+  if (isle !== "home") { isles.ready = true; assert.ok(X.travel(isles.list.find((o) => o.name === isle))); settle(); assert.equal(X.isle.name, isle) }
+  X.goal.z = zoom; settle()
+  for (let i = 0; i < 40; i++) send("keydown", { key: "ArrowUp" })
+  settle()
+  return P
+}
+
+test("one drag down goes from above the island through the surface into the sea, never up into the sky, and one drag up comes all the way back: at home and at every far island, however far zoomed out", () => {
+  for (const place of TOPS) {
+    const { X, send, settle } = above(place), top = { h: X.h, over: X.goal.over }
+    let t = 0, y = 0, was = X.h
+    const drag = (dy) => { y += dy; send("pointermove", { pointerId: 1, clientX: 600, clientY: y, timeStamp: (t += 1000) }); settle() }
+    send("pointerdown", { pointerId: 1, clientX: 600, clientY: y })
+    for (let i = 0; i < 80; i++) { drag(20); assert.ok(X.h < was, `${place.name}: the eye goes up from ${was} to ${X.h}`); assert.equal(X.look, 0); was = X.h }
+    assert.ok(X.under && X.goal.over === 0, `${place.name}: it ends ${X.h} up`)
+    for (let i = 0; i < 80; i++) drag(-20)
+    assert.ok(X.goal.h === 1 && X.look === 0 && Math.abs(X.goal.over - top.over) < 1e-3 && Math.abs(X.h - top.h) < 1e-3, `${place.name}: ${JSON.stringify(X.goal)}, ${X.h} up, not ${JSON.stringify(top)}`)
+  }
+  const { X } = above(TOPS[0]); assert.ok(Math.abs(X.goal.over - 1.72) < 1e-9, "at home, as the page opens, the top is where it always was")
+})
+
+test("from the very top the first press, drag or swipe down already moves the view, and lowers it", () => {
+  const ways = {
+    key: (send) => send("keydown", { key: "ArrowDown" }),
+    drag: (send) => { send("pointerdown", { pointerId: 1, clientX: 600, clientY: 300 }); send("pointermove", { pointerId: 1, clientX: 600, clientY: 312, timeStamp: 1000 }) },
+    swipe: (send) => send("wheel", { deltaX: 0, deltaY: -12, wheelDeltaY: 36, timeStamp: 1000 }),
+  }
+  for (const place of TOPS) for (const [way, down] of Object.entries(ways)) {
+    const { X, send, settle } = above(place), h = X.h, tilt = X.tilt
+    down(send); settle()
+    assert.ok(X.h < h && X.tilt < tilt - .01, `${place.name}, ${way}: from ${h} up, tilted ${tilt}, to ${X.h}, ${X.tilt}`)
+  }
+})
+
+test("zooming out at the top never leaves the eye past straight above the island, and the view never jumps", () => {
+  for (const place of TOPS.filter((p) => p.zoom === 1)) {
+    const { X } = above(place), o = X.isle || TREE
+    X.goal.z = .3
+    for (let i = 0, was = X.tilt; i < 300; i++) {
+      X.step(1 / 60)
+      const ahead = Math.cos(X.turn) * (o.z - X.z) - Math.sin(X.turn) * (o.x - X.x)
+      assert.ok(X.tilt >= 1.72 - 1e-9 || ahead > -1e-6, `${place.name}: ${-ahead} past it`)
+      assert.ok(Math.abs(X.tilt - was) < .03, `${place.name}: the tilt jumps from ${was} to ${X.tilt}`)
+      was = X.tilt
+    }
+    assert.ok(X.tilt < 1.72 && X.goal.over - X.tilt < 1e-3, `${place.name}: ${X.tilt}, asked for ${X.goal.over}`)
+  }
 })
 
 test("looking at the sky, a drag up comes back down out of it before it climbs", () => {
