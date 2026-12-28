@@ -975,8 +975,14 @@
     uSway: { value: new THREE.Vector4() }, uSway5: { value: 0 }, uGust: { value: 0 }, uFork: { value: .06 }, uLabOf: { value: new THREE.Vector3(1, 2, 5) } };
   let sakC = null, sakDt = .016;   // each limb's middle, in the model
   const SKT = {};
-  // The wood comes first and whole: bark and roots are loaded, built and compiled out of sight, then fade in on the bare stone
-  // (uShow, a fine dissolve, 0 to 1). Leaves and flowers, the bigger part of the download, follow, and open once they are here.
+  // The wood comes first and whole: bark and roots are loaded, built and compiled out of sight, then the tree grows on the bare stone.
+  // Every vertex says when it is born (grow-sakura.py), on a clock that runs from 0 to 1.4: trunk and limbs push out from the foot, slender
+  // and pointed at the tip, and thicken behind it; twigs follow, then leaves, then flowers. Leaves and flowers, the bigger part of the
+  // download, may come late: each has a clock of its own, which starts when it is here and never runs ahead of the wood's.
+  // For who asked for less motion (or with ?nogrow) the grown tree fades in instead (uShow, a fine dissolve, 0 to 1).
+  const GROW = { on: !params.has("nogrow") && !matchMedia("(prefers-reduced-motion: reduce)").matches, t: 0, last: 0, secs: 12, wood: 1.12, end: 1.45,
+    bark: { value: 0 }, leaves: { value: 0 }, petals: { value: 0 }, foot: { value: new THREE.Vector3() }, young: { value: new THREE.Vector2(1, 1) } };
+  const grown = () => SHOW.value === 1 && GROW.bark.value >= GROW.wood;   // the wood is all there: it can be pointed at
   const SHOW = { value: 0 }, SHOWF = "if (uShow < .999 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) >= uShow) discard;";
   const sakIn = { bark: false, leaves: false, petals: false }; let sakParts = [];
   // Nothing can stand in for the tree's files, so each is asked for until it is here, by itself: what has arrived is kept. A try ends when
@@ -1021,7 +1027,7 @@
     const ni = h.ni, idx = A.idx = new Uint32Array(ni);
     for (let i = 0, top = 0; i < ni; i++) { const z = b[p + i] | b[p + i + ni] << 8 | b[p + i + 2 * ni] << 16, v = idx[i] = top - (z >>> 1); if (v >= top) top = v + 1; }
     const real = (a, lo, hi, m) => { const f = new Float32Array(a.length); for (let i = 0; i < f.length; i++) { const k = i % 3; f[i] = lo[k] + a[i] / m * (hi[k] - lo[k]); } return f; };
-    A.pos = real(A.pos, h.lo, h.hi, (1 << h.bits) - 1); if (A.cen) A.cen = real(A.cen, h.cenlo, h.cenhi, 65535);
+    A.pos = real(A.pos, h.lo, h.hi, (1 << h.bits) - 1); if (A.mid) A.mid = real(A.mid, h.lo, h.hi, (1 << h.streams.find((s) => s[0] === "mid")[2]) - 1); if (A.cen) A.cen = real(A.cen, h.cenlo, h.cenhi, 65535);
     return Object.assign(h, A);
   };
   const sakGet = (name) => insist([`sakura/${name}.bin`], async (blob) => unpack(await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
@@ -1052,6 +1058,8 @@
       // which limb is whose, chosen with the angle above so the two owned ones stand clear of the rest: Looksy's on the left under its star,
       // Rig2Rescue's the one reaching right, the next project's the crown between them (?limbs=3,2,1&jry=1)
       const lb = (params.get("limbs") || "3,2,1").split(",").map(Number); SKU.uLabOf.value.set(lb[0], lb[1], lb[2]); }
+    if (!bark.born) GROW.on = false;   // an older copy of the file, from the browser's cache
+    if (!GROW.on) GROW.t = GROW.secs;
     sak.updateMatrixWorld(true); if (sakC) sakCrown(bark);
     sakPart(bark); try { sakRoots(); } catch (e) { console.warn("sakura roots", e); }
   }
@@ -1111,7 +1119,7 @@
   }
   // the project whose part of the crown is at this point of the screen (0: none). reach: how far off it may be, in px
   function crownAt(x, y, reach) {
-    if (!crown || SHOW.value < 1 || intro.on) return 0;
+    if (!crown || !grown() || intro.on) return 0;
     const b = crownOnScreen(); if (!b) return 0;
     reach = Math.max(reach, (b[2] - b[0]) * .05);              // close up the spots lie further apart
     if (x < b[0] - reach || x > b[2] + reach || y < b[1] - reach || y > b[3] + reach) return 0;
@@ -1142,25 +1150,31 @@
     g.setAttribute("uv", new THREE.BufferAttribute(uf, 2));
     g.setAttribute("aLab", new THREE.BufferAttribute(Float32Array.from(h.lab), 1));
     if (h.cen) g.setAttribute("aCen", new THREE.BufferAttribute(h.cen, 3));
+    if (h.mid) g.setAttribute("aMid", new THREE.BufferAttribute(h.mid, 3));
+    if (h.born) g.setAttribute("aBorn", new THREE.BufferAttribute(h.born, 1, true));
     g.setIndex(new THREE.BufferAttribute(h.idx, 1));
     const m = kind === "bark" ? new THREE.MeshStandardMaterial({ map: SKT.bd, normalMap: SKT.bn, aoMap: SKT.ba, roughnessMap: SKT.br, metalness: 0 })
       : new THREE.MeshStandardMaterial({ map: SKT.pd, alphaMap: SKT.pa, normalMap: SKT.pn, alphaTest: .5, side: THREE.DoubleSide, roughness: .6, metalness: 0 });
     const patch = (sh, depth) => {
-      Object.assign(sh.uniforms, SKU, { uShow: SHOW, uT: UG.uT, uWind: UG.uWind, uDay: UG.uDay, uGlow: UG.uGlow });
+      Object.assign(sh.uniforms, SKU, { uShow: SHOW, uGrow: GROW[kind], uT: UG.uT, uWind: UG.uWind, uDay: UG.uDay, uGlow: UG.uGlow });
       const has = (a) => g.getAttribute(a) ? 1 : 0;
       sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
-        attribute float aLab; ${has("aCen") ? "attribute vec3 aCen;" : ""} ${has("aLoc") ? "attribute vec2 aLoc; varying vec2 vLoc;" : ""}
-        uniform float uT, uWind, uGust, uFork, uSway5, uBloom5, uLeaf5; uniform vec4 uSway, uBloom, uLeaf; uniform vec3 uGlow, uLabOf; varying float vVar, vHide, vGlow, vFl, vSk, vY;
+        attribute float aLab; ${has("aCen") ? "attribute vec3 aCen;" : ""} ${has("aLoc") ? "attribute vec2 aLoc; varying vec2 vLoc;" : ""} ${has("aBorn") ? "attribute float aBorn;" : ""} ${has("aMid") ? "attribute vec3 aMid;" : ""}
+        uniform float uGrow, uT, uWind, uGust, uFork, uSway5, uBloom5, uLeaf5; uniform vec4 uSway, uBloom, uLeaf; uniform vec3 uGlow, uLabOf; varying float vNew, vVar, vHide, vGlow, vFl, vSk, vY;
         float pick(vec4 v, float v5, float l) { return l < 1.5 ? v.x : l < 2.5 ? v.y : l < 3.5 ? v.z : l < 4.5 ? v.w : v5; }`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>
           vec3 c0 = ${has("aCen") ? "aCen" : "position"}; vY = position.y;
           vVar = fract(sin(dot(floor(c0 * 300.), vec3(41.3, 289.1, 97.7))) * 15731.743);
-          ${kind === "petals" ? "float amt = pick(uBloom, uBloom5, aLab);" : kind === "leaves" ? "float amt = pick(uLeaf, uLeaf5, aLab);" : "float amt = 1.;"}
+          ${kind === "petals" ? "float amt = aLab > 8. ? 1. : pick(uBloom, uBloom5, aLab);" : kind === "leaves" ? "float amt = aLab > 8. ? 1. : pick(uLeaf, uLeaf5, aLab);" : "float amt = 1.;"}   // 9: one that has come off (stepFall)
           // a piece shows when its limb carries enough of it: each flower or leaf has its own threshold, so they come and go one by one
           vHide = ${kind === "bark" ? "0." : "step(amt, vVar * .98 + .01)"};
           vGlow = dot(uGlow, vec3(step(abs(aLab - uLabOf.x), .5), step(abs(aLab - uLabOf.y), .5), step(abs(aLab - uLabOf.z), .5)));
           ${kind === "bark" ? "" : "transformed = aCen + (transformed - aCen) * clamp((amt - vVar * .98) * 6., 0., 1.);"}
           ${has("aLoc") ? "vLoc = aLoc;" : ""}
+          vNew = 0.;
+          ${!has("aBorn") ? "" : kind === "bark" ? `{ float born = aBorn * 1.4, k = clamp((uGrow - born) / (${GROW.wood} - born), 0., 1.);   // a point at the growing tip, thickening for as long as the tree grows
+          if (k < 1.) transformed = aMid + (transformed - aMid) * pow(k, .7); if (uGrow < born) vHide = 1.; vNew = 1. - smoothstep(.0, .16, uGrow - born); }`
+          : `{ float age = uGrow - aBorn * 1.4, k = smoothstep(0., .1, age); transformed = aCen + (transformed - aCen) * k; if (age <= 0.) vHide = 1.; vNew = 1. - smoothstep(.04, .26, age); }   // opens from a bud`}
           // Wind, in three layers that all key on where a piece sits, so neighbours move together:
           // a gust front that crosses the crown (not every flower at once), the limb bending from its fork with the tips
           // lagging behind, the twigs swaying in small coherent patches (bark and blossom alike, so nothing comes adrift),
@@ -1172,7 +1186,7 @@
           float front = .5 + .5 * sin(uT * .8 - dot(c0.xz, vec2(16., 7.)) - c0.y * 6.);
           float gust = uGust * (.55 + .45 * front * front) * uWind;   // uGust: mostly calm, now and then a gust passes through
           float lag = 1. + .35 * sin(uT * 1.2 - length(c0.xz) * 22.);
-          vec2 bend = (aLab > .5 ? pick(uSway, uSway5, aLab) : 0.) * above * above * vec2(1., .45) * 4.5 * lag;
+          vec2 bend = (aLab > .5 && aLab < 8. ? pick(uSway, uSway5, aLab) : 0.) * above * above * vec2(1., .45) * 4.5 * lag;
           transformed.xz += bend; transformed.y -= dot(bend, bend) * 40.;
           float twig = smoothstep(.02, .14, above) * gust;
           transformed += vec3(sin(uT * 1.7 + c0.x * 140. + c0.y * 61.), .45 * sin(uT * 2.1 + c0.z * 133. + c0.x * 47.), sin(uT * 1.9 + c0.z * 151. - c0.y * 73.)) * .0011 * twig;
@@ -1183,28 +1197,37 @@
           transformed = aCen + lp * ca + cross(ax, lp) * sa + ax * dot(ax, lp) * (1. - ca);
           vFl = sin(ang * 2.2);`}`);
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-        varying float vVar, vHide, vGlow, vFl, vSk, vY; ${has("aLoc") ? "varying vec2 vLoc;" : ""} uniform float uDay, uShow;`)
+        varying float vNew, vVar, vHide, vGlow, vFl, vSk, vY; ${has("aLoc") ? "varying vec2 vLoc;" : ""} uniform float uDay, uShow;`)
         .replace("void main() {", "void main() {\n  if (vHide > .5) discard; " + SHOWF + (kind === "bark" ? ` if (vY < ${(+(params.get("cut") || .009)).toFixed(4)}) discard;   // the pot-cut foot: the roots make the flare from here down` : ""));
       if (kind === "bark") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
           // the drawn-out foot stretches the bark, and the moss on it with it: keep it plain, darker wood going into the stone
-          { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .5, .2)); diffuseColor.rgb = mix(c, vec3(l) * vec3(1., .9, .84) * .62, smoothstep(0., .01, vSk) * .9); }`);
+          { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .5, .2)); diffuseColor.rgb = mix(c, vec3(l) * vec3(1., .9, .84) * .62, smoothstep(0., .01, vSk) * .9);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.3, .36, .13) * (.6 + l), vNew * .75); }   // a new shoot is green, and browns behind its tip`);
       if (kind === "petals") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
           // paler, softer pink than the texture alone reads in sunlight, each flower a little different
           { vec3 c = diffuseColor.rgb; c = mix(c, vec3(1., .58, .74), .38) * (.92 + .2 * vVar) * (1. + .12 * vFl); diffuseColor.rgb = c; }   // a richer cherry pink`);
       if (kind === "leaves") sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
-          { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .55, .15)); c = mix(c, vec3(l) * vec3(.55, 1.05, .42), .45) * vec3(.82, 1.08, .68) * (.82 + .32 * vVar) * (1. + .18 * vFl); diffuseColor.rgb = c; }   // deeper, fresher green   // a leaf tipping on its stalk catches the light`);
+          { vec3 c = diffuseColor.rgb; float l = dot(c, vec3(.3, .55, .15)); c = mix(c, vec3(l) * vec3(.55, 1.05, .42), .45) * vec3(.82, 1.08, .68) * (.82 + .32 * vVar) * (1. + .18 * vFl); diffuseColor.rgb = mix(c, vec3(l) * vec3(1.05, 1.3, .42), vNew * .7); }   // deeper, fresher green   // a leaf tipping on its stalk catches the light`);
       if (!depth) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n" + (kind !== "bark" ? (kind === "leaves" ? "totalEmissiveRadiance += diffuseColor.rgb * vec3(.16, .26, .1) * uDay;   // sun through the leaves, green\n" : "totalEmissiveRadiance += diffuseColor.rgb * vec3(.3, .22, .24) * uDay;   // light through the petals\n") : "") + "totalEmissiveRadiance += (diffuseColor.rgb * .5 + vec3(.14, .1, .04)) * vGlow * .6;   // its star is hovered: the limb lights up");
     };
     m.onBeforeCompile = (sh) => patch(sh, false); m.customProgramCacheKey = () => "sak-" + kind;   // the same patch text for every part: without a key three would share one program
     const mesh = new THREE.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
     const dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaMap: kind === "bark" ? null : SKT.pa, alphaTest: kind === "bark" ? 0 : .5 });
     dm.onBeforeCompile = (sh) => patch(sh, true); dm.customProgramCacheKey = () => "sakd-" + kind;
-    mesh.customDepthMaterial = dm; sak.add(mesh); sakParts.push(mesh);
+    mesh.customDepthMaterial = dm; sak.add(mesh); sakParts.push(mesh); if (kind !== "bark") crownOf[kind] = { g, m };
   }
+  // The roots grow with the trunk, outward from the foot: each vertex has the middle of its root, when it is born, how far it is from
+  // the trunk to the stone (0 to 1), and where the leaning trunk's own middle is at that height. The part on the trunk stands as close in, and as low, as the young trunk is slender and short.
+  const rootGrow = (sh) => {
+    Object.assign(sh.uniforms, { uGrow: GROW.bark, uFoot: GROW.foot, uYoung: GROW.young });
+    sh.vertexShader = "attribute vec3 aMid; attribute vec4 aBorn; uniform float uGrow; uniform vec3 uFoot; uniform vec2 uYoung;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      { float k = pow(clamp((uGrow - aBorn.x) / (${GROW.wood} - aBorn.x), 0., 1.), .7); vec3 lean = vec3(aBorn.z, 0., aBorn.w), m = uFoot + lean * mix(uYoung.y, 1., aBorn.y) + (aMid - uFoot - lean) * mix(uYoung.xyx, vec3(1.), aBorn.y);
+        if (uGrow < ${GROW.wood}) transformed = m + (transformed - aMid) * k; }`);
+  };
   const rootMat = () => {
     if (!SKT.root) { const rr = +(params.get("rootuv") || .5), rp = (t) => { const c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(rr, rr * 1.6); c.flipY = false; c.needsUpdate = true; return c; };
       const k = +(params.get("rootc") || .75); SKT.root = new THREE.MeshStandardMaterial({ map: rp(SKT.bd), normalMap: rp(SKT.bn), roughnessMap: rp(SKT.br), metalness: 0, color: new THREE.Color(k * 1.05, k * .97, k * .9) });
-      SKT.root.onBeforeCompile = (sh) => { sh.uniforms.uShow = SHOW; sh.fragmentShader = "uniform float uShow;\n" + sh.fragmentShader.replace("void main() {", "void main() {\n  " + SHOWF); }; }
+      SKT.root.onBeforeCompile = (sh) => { rootGrow(sh); sh.uniforms.uShow = SHOW; sh.fragmentShader = "uniform float uShow;\n" + sh.fragmentShader.replace("void main() {", "void main() {\n  " + SHOWF); }; }
     return SKT.root;
   };
   // Roots for the sakura, walked over the real stone in 3D. Each leaves the flare of the trunk, finds the rock under it, and
@@ -1247,7 +1270,7 @@
         // side roots: thinner, off to one side, shorter
         if (depth < (params.has("noside") ? 0 : 1) && i > 6 && i % 14 === 7 && r > .07 && R() < .6) {
           const sd = d.clone().applyAxisAngle(n, (R() < .5 ? -1 : 1) * (.7 + R() * .5));
-          walk(p.clone(), n.clone(), sd, Math.floor((steps - i) * (.3 + R() * .25)), r * .4, sd.clone(), depth + 1);
+          const at = pts[pts.length - 1], side = walk(p.clone(), n.clone(), sd, Math.floor((steps - i) * (.3 + R() * .25)), r * .4, sd.clone(), depth + 1); if (side) side.from = at;
         }
       }
       const last = pts.length - 1; pts.forEach((q, i) => { if (last - i < 16 && i > 2) q.r *= .25 + .75 * smooth((last - i) / 16); });   // however early it stops, it thins to a point
@@ -1283,12 +1306,17 @@
       const TR = [[.065, .016, -.006, .0138], [.05, .0115, -.012, .0135], [.04, .0084, -.0113, .0132], [.03, .0049, -.0077, .0151], [.022, .003, -.005, .0185], [FY, .002, -.0035, FRAD]], ridge = [];
       for (let k = 0; k < 5; k++) {
         const [y, cx, cz, rt] = TR[k], u = k / 5, q = sak.localToWorld(new THREE.Vector3(cx, y, cz)).addScaledVector(out, rt * S * mix(.82, .6, u));
-        ridge.push({ p: q, n: out.clone(), r: r0 * mix(.12, .95, u * u), f: 0, free: 1 });   // fluting high on the trunk, swelling into the buttress
+        ridge.push({ p: q, n: out.clone(), r: r0 * mix(.12, .95, u * u), f: 0, free: 1, up: 1 - u, lean: sak.localToWorld(new THREE.Vector3(cx, y, cz)).sub(foot) });   // fluting high on the trunk, swelling into the buttress
       }
       pts.unshift(...ridge, ...lead);
     }
     // tubes: round where they leave the trunk, flattened against the stone and pressed into it once they lie on it
-    const pos = [], nor = [], uv = [], idx = [], RAD = 14;
+    const pos = [], nor = [], uv = [], idx = [], mids = [], born = [], RAD = 14;
+    const longest = Math.max(...paths.map((p) => p.length));
+    for (const pts of [...paths].sort((a, b) => !!a.from - !!b.from)) {   // the way along the trunk and down to the stone takes a fifth of the clock, the longest root on the stone the rest; the ridges on the trunk swell up from its foot once it is a trunk; a side root starts when its parent has passed it
+      const free = pts.findIndex((q) => !q.free), from = pts.from ? pts.from.b + .04 : .02 + .16 * Math.min(1, free / 10);
+      pts.forEach((q, i) => { q.w = q.up ? 0 : i < free ? i / free : 1; q.b = Math.min(1, q.up ? .1 + .5 * q.up : i < free ? .02 + .16 * q.w : from + (i - Math.max(0, free)) / longest * .8); });
+    }
     const T = new THREE.Vector3(), Nn = new THREE.Vector3(), B = new THREE.Vector3(), o = new THREE.Vector3(), nn = new THREE.Vector3();
     for (const pts of paths) {
       for (let it = 0; it < 3; it++) for (let i = 1; i < pts.length - 1; i++) if (!pts[i].into && !pts[i].free && !pts[i].bud && !pts[i - 1].bud) pts[i].p = pts[i - 1].p.clone().add(pts[i].p.clone().multiplyScalar(2)).add(pts[i + 1].p).multiplyScalar(.25);
@@ -1305,33 +1333,34 @@
           const knob = 1 + .06 * Math.sin(L * 7 + ang * 3 + i * .3) * Math.min(1, r * 10) + .04 * Math.sin(L * 23 + ang * 5);
           o.copy(B).multiplyScalar(ca * r * wide * knob).addScaledVector(Nn, sa * r * thin * knob - sink).add(q.p);
           nn.copy(B).multiplyScalar(ca / wide).addScaledVector(Nn, sa / thin).normalize();
-          pos.push(o.x, o.y, o.z); nor.push(nn.x, nn.y, nn.z); uv.push(k / RAD * Math.max(1, Math.round(r * 24)), L * 1.8);
+          pos.push(o.x, o.y, o.z); mids.push(q.p.x, q.p.y, q.p.z); born.push(q.b, q.w, q.lean ? q.lean.x : 0, q.lean ? q.lean.z : 0); nor.push(nn.x, nn.y, nn.z); uv.push(k / RAD * Math.max(1, Math.round(r * 24)), L * 1.8);
         }
         if (i) for (let k = 0; k < RAD; k++) { const a0 = base + (i - 1) * (RAD + 1) + k, b0 = a0 + RAD + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
       }
     }
     // a soft dark band on the stone under each root where it lies on it: the contact shadow that grounds it
-    { const sp = [], sa = [], si = [], W = 7;
+    { const sp = [], sa = [], sb = [], si = [], W = 7;
       for (const pts of paths) {
         const base = sp.length / 3; let rows = 0;
         for (let i = 0; i < pts.length; i++) {
           const q = pts[i], f = q.f ?? 1; if (q.free) continue;
           const a = pts[Math.max(0, i - 1)].p, b = pts[Math.min(pts.length - 1, i + 1)].p;
           T.copy(b).sub(a).normalize(); B.crossVectors(T, q.n).normalize();
-          for (let k = 0; k < W; k++) { const u = k / (W - 1) * 2 - 1; o.copy(q.p).addScaledVector(B, u * q.r * 3.8).addScaledVector(q.n, .006); sp.push(o.x, o.y, o.z); sa.push(FORM.dist(o.x, o.y, o.z) > .1 ? 0 : (1 - u * u) * (i === pts.length - 1 ? .3 : 1)); }
+          for (let k = 0; k < W; k++) { const u = k / (W - 1) * 2 - 1; o.copy(q.p).addScaledVector(B, u * q.r * 3.8).addScaledVector(q.n, .006); sp.push(o.x, o.y, o.z); sb.push(q.b); sa.push(FORM.dist(o.x, o.y, o.z) > .1 ? 0 : (1 - u * u) * (i === pts.length - 1 ? .3 : 1)); }
           if (rows) for (let k = 0; k < W - 1; k++) { const a0 = base + (rows - 1) * W + k, b0 = a0 + W; si.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
           rows++;
         }
       }
-      const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute("aA", new THREE.Float32BufferAttribute(sa, 1)); sg.setIndex(si);
-      const sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, uniforms: { uShow: SHOW, uO: { value: +(params.get("rao") || .55) } },
-        vertexShader: "attribute float aA; varying float vA; void main(){ vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute("aA", new THREE.Float32BufferAttribute(sa, 1)); sg.setAttribute("aBorn", new THREE.Float32BufferAttribute(sb, 1)); sg.setIndex(si);
+      const sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, uniforms: { uShow: SHOW, uGrow: GROW.bark, uO: { value: +(params.get("rao") || .55) } },
+        vertexShader: "attribute float aA, aBorn; uniform float uGrow; varying float vA; void main(){ vA = aA * smoothstep(0., .3, uGrow - aBorn); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
         fragmentShader: "uniform float uO, uShow; varying float vA; void main(){ gl_FragColor = vec4(.06, .04, .035, vA * vA * uO * uShow); }" });
       const am = new THREE.Mesh(sg, sm); sakParts.push(am); scene.add(am); }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
-    const rm = new THREE.Mesh(g, rootMat()); rm.castShadow = rm.receiveShadow = true; sakParts.push(rm); scene.add(rm);
+    g.setAttribute("aMid", new THREE.Float32BufferAttribute(mids, 3)); g.setAttribute("aBorn", new THREE.Float32BufferAttribute(born, 4)); GROW.foot.value.copy(foot);
+    const rm = new THREE.Mesh(g, rootMat()); rm.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); rm.customDepthMaterial.onBeforeCompile = rootGrow; rm.castShadow = rm.receiveShadow = true; sakParts.push(rm); scene.add(rm);
     window.__SR = { paths: paths.length, verts: pos.length / 3, foot: foot.toArray(), cam: CAM0.toArray() };
   }
   // ---------- what the tree shows: leaves = work going into a project, flowers = people really using it ----------
@@ -1361,15 +1390,23 @@
       fetch("/api/looksy-stats", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (d && typeof d.people === "number") setTM({ looksy: { flowers: lg(d.people, 2000) } }); }).catch(() => {});
     }).catch(() => {});
   }
+  const stepGrow = () => {
+    // by the real clock, not the frames': on a slow machine it takes as long, in fewer steps. A page that was away goes on where it was
+    const now = performance.now(), dt = Math.min(.5, (now - (GROW.last || now)) / 1000); GROW.last = now;
+    if (GROW.on) SHOW.value = 1; else SHOW.value = Math.min(1, SHOW.value + dt / 1.4);
+    if (!GROW.hold) GROW.t = Math.min(GROW.secs, GROW.t + dt); const x = GROW.t / GROW.secs, g = GROW.bark.value = GROW.end * mix(x, smooth(x), .5);
+    for (const k of ["leaves", "petals"]) if (sakIn[k]) GROW[k].value = GROW.on && !GROW.hold ? Math.min(g, GROW[k].value + dt * .2) : g;
+    const k = clamp(g / GROW.wood, 0, 1), size = mix(.4, 1, smooth(k)); GROW.young.value.set(size * Math.pow(k, .7), size); sak.scale.setScalar(+(params.get("jscale") || 18) * size);
+  };
   const stepSakura = (t) => {
     { // ease each limb toward its project's leaves and flowers; the limbs no project owns carry only a little, so the owned ones stand out
       const L = SKU.uLabOf.value, lim = [0, 0, 0, 0, 0, 0], blo = [0, 0, 0, 0, 0, 0], ks = ["looksy", "rig2rescue", "next"];
       const av = (f) => (TM.looksy[f] + TM.rig2rescue[f]) / 2 * (TMlive ? .8 : +(params.get("spare") || .3));
       for (let l = 1; l <= 5; l++) { lim[l] = av("leaves"); blo[l] = av("flowers"); }
       [L.x, L.y, L.z].forEach((l, i) => { lim[l] = TM[ks[i]].leaves; blo[l] = TM[ks[i]].flowers; });
-      const e0 = Math.min(1, (sakDt || .016) * (TMlive ? 1.5 : .35)), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e; let e = sakIn.leaves ? e0 : 0;   // each waits, closed, for its own download
+      const e0 = Math.min(1, (sakDt || .016) * (TMlive ? 1.5 : .35)), U = SKU.uLeaf.value, Bv = SKU.uBloom.value, ease = (a, b) => a + (b - a) * e; const first = (k) => GROW.on && GROW[k].value < .2 ? 1 : e0; let e = sakIn.leaves ? first("leaves") : 0;   // each waits, closed, for its own download; while the tree is too young to show any, there is nothing to ease
       U.set(ease(U.x, lim[1]), ease(U.y, lim[2]), ease(U.z, lim[3]), ease(U.w, lim[4])); SKU.uLeaf5.value = ease(SKU.uLeaf5.value, lim[5]);
-      e = sakIn.petals ? e0 : 0;
+      e = sakIn.petals ? first("petals") : 0;
       // flowers don't wait for leaves: a finished project with many users is a bare limb in full bloom
       Bv.set(ease(Bv.x, blo[1]), ease(Bv.y, blo[2]), ease(Bv.z, blo[3]), ease(Bv.w, blo[4])); SKU.uBloom5.value = ease(SKU.uBloom5.value, blo[5]);
     }
@@ -1382,6 +1419,64 @@
     gu = Math.max(gu, UG.uWind.value > 1.2 ? .6 : 0) + .05; SKU.uGust.value = gu;
     const w = UG.uWind.value, s = SKU.uSway.value, f = (k) => { const g = .55 + .45 * Math.sin(t * .35 + k * 1.1) * Math.sin(t * .23 + 1.1 + k); return (.006 * g + .004 * Math.sin(t * 1.9 + k * 1.7)) * w * gu; };
     s.set(f(1), f(2), f(3), f(4)); SKU.uSway5.value = f(5);
+  };
+
+  // ---------- now and again a leaf comes off and floats away on the sea ----------
+  // It is a real one of the crown's, drawn by the same material: its few triangles are copied out, and the copy tumbles down on the wind,
+  // lands with a small ring, drifts a while and goes under. It is as pale as a young leaf (aBorn), to be seen on the water. A limb in flower only loses flowers. One at a time or so: never a shower.
+  const fallen = [], crownOf = {}; let nextFall = Infinity;
+  const fallFrom = (kind) => {   // a random piece of the crown: its triangles, and where it hangs
+    const { g, m } = crownOf[kind], idx = g.index.array, cen = g.getAttribute("aCen"), same = (a, b) => cen.getX(a) === cen.getX(b) && cen.getY(a) === cen.getY(b) && cen.getZ(a) === cen.getZ(b);
+    const t = Math.floor(Math.random() * idx.length / 3) * 3; let a = t, b = t + 3;
+    while (a > 0 && same(idx[a - 3], idx[t])) a -= 3;
+    while (b < idx.length && same(idx[b], idx[t])) b += 3;
+    return { g, m, tri: idx.slice(a, b), lab: Math.round(g.getAttribute("aLab").getX(idx[t])), cen: new THREE.Vector3().fromBufferAttribute(cen, idx[t]) };
+  };
+  const shed = () => {
+    const lim = [0, ...SKU.uLeaf.value.toArray(), SKU.uLeaf5.value], blo = [0, ...SKU.uBloom.value.toArray(), SKU.uBloom5.value], sum = (l, k) => sakIn[k] ? l.reduce((a, b) => a + b) : 0;
+    const L = sum(lim, "leaves"), B = sum(blo, "petals"); if (L + B < .1) return false;
+    for (let n = 0; n < 24; n++) {
+      const kind = Math.random() * (L + B) < L ? "leaves" : "petals", p = fallFrom(kind), amt = (kind === "leaves" ? lim : blo)[p.lab]; if (Math.random() > amt * 2) continue;
+      const at = sak.localToWorld(p.cen.clone()), out = at.clone().sub(BASE).setY(0).normalize().add(new THREE.Vector3(0, 0, .7)).normalize(),   // away from the trunk, and rather toward us than out to sea
+        a = (Math.random() - .5) * 1.4, sink = .5 + Math.random() * .2, secs = at.y / sink;
+      const go = out.applyAxisAngle(UP, a).multiplyScalar(.2 + Math.random() * .3), end = at.clone().addScaledVector(go, secs).setY(0);
+      const flow = go.clone().multiplyScalar(.16), clear = (q) => FORM.dist(q.x, q.y, q.z) > .35;
+      let free = true; for (let k = 1; k <= 8 && free; k++) free = clear(at.clone().lerp(end, k / 8)) && clear(end.clone().addScaledVector(flow, k * 6));
+      if (!free) continue;   // it would come down on the stones, or drift into them: another one
+      const g = new THREE.BufferGeometry(), N = p.tri.length;
+      for (const k of ["position", "normal", "uv", "aCen", "aLab", "aBorn"]) { const src = p.g.getAttribute(k); if (!src) continue; const v = new Float32Array(N * src.itemSize);
+        for (let i = 0; i < N; i++) for (let c = 0; c < src.itemSize; c++) v[i * src.itemSize + c] = k === "aLab" ? 9 : k === "aBorn" ? (GROW.end - .12) / 1.4 : src.getComponent(p.tri[i], c);
+        g.setAttribute(k, new THREE.BufferAttribute(v, src.itemSize)); }
+      const m = new THREE.Mesh(g, p.m); m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = true; scene.add(m);
+      const P = g.getAttribute("position"), reach = Math.max(...Array.from({ length: N }, (_, i) => new THREE.Vector3().fromBufferAttribute(P, i).distanceTo(p.cen))) * sak.scale.x, [q0, q1, q2] = [0, 1, 2].map((i) => sak.localToWorld(new THREE.Vector3().fromBufferAttribute(P, i))), face = q1.sub(q0).cross(q2.sub(q0)).normalize();
+      if (face.y < 0) face.negate();
+      fallen.push({ m, big: clamp(.16 / reach, 1, 5), at, go, flow, sink, t: 0, afloat: false, back: p.cen.clone().negate(), flat: new THREE.Quaternion().setFromUnitVectors(face, UP), ph: Math.random() * 6.283, spin: (Math.random() - .5) * 2.4, yaw: 0, lie: 0, base: at.clone() });
+      return true;
+    }
+    return false;
+  };
+  const stepFall = (o) => {
+    if (!GROW.on || GROW.t < GROW.secs) return;
+    const dt = Math.min(o.dt, .1), wind = 1 + 1.5 * o.storm; if (nextFall === Infinity) nextFall = 2;
+    if ((nextFall -= dt * wind) <= 0) nextFall = fallen.length < 6 && shed() ? 8 + Math.random() * 12 : 1;
+    const q = new THREE.Quaternion(), e = new THREE.Euler(), M = new THREE.Matrix4();
+    for (let i = fallen.length - 1; i >= 0; i--) {
+      const f = fallen[i]; f.t += dt; let sway = 0;
+      if (!f.afloat) {   // it swings from side to side as it comes down, tipping into each swing and slowing at its ends
+        const go = smooth(f.t / 1.2); sway = Math.sin(f.t * 2.3 + f.ph) * go;
+        f.base.addScaledVector(f.go, dt * go * wind); f.base.y -= f.sink * dt * go * (.7 + .6 * Math.cos(f.t * 2.3 + f.ph) ** 2);
+        f.at.copy(f.base); f.at.x += (sway - Math.sin(f.ph) * go) * .22; f.at.z += Math.cos(f.t * 1.7 + f.ph) * .1 * go; f.yaw += f.spin * dt * go; f.lie = .8 * go;
+        if (f.at.y <= .02) { f.afloat = true; f.t = 0; f.base.copy(f.at); if (o.ring) o.ring(f.at.x, -f.at.z, .12); }
+      } else {
+        f.base.addScaledVector(f.flow, dt * wind); f.at.copy(f.base); f.at.y = .02 + .012 * Math.sin(o.clock * 1.1 + f.ph); f.yaw += f.spin * .08 * dt; f.lie = Math.min(1, f.lie + dt * .5);
+      }
+      const size = f.afloat ? f.big * (1 - smooth((f.t - 40) / 5)) : mix(1, f.big, smooth(f.t / 2));   // near life size in the crown; drawn bigger once it is off, or it would be a speck. It goes under in the end
+      if (size <= 0) { scene.remove(f.m); f.m.geometry.dispose(); fallen.splice(i, 1); continue; }
+      const tip = f.afloat ? .06 : .7 * smooth(f.t / 1.2); e.set(Math.sin(o.clock * 1.3 + f.ph) * tip * .6, f.yaw, -(f.afloat ? Math.sin(o.clock * .9 + f.ph) : Math.cos(f.t * 2.3 + f.ph)) * tip);
+      q.identity().slerp(f.flat, f.lie).premultiply(new THREE.Quaternion().setFromEuler(e));
+      f.m.matrix.makeTranslation(f.at.x, f.at.y, f.at.z).multiply(M.makeRotationFromQuaternion(q)).multiply(M.makeScale(size, size, size)).multiply(M.extractRotation(sak.matrixWorld)).multiply(M.makeScale(sak.scale.x, sak.scale.x, sak.scale.x)).multiply(M.makeTranslation(f.back.x, f.back.y, f.back.z));
+      f.m.matrixWorldNeedsUpdate = true;
+    }
   };
 
   // ---------- the first seconds: inside the rock, seen side-on, as if the stone were cut through ----------
@@ -1536,10 +1631,12 @@
     get intro() { return intro.on; },
     stones: { g: FORM.g, dist: FORM.dist },   // for the water below (sea-code.js), which draws the part of them that stands in it
     get stone() { return stoneDrawn; },   // "" until the textured stones are on the canvas (the opening, in index.html, waits for it)
-    seek(t) { intro.on = true; intro.hold = true; intro.t = t; },   // for checking the close-up frame by frame
-    replay() { intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
-    get shown() { return SAK ? SHOW.value : 1; },   // how far the tree has faded in
-    get here() { return SAK ? sakIn.bark && SHOW.value === 1 : true; },   // the tree has arrived (the smoke test waits for it)
+    seek(t) { if (SAK) { GROW.hold = true; GROW.t = Math.min(t, GROW.secs); return; } intro.on = true; intro.hold = true; intro.t = t; },   // for checking the close-up frame by frame
+    replay() { if (SAK) { GROW.hold = false; if (GROW.on) GROW.t = GROW.leaves.value = GROW.petals.value = 0; return; } intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
+    get here() { return SAK ? sakIn.bark && SHOW.value === 1 && GROW.t === GROW.secs : true; },   // the tree has arrived and is grown (the smoke test waits for it)
+    get growth() { return { wood: GROW.bark.value / GROW.wood, leaves: GROW.leaves.value, flowers: GROW.petals.value }; },   // for the smoke test: the wood is whole from 1 on
+    get fallen() { return fallen.map((f) => ({ at: f.at.toArray(), afloat: f.afloat })); },   // the leaves on their way down and on the sea (also for the smoke test)
+    shed() { nextFall = 0; },
     get parts() { return Object.keys(sakIn).filter((k) => sakIn[k]); },   // of the wood, the leaves and the flowers, those in the picture (also for the smoke test)
     metrics(o) { setTM(o); },
     preview(o) { preview(o); },
@@ -1592,8 +1689,7 @@
       } else { camera.position.set(EXPLORE.x, EXPLORE.h, -EXPLORE.z); camera.rotation.set(-EXPLORE.tilt, EXPLORE.turn, 0, "YXZ"); UR.uTilt.value.set(Math.cos(EXPLORE.tilt), Math.sin(EXPLORE.tilt)); }   // where the visitor has walked to (explore.js)
       if (jun) stepJuniper(UG.uT.value);
       if (sakIn.bark && o.opening === "tree") {
-        SHOW.value = Math.min(1, SHOW.value + Math.min(o.dt, .1) / 1.4);
-        sakDt = o.dt; stepSakura(UG.uT.value);
+        stepGrow(); sakDt = o.dt; stepSakura(UG.uT.value); stepFall(o);
       }
       if (real) { const k = clamp(cur.G, 0, 1); RU.uGrow.value = k * 1.12; RU.uGL.value.set(...[0, 1, 2].map((i) => mix(.8, 1, clamp((cur.gp[i] || 0) / 1.2, 0, 1))));
         real.scale.setScalar(1.5 * mix(.3, 1, smooth(cur.G / 1.1))); for (const c of tree.children) c.visible = false; }
