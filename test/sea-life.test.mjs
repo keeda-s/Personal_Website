@@ -2,7 +2,7 @@
 // The same sea every run: the page's own random numbers are replaced by a fixed sequence.
 import { test } from "./sea-part.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 
 // The stones as the page has them: world.js's own distance to their surface, cut out of it and run here (it needs no
 // browser up to the point where the model's triangles are made).
@@ -18,7 +18,7 @@ function stoneDist() {
 }
 let DIST = null;
 
-function sea(seed, query = "deep", real = false) {
+function sea(seed, query = "deep", real = false, card = (g) => g) {
   let s = seed >>> 0;
   const random = Math.random;
   Math.random = () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296;
@@ -28,7 +28,7 @@ function sea(seed, query = "deep", real = false) {
   new Function("window", "document", "EXPLORE", "setTimeout", readFileSync(new URL("../public/island/sea-life.js", import.meta.url), "utf8"))(window, { readyState: "loading" }, window.EXPLORE, () => 0);
   const SL = window.SEALIFE;
   if (real) SL.map.wall(DIST || (DIST = stoneDist()));          // the true stones, before anything is grown on them
-  SL.init(gl, { HZ: 0.5911, F: 2.2, A: 1928 / 1072, small: false, params: new URLSearchParams(query), fear: () => [0, 0], ring() {} });
+  SL.init(card(gl), { HZ: 0.5911, F: 2.2, A: 1928 / 1072, small: false, params: new URLSearchParams(query), fear: () => [0, 0], ring() {} });
   SL.rush();
   return { SL, window, done: () => (Math.random = random) };
 }
@@ -979,4 +979,60 @@ test("a tap elsewhere while the mouse lies over the sea draws the batfish for fi
   steps(SL, 59, 66);
   assert.ok(!D.hand && D.pals.every((f) => !f.hand), "and when its five seconds are over there is no hand");
   done();
+});
+
+// keeda, 29 Dec (7:13 AM Perth), on the photo batfish: "They look great". So the shoal's other fish get photographs the
+// same way. As with the batfish there is no picture here: the shells, the room each fish is given, and the loader
+// against a stand-in graphics card are what is checked.
+test("each of the shoal's fish has a photograph: shells that map the whole picture, inside the room that fish is given, and a picture file that is there", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const D = SL.debug(), names = Object.keys(D.PHOTOS);
+  assert.deepEqual(names.sort(), ["anthias", "banner", "barracuda", "butterfly", "chromis", "clown", "damsel", "fusilier", "parrot", "pilot", "tang"], "every drawn kind of fish but the batfish, which has its own");
+  for (const k of names) {
+    const P = D.PHOTOS[k], g = D.photoMesh(k), half = g.n / 2;
+    assert.ok(existsSync(new URL("../public/island/" + P.src, import.meta.url)), `${k}: ${P.src} is in the site`);
+    assert.ok(g.n > 200 && g.n < 800, `${k}: a light mesh (${g.n} points)`);
+    let lo = [9, 9], hi = [-9, -9], thick = 0, low = 0, high = 0, long = 0;
+    for (let q = 0; q < g.n; q++) {
+      const u = g.c[q * 4] / 255, v = g.c[q * 4 + 1] / 255; lo = [Math.min(lo[0], u), Math.min(lo[1], v)]; hi = [Math.max(hi[0], u), Math.max(hi[1], v)];
+      assert.ok(Math.abs(g.f[q * 8] - u) < 0.003, `${k}: along the fish is across the picture, nose at its left edge`);
+      assert.equal(Math.sign(g.f[q * 8 + 1]), q < half ? -1 : 1, `${k}: one shell for each flank`);
+      thick = Math.max(thick, Math.abs(g.f[q * 8 + 1])); low = Math.min(low, g.f[q * 8 + 2]); high = Math.max(high, g.f[q * 8 + 2]); long = Math.max(long, g.f[q * 8]);
+    }
+    assert.deepEqual([lo, hi], [[0, 0], [1, 1]], `${k}: each shell shows the whole picture`);
+    assert.ok(Math.abs((high - low) - P.h / P.w) < 0.003, `${k}: the picture is not stretched`);
+    assert.ok(thick > 0.01 && thick < 0.12, `${k}: flat from side to side, as the fish is (${thick.toFixed(3)})`);
+    assert.ok(-low <= D.kinds[k].below && long <= 1, `${k}: inside the room it is given when it swims (${(-low).toFixed(3)} below its middle, ${D.kinds[k].below} kept)`);
+    assert.ok(!D.meshes[k + "Photo"] && D.meshes[k].verts > 100, `${k}: with no picture, the drawn fish swims`);
+  }
+  assert.deepEqual(D.photos, [], "no picture here, so none in use");
+  // the deep sea keeps its drawn fish and the room they had
+  const deep = sea(1, "deep"); deep.done();
+  for (const k of names) { const m = deep.SL.debug().kinds[k].mesh; assert.equal(deep.SL.debug().kinds[k].below, Math.max(1.1 * m.h, m.h + 0.7 * m.dorsal, m.tail), `${k}: the deep sea's room is as it was`); }
+});
+
+// Review of PR 190 (nit): a picture the card refuses must not be drawn, and the page's other layers must find the
+// unpacking flags and the active texture unit as they left them, whether the upload throws or fails quietly.
+test("a fish's picture the graphics card refuses is not used, and the card is left as it was found", () => {
+  for (const [how, fails] of [["goes well", false], ["throws", true], ["fails without throwing", true]]) {
+    const state = { flip: 11, pre: 22, unit: 33 }, made = [], gone = [];
+    let err = 0;
+    const card = (g) => new Proxy(g, { get: (t, k) => ({
+      NO_ERROR: 0, UNPACK_FLIP_Y_WEBGL: "flip", UNPACK_PREMULTIPLY_ALPHA_WEBGL: "pre", ACTIVE_TEXTURE: "unit", TEXTURE7: 7,
+      getParameter: (name) => state[name], pixelStorei: (name, v) => { state[name] = v; }, activeTexture: (u) => { state.unit = u; },
+      createTexture: () => { const tx = { n: made.length }; made.push(tx); return tx; }, deleteTexture: (tx) => gone.push(tx),
+      texImage2D: () => { if (how === "throws") throw new Error("not a picture"); if (fails) err = 1285; },
+      getError: () => { const e = err; err = 0; return e; }, isContextLost: () => false,
+    }[k] ?? t[k]) });
+    const { SL, done } = sea(1, "shoal", false, card); done();
+    const asked = [];
+    SL.debug().photo("tang", "sea-tang.webp", function Picture() { asked.push(this); });
+    const img = asked[0];
+    assert.equal(img.src, "sea-tang.webp", "the picture is asked for");
+    err = 1281;      // an older error, not this upload's
+    img.onload();
+    assert.deepEqual(state, { flip: 11, pre: 22, unit: 33 }, `upload ${how}: flags and active unit are as they were`);
+    assert.deepEqual(SL.debug().photos, fails ? [] : ["tang"], `upload ${how}: the picture is ${fails ? "not " : ""}in use`);
+    assert.equal(gone.length, fails ? 1 : 0, `upload ${how}: ${fails ? "the refused texture is given back" : "the texture is kept"}`);
+  }
 });
