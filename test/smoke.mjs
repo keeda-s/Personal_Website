@@ -588,7 +588,7 @@ async function clockCard(page) {
   await page.keyboard.press("Tab")
   await page.waitForTimeout(500)
   const inside = await page.evaluate(() => ({ button: document.activeElement.id, open: document.querySelector("#moonCard.open") !== null }))
-  if (!inside.open || !["exactLoc", "seeMoon", "seeSun"].includes(inside.button)) return `Tab does not reach the moon card's button while it is open (${JSON.stringify(inside)})`
+  if (!inside.open || !["surfOpen", "exactLoc", "seeMoon", "seeSun"].includes(inside.button)) return `Tab does not reach the moon card's button while it is open (${JSON.stringify(inside)})`
   await page.keyboard.press("Escape")
   const left = await page.waitForFunction(() => document.activeElement.id === "localTime" && document.getElementById("moonCard").inert && !document.querySelector("#moonCard.open"), null, { timeout: 10_000 }).catch(() => null)
   if (!left) return "Escape does not close the moon's card and go back to the clock"
@@ -602,6 +602,28 @@ async function clockCard(page) {
   await page.evaluate(() => document.getElementById("scene").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 76, pointerType: "touch", clientX: 5, clientY: innerHeight / 2 })))
   await page.evaluate(() => document.getElementById("scene").dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 76, pointerType: "touch", clientX: 5, clientY: innerHeight / 2 })))
   if (!(await page.waitForFunction(() => !document.getElementById("moonCard").classList.contains("open"), null, { timeout: 10_000 }).catch(() => null))) return "the moon's card stays open after a tap elsewhere"
+}
+
+// The week's surf, on a sea put there by the test: three charts on the screen, an hour chosen by keyboard, Escape back to the clock.
+async function surfWeek(page) {
+  await page.evaluate(() => {
+    const time = Array.from({ length: 216 }, (_, i) => Math.floor(Date.now() / 3600000) * 3600 + (i - 47) * 3600), of = (f) => time.map((_, i) => f(i))
+    const waves = { time, swell_wave_height: of((i) => 2 + Math.sin(i / 20)), swell_wave_period: of(() => 13), swell_wave_direction: of(() => 230), sea_level_height_msl: of((i) => Math.sin(i / 4)) }
+    const wind = { time, wind_speed_10m: of((i) => 20 + 9 * Math.sin(i / 9)), wind_direction_10m: of(() => 95), wind_gusts_10m: of(() => 40) }
+    window.SURF.open(window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()), window.SURF.spotFor({ name: "Perth", lat: 0, lon: 0 }), document.getElementById("localTime"))
+  })
+  await page.waitForTimeout(700)
+  const look = () => page.evaluate(() => {
+    const box = document.querySelector("#surf.open .surf-box")?.getBoundingClientRect(), plot = document.getElementById("surfPlot")
+    return { seen: !!box && box.top >= 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, charts: [...plot.querySelectorAll(".t")].map((t) => t.textContent).join(), days: document.querySelectorAll(".surf-days b").length, broken: /NaN|undefined/.test(document.getElementById("surf").innerHTML), says: plot.getAttribute("aria-valuetext") }
+  })
+  const first = await look()
+  if (!first.seen || first.broken || first.days !== 7 || !/^Swell.*Wind.*Tide/.test(first.charts) || !/offshore/.test(first.says)) return `the surf forecast is not whole on screen (${JSON.stringify(first)})`
+  await page.focus("#surfPlot")
+  await page.keyboard.press("PageDown")
+  if ((await look()).says === first.says) return "the surf forecast's hour does not follow the keyboard"
+  await page.keyboard.press("Escape")
+  if (await page.evaluate(() => document.querySelector("#surf.open") !== null || document.activeElement.id !== "localTime")) return "Escape does not close the surf forecast and go back to the clock"
 }
 
 // The painting is a picture from the front, so a flick of any speed, any way, may only lean it: what is asked for and what
@@ -760,6 +782,7 @@ try {
       if (path === CODED_SEA && at.paintings) problem(`${where}: the painted sea is downloaded though it is not shown`)
       if (path === PAINTED_SEA && (!at.paintings || (await page.evaluate(() => window.SEACODE?.on)))) problem(`${where}: the painted sea is not the one shown`)
       if (path === CODED_SEA) await clockCard(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
+      if (path === CODED_SEA) await surfWeek(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === CODED_SEA) await touchTree(page).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === CODED_SEA) await walkAround(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
       if (path === PAINTED_SEA) await flickPainting(page, viewport).catch(firstLine).then((wrong) => wrong && problem(`${where}: ${wrong}`))
