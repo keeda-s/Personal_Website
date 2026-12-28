@@ -18,7 +18,7 @@ function stoneDist() {
 }
 let DIST = null;
 
-function sea(seed, query = "", real = false) {
+function sea(seed, query = "deep", real = false) {
   let s = seed >>> 0;
   const random = Math.random;
   Math.random = () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296;
@@ -76,7 +76,7 @@ test("no part of a fish goes into the sand, on the flat or swimming up the drop-
 });
 
 test("the manta ray finishes being cleaned and leaves, in calm water", () => {
-  const { SL, done } = sea(3, "manta");
+  const { SL, done } = sea(3, "deep&manta");
   const states = [];
   for (let now = 0.05; now < 400; now += 0.05) {
     SL.step(0.05, now, { night: 0, storm: 0, busy: false, whale: null, threats: [] });
@@ -159,7 +159,7 @@ for (const [real, seed, queries] of [[true, 5, ["", "turtle", "manta"]], [false,
 }
 
 test("dolphins go through between the stones, one behind the other; the whale shark goes right round the island", () => {
-  const { SL, done } = sea(2, "dolphins=gap");
+  const { SL, done } = sea(2, "deep&dolphins=gap");
   const pod = [0, 1, 2].map(() => ({ vx: 1, vz: 0 }));
   SL.spawn("dolphins", pod, false);
   const through = new Set();
@@ -172,7 +172,7 @@ test("dolphins go through between the stones, one behind the other; the whale sh
   assert.equal(through.size, 3, "every one of the pod went through");
   assert.equal(pod.length, 0, "and they went on their way");
   // the pod's other way, round the outside, keeps off the stones too
-  const { SL: S2, done: done2 } = sea(4, "dolphins=round");
+  const { SL: S2, done: done2 } = sea(4, "deep&dolphins=round");
   for (let run = 0; run < 6; run++) {
     const round = [0, 1, 2, 3].map(() => ({ vx: 1, vz: 0 })); S2.spawn("dolphins", round, false);
     for (let t = 0; t < 120; t += 0.05) for (const d of round) if (S2.drive(d, 0.05)) assert.ok(!inStone(S2, { x: d.x, y: -0.3, z: d.z }, -0.2), `a dolphin going round touches a stone at ${d.x.toFixed(2)}, ${d.z.toFixed(2)}`);
@@ -192,7 +192,7 @@ test("dolphins go through between the stones, one behind the other; the whale sh
 // and tail) must not reach them, or a resting ray hovers (review of PR 130). Their height follows the old rule
 // exactly: towards the sand under their middle before the step, 0.012 over it at rest and 0.082 gliding, at most 0.06 a second.
 test("without ?shoal a ray rests on the sand and glides just over it, by the rule it always had", () => {
-  const { SL, done } = sea(3, "", true);
+  const { SL, done } = sea(3, "deep", true);
   const rays = SL.debug().rays, was = rays.map((r) => ({ y: r.y }));
   assert.ok(rays.length > 0, "there are rays on the sandbar");
   let rest = 0, glide = 0;
@@ -211,10 +211,12 @@ test("without ?shoal a ray rests on the sand and glides just over it, by the rul
   assert.ok(rest > 500 && glide > 100, `rays were seen resting (${rest}) and gliding (${glide})`);
 });
 
-// ---------- the shoal (?shoal): an experiment beside the sea above ----------
-test("without ?shoal the sea is the one above; with it the stones stand on a shoal whose edge falls into water with no bottom", () => {
-  { const { SL, done } = sea(1); done(); assert.equal(SL.map.shoal, false); assert.ok(SL.map.floor(0, 0) < -4.5 && SL.map.floor(0, 0) > -8); }
-  const { SL, done } = sea(1, "shoal"); done();
+// ---------- the shoal: the sea a visitor gets since issue 164; the sea above is behind ?deep ----------
+test("with no word in the address the stones stand on a shoal whose edge falls into water with no bottom; ?deep gives the sea above", () => {
+  { const { SL, done } = sea(1, "deep"); done(); assert.equal(SL.map.shoal, false, "?deep is the deep sand sea"); assert.ok(SL.map.floor(0, 0) < -4.5 && SL.map.floor(0, 0) > -8); }
+  { const { SL, done } = sea(1, "shoal"); done(); assert.equal(SL.map.shoal, true, "?shoal, the experiment's old link, is still the shoal"); }
+  { const { SL, done } = sea(1, "deep&shoal"); done(); assert.equal(SL.map.shoal, true, "asked for both, it is the shoal"); }
+  const { SL, done } = sea(1, ""); done();
   assert.ok(SL.map.floor(-0.2, 6) > -1.9, `with ?shoal the sand in front of the stones is under 2 down, not ${SL.map.floor(-0.2, 6).toFixed(2)}`);
   assert.ok(SL.map.floor(0, -12) < -55, `and far out there is no bottom, not sand at ${SL.map.floor(0, -12).toFixed(2)}`);
   assert.equal(SL.map.shoal, true, "the map says it is the shoal");
@@ -309,8 +311,8 @@ test("thresher sharks come up out of the deep to the shoal's edge, go round off 
 // ---------- more animals, and animals that mind the visitor (issue 154) ----------
 const STILL = { night: 0, storm: 0, busy: false, whale: null, threats: [] };
 
-test("in the sea as it is live, thresher sharks come in from the open sea, go round the blue water off the drop-off and leave again", () => {
-  const { SL, done } = sea(7, "thresher", true);
+test("in the deep sand sea (?deep), thresher sharks come in from the open sea, go round the blue water off the drop-off and leave again", () => {
+  const { SL, done } = sea(7, "deep&thresher", true);
   const BLUE = [-8.7, 14.6];
   let seen = 0, round = 0, gone = 0, far = 0;
   for (let now = 0.05; now < 700 && !gone; now += 0.05) {
@@ -331,7 +333,7 @@ test("in the sea as it is live, thresher sharks come in from the open sea, go ro
 });
 
 test("batfish keep to themselves until the visitor dives; then they come over, hang in front of the mask and follow; they go home when the visitor leaves", () => {
-  for (const query of ["", "shoal"]) {
+  for (const query of ["deep", "shoal"]) {
     const { SL, window, done } = sea(9, query, true);
     const tree = [-3.9, 9.7], foot = (f) => Math.max(SL.map.floor(f.x, f.z), SL.map.floor(f.x + f.hx * f.len * 0.5, f.z + f.hz * f.len * 0.5), SL.map.floor(f.x - f.hx * f.len * 0.5, f.z - f.hz * f.len * 0.5));
     const eyeAt = (x, z, h) => Object.assign(window.EXPLORE, { x, z, h });
@@ -369,7 +371,7 @@ test("batfish keep to themselves until the visitor dives; then they come over, h
 });
 
 test("wherever round the island the visitor dives, the batfish are at the mask within seven seconds, round the stones and over the sand", () => {
-  for (const query of ["", "shoal"]) {
+  for (const query of ["deep", "shoal"]) {
     const { SL, window, done } = sea(9, query, true), who = query || "live";
     const tree = [-3.9, 9.7], foot = (f) => Math.max(SL.map.floor(f.x, f.z), SL.map.floor(f.x + f.hx * f.len * 0.5, f.z + f.hz * f.len * 0.5), SL.map.floor(f.x - f.hx * f.len * 0.5, f.z - f.hz * f.len * 0.5));
     const run = (from, to) => { for (let now = from + 0.05; now < to; now += 0.05) { SL.step(0.05, now, STILL); for (const f of SL.debug().pals) {
@@ -400,7 +402,7 @@ test("wherever round the island the visitor dives, the batfish are at the mask w
 // those come or where they go: on main, before them (commit 38fb159), this seed's turtle first appeared 55.4 s in,
 // bound for the coral head at (-3.62, 8.20), and the manta ray 250.35 s in at (-13.48, 11.05).
 test("the live sea's newer animals leave the older ones' dice alone: the same turtle and manta ray come at the same moments as before", () => {
-  const { SL, window, done } = sea(9, "");
+  const { SL, window, done } = sea(9, "deep");
   let turtle = null, manta = null;
   for (let now = 0.05; now < 300 && !manta; now += 0.05) {
     if (now > 20) Object.assign(window.EXPLORE, { h: now % 40 < 20 ? -1.2 : 1 });      // the visitor dives now and then: batfish and clownfish react
@@ -415,7 +417,7 @@ test("the live sea's newer animals leave the older ones' dice alone: the same tu
 });
 
 test("a clownfish does not hide from the visitor: it dashes out from its anemone at them and back; left alone it stays home", () => {
-  for (const query of ["", "shoal"]) {
+  for (const query of ["deep", "shoal"]) {
     const { SL, window, done } = sea(4, query, true);
     const clowns = SL.debug().locals.filter((f) => f.kind === "clown");
     assert.ok(SL.debug().spots.length === 3 && clowns.length === 6, `${query || "live"}: three anemones, two clownfish each`);
