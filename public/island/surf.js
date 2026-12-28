@@ -41,18 +41,21 @@
     return out;
   }
   const nearest = (hours, t) => hours.reduce((best, x) => (!best || Math.abs(x.t - t) < Math.abs(best.t - t) ? x : best), null);
-  // The next high or low water: a parabola through the turning hour and its two neighbours gives its time to within minutes. The hour
-  // now running counts too, as its turn may be still to come. Without every hour from here to the turn there is no answer.
+  // The next high or low water: where the level really reverses, between the nearest different readings on either side. One turning
+  // hour gives its time by a parabola, to within minutes; two or three equal ones, by their middle; more say too little. The hours now
+  // running count too, as their turn may be still to come. Without every hour from here to past the turn there is no answer.
   function nextTurn(hours, now) {
+    const level = (k) => (hours[k] ? hours[k].tide ?? null : null), joined = (k) => level(k) != null && level(k + 1) != null && hours[k + 1].t - hours[k].t === HOUR;
     let i = -1; hours.forEach((x, k) => { if (x.t <= now) i = k; });
-    if (i < 1) return null;
-    for (let j = i; j < hours.length - 1; j++) {
-      const [x, y, z] = [hours[j - 1], hours[j], hours[j + 1]], a = x.tide, b = y.tide, c = z.tide;
-      if (a == null || b == null || c == null || y.t - x.t !== HOUR || z.t - y.t !== HOUR) return null;
-      const high = b >= a && b > c, low = b <= a && b < c; if (!high && !low) continue;
-      const next = y.t + .5 * (a - c) / (a - 2 * b + c) * HOUR; if (next > now) return { rising: high, next };
+    if (i < 0) return null;
+    while (joined(i - 1) && level(i - 1) === level(i)) i--;
+    for (let end; ; i = end + 1) {
+      end = i; while (joined(end) && level(end + 1) === level(i)) end++;
+      if (!joined(i - 1) || !joined(end)) return null;
+      const a = level(i - 1), b = level(i), c = level(end + 1); if ((b > a) !== (b > c)) continue;
+      const next = end > i ? (hours[i].t + hours[end].t) / 2 : hours[i].t + .5 * (a - c) / (a - 2 * b + c) * HOUR;
+      if (next > now) return end - i > 2 ? null : { rising: b > a, next };
     }
-    return null;
   }
   async function load(spot) {
     const key = `island-surf:${spot.lat.toFixed(2)},${spot.lon.toFixed(2)}`, now = Date.now();

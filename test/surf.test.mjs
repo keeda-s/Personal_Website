@@ -54,6 +54,18 @@ test("a tide that stops, or has a gap before its turn, gives no turn", () => {
   assert.equal(at(read(tideOf((i) => (i === 12 ? null : Math.cos((i - 14.7) / 12 * 2 * Math.PI))), null, 0), ms(10)).tide, undefined)
 })
 
+test("equal readings are a turn only when the level comes back from them", () => {
+  const tide = (levels, h) => at(read(tideOf((i) => levels[i - 9] ?? null), null, 0), ms(h)).tide
+  // levels from 9:00 on, asked at 10:05
+  for (const slope of [[.21, .2, .2, .19], [.19, .2, .2, .21], [.22, .21, .2, .2, .2, .19], [.2, .2, .2, .2]]) assert.equal(tide(slope, 10.08), undefined, slope.join())
+  assert.deepEqual(tide([.18, .19, .2, .2, .19], 10.08), { rising: true, next: ms(11.5) })
+  assert.deepEqual(tide([.22, .21, .2, .2, .21], 10.08), { rising: false, next: ms(11.5) })
+  assert.deepEqual(tide([.19, .2, .2, .2, .19], 10.08), { rising: true, next: ms(11) })
+  assert.equal(tide([.19, .2, .2, .2, .2, .19], 10.08), undefined)
+  // the flat top's middle is past: the next turn is the low after it
+  assert.deepEqual(tide([.19, .2, .2, .18, .17, .17, .18], 10.6), { rising: false, next: ms(13.5) })
+})
+
 test("what a service leaves out stays out: no wind, no swell, no direction, no made-up zero", () => {
   const sea = read(marine({ swell_wave_height: times.map(() => null) }), null, ms(10))
   assert.equal(at(sea, ms(10)).swell, undefined)
