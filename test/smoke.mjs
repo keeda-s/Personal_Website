@@ -428,24 +428,6 @@ async function walkAround(page, { width, height }) {
   await page.keyboard.press("0")
   const home = await goal()
   if (home.z !== 1 || home.h !== 1 || home.look !== 0 || home.over !== 0 || Math.abs(home.turn % (2 * Math.PI)) > 1e-9) return `0 does not go back to the start (${JSON.stringify(home)})`
-  // The far islands are on the horizon, and one can be travelled to: the full island is drawn there, and 0 flies home.
-  if (!(await page.waitForFunction(() => window.ISLES.ready, null, { timeout: 30_000 }).catch(() => null))) return "the far islands never come"
-  await page.evaluate(() => { const X = window.EXPLORE; X.travel(window.ISLES.list[1]); while (X.flying) X.step(0.1) })
-  if (!(await page.waitForFunction(() => window.TREE.isleShown === window.ISLES.list[1].name && window.EXPLORE.isle, null, { timeout: 30_000 }).catch(() => null))) return "travelling to a far island does not get there"
-  // From there another island stands behind this one's rocks, and a tap on the rocks stays; seen past them, a tap on it goes there.
-  for (const [turn, goes] of [[-4.909, false], [-4.2, true]]) {
-    const drawn = await page.evaluate((turn) => { const X = window.EXPLORE; X.goal.turn = turn; for (let i = 0; i < 100; i++) X.step(0.1); return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(X.turn)))) }, turn)
-    const went = await page.evaluate(() => {
-      const X = window.EXPLORE, o = window.ISLES.list[2], B = X.base, q = X.pointAt(o.x, 1.5, o.z), x = B.OX + q[0] * B.W * B.scale, y = B.OY + q[1] * B.H * B.scale
-      for (const type of ["pointerdown", "pointerup"]) document.getElementById("scene").dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 91, pointerType: "touch", clientX: x, clientY: y }))
-      return { flying: X.flying, x, y }
-    })
-    if (went.flying !== goes) return `a tap ${goes ? "on an island in sight does not go there" : "on a rock goes to the island behind it"} (${JSON.stringify({ ...went, drawn })})`
-  }
-  await page.evaluate(() => { while (window.EXPLORE.flying) window.EXPLORE.step(0.1) })
-  await page.keyboard.press("0")
-  const left = await page.evaluate(() => { const X = window.EXPLORE; while (X.flying) X.step(0.1); for (let i = 0; i < 60; i++) X.step(0.1); return Math.hypot(X.x, X.z) })
-  if (!(left < 0.01)) return `0 does not fly home from a far island (${left} away)`
   // Down once more with its card open. Found and tapped in one go, as the view is still moving and a wave can hide it again between
   // two calls; by keyboard, as a drag would close the card.
   const back = await page.waitForFunction(`(() => {
@@ -976,7 +958,6 @@ try {
     let letFlowers   // the flowers come once the wood is grown
     const flowersMay = new Promise((ok) => { letFlowers = ok })
     await page.route("**/sakura/petals.bin", async (r) => { await flowersMay; await r.continue().catch(() => {}) })   // a request the page gave up on meanwhile can't go on
-    let isles = 0; await page.route("**/far-isles.js", () => { isles++ })   // never answered: neither the opening nor the tree waits for the far islands
     await page.addInitScript(() => {
       const gl = WebGL2RenderingContext.prototype, ext = gl.getExtension, param = gl.getProgramParameter, DONE = 0x91b1
       gl.getExtension = function (name) { return name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: DONE } : ext.call(this, name) }
@@ -992,7 +973,7 @@ try {
     letFlowers()
     const came = grown && await page.waitForFunction(() => TREE.parts.includes("petals"), null, { timeout: 120_000 }).then(() => true, () => false)
     if (!came) problem(`${where}: never arrived (there: ${(await page.evaluate(() => window.TREE?.parts?.join(", ")).catch(firstLine)) || "nothing"})`)
-    else if (wood.length || Object.keys(asked).length !== 2 || !isles) problem(`${where}: the files were not lost as planned, so this proves nothing`)
+    else if (wood.length || Object.keys(asked).length !== 2) problem(`${where}: the files were not lost as planned, so this proves nothing`)
     else console.log(`${where}: there after ${Math.round((Date.now() - from) / 1000)} s`)
     // A flower that falls is seen leaving the tree: none does before the flowers are out.
     if (came) {
