@@ -955,3 +955,28 @@ test("the batfish's photograph: two shells that map the whole picture once each,
   assert.deepEqual(D.photos, [], "no picture here, so none in use");
   assert.ok(D.meshes.bat.verts > 700 && !D.meshes.batPhoto, "and the drawn batfish is the one that swims");
 });
+
+// Review of PR 188 (verify pass): with a mouse lying over the sea, a finger tap on open water elsewhere took over the
+// mouse's endless lifetime, and the batfish stayed at the lifted finger for good. Mouse and tap are kept apart now.
+test("a tap elsewhere while the mouse lies over the sea draws the batfish for five seconds; then they are back at the mouse, with no word from it", () => {
+  const { SL, window, done } = sea(9, "shoal", true), D = SL.debug();
+  steps(SL, 0, 15);
+  const at = eyes(window, 0, 0, -1.2); steps(SL, 15, 25);
+  const off = (px, py) => D.pals.map((f) => { const p = at(f); return p ? Math.hypot(p[0] - px, p[1] - py) : 9999; }), txt = (a) => a.map((d) => d.toFixed(0));
+  SL.hand(940, 300, TOUCH.screen); steps(SL, 25, 35);                               // the mouse: one move, then still
+  assert.ok(off(940, 300).every((d) => d < 110), `the batfish are at the mouse (${txt(off(940, 300))} px off)`);
+  assert.equal(SL.touch(240, 250, TOUCH.screen, 26), null, "a finger taps open water on the other side");
+  steps(SL, 35, 39.5);
+  assert.deepEqual([D.hand.px, D.hand.py], [240, 250], "for now the tap is the hand");
+  assert.ok(off(240, 250).every((d) => d < 130), `and the batfish have come to it (${txt(off(240, 250))} px off)`);
+  steps(SL, 39.5, 45);                                                               // ten seconds after the finger lifted
+  assert.deepEqual([D.hand.px, D.hand.py], [940, 300], "ten seconds on, the hand is the mouse again, which never moved");
+  steps(SL, 45, 55);                                                                 // twenty
+  assert.ok(off(940, 300).every((d) => d < 110) && off(240, 250).every((d) => d > 300), `and the batfish are back with it (${txt(off(940, 300))} px off)`);
+  // the same tap after the mouse has left: five seconds, and then no hand at all
+  SL.hand(); SL.touch(240, 250, TOUCH.screen, 26); steps(SL, 55, 59);
+  assert.ok(D.hand && D.pals.every((f) => f.hand), "the mouse gone, a tap still draws them");
+  steps(SL, 59, 66);
+  assert.ok(!D.hand && D.pals.every((f) => !f.hand), "and when its five seconds are over there is no hand");
+  done();
+});

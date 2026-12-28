@@ -1649,11 +1649,15 @@ void main(){
   // that lies still over the sea is still a hand held out, for as long as it lies there. A tap on open water under
   // the sea counts as a hand held out there for five seconds (SL.touch). Only the batfish answer, and only under
   // water once they have come over.
-  SL.hand = function (px, py, toScreen) { hand = px === undefined || px === null ? null : { px, py, toScreen, until: Infinity }; };
+  SL.hand = function (px, py, toScreen) { hover = px === undefined || px === null ? null : { px, py, toScreen }; };
+  // The two are kept apart, the mouse that lies over the sea and the tap with its five seconds, and which of them is
+  // the hand is asked at each step: a tap takes over while it lasts and then the mouse, if it is still there, is the
+  // hand again. Neither can take the other's lifetime.
+  const handNow = (now) => (tapped && now <= tapped.until ? tapped : hover);
   // where in the water the hand is, `ahead` in front of the visitor (who looks along dx, dz): the place whose picture
   // on the screen is under the pointer, no further aside than the batfish would swim; null if there is no hand
   function handAt(diver, dx, dz, ahead, now) {
-    const E = window.EXPLORE; if (!hand || now > hand.until || !E || !E.pointAt) return null;
+    const E = window.EXPLORE, hand = handNow(now); if (!hand || !E || !E.pointAt) return null;
     const B = [diver.x + dx * ahead, diver.y, diver.z + dz * ahead], S = (x, y, z) => { const p = E.pointAt(x, y, z); return p && hand.toScreen(p[0], p[1]); };
     // the picture is not quite even across the screen, so: three steps, each from where the last one came to
     let a = 0, b = 0;
@@ -1683,7 +1687,7 @@ void main(){
     }
     hits.sort((a, b) => a.b - b.b);
     const best = hits.find((h) => clearSight(E, h.o));                              // the nearest one that no stone hides
-    if (!best) { if (E.h < -0.25) hand = { px, py, toScreen, until: hand && hand.until === Infinity ? Infinity : now + 5 }; return null; }      // open water, under the sea: a hand held out there
+    if (!best) { if (E.h < -0.25) tapped = { px, py, toScreen, until: now + 5 }; return null; }      // open water, under the sea: a hand held out there
     const o = best.o, kind = best.kind;
     if (kind === "reef") { for (const f of locals) if (f.h === o.h && !f.roam) { f.fearAt = now + (f === o ? 0 : 0.15); f.fearUntil = now + 3.5; } if (o.roam && o.until) o.until = now; }      // the whole head's fish are gone into the coral; a parrotfish moves on
     else if (kind === "clown") { for (const f of locals) if (f.h === o.h) { f.fearAt = now; f.fearUntil = now + 1.1; f.tease = now + 9; } }      // into the anemone, and then out at you
@@ -1694,7 +1698,7 @@ void main(){
     else o.spur = now + (kind === "manta" ? 3 : 2);
     return { kind, x: o.x, y: o.y, z: o.z };
   };
-  let eyeWas = null, eyeSpeed = 0, hand = null;      // the visitor: where their eye was a step ago, how fast it moves; where their pointer is (SL.hand)
+  let eyeWas = null, eyeSpeed = 0, hover = null, tapped = null;      // the visitor: where their eye was a step ago, how fast it moves; where their pointer is (SL.hand)
   let scared = null;                                  // tests: a ring on the water here, as the page's ctx.fear would tell of one
-  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, batPhotoMesh, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return hand; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
+  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, batPhotoMesh, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return handNow(clockNow); }, get hover() { return hover; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();
