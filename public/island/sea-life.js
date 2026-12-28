@@ -42,10 +42,11 @@
   //   behind          a seagrass meadow on a bank that rises out of the drop-off
   // The visitor walks a circle of about 10.5 round the tree (x -3.9, z 9.7; explore.js) looking in, so whatever is meant
   // to be seen lies inside that: nothing of note beyond the tall stone on the right, where the circle all but touches it.
-  // An experiment, switched on with ?shoal (without it the sea is as above): the stones stand on a shoal, a table of
+  // The sea since 28 Dec (with ?deep the sea is as above): the stones stand on a shoal, a table of
   // reef whose top lies just under the surface, crowded with coral, its sand plain to see through the water. All round,
   // its edge falls away as a wall into blue water with no bottom to be seen, and out of that the thresher sharks come up.
-  const SHOAL = new URLSearchParams((window.location || {}).search || "").has("shoal");
+  // ?shoal, from when it was an experiment, still says the shoal.
+  const ASKED = new URLSearchParams((window.location || {}).search || ""), SHOAL = ASKED.has("shoal") || !ASKED.has("deep");
   const ISLE = { x: -0.6, z: 9.8 }, BAR = { x: 2.6, z: 3.6 }, GARDEN = { x: -4.3, z: 4.5 }, BLUE = SHOAL ? { x: -12.6, z: 15.8 } : { x: -8.7, z: 14.6 }, MEADOW = { x: 1.2, z: 15.4 }, OUT = { x: -13.5, z: 9.5 };
   // how far out over the drop-off: it runs behind the island and down its left side, swinging away from the front
   const edge = (x, z) => { const a = z - ISLE.z, b = -0.89 * (x - ISLE.x) + 0.45 * a - 2; return 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + 1)); };
