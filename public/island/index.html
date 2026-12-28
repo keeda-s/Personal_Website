@@ -2781,8 +2781,10 @@ addEventListener("pointermove", (e) => {
   if (e.pointerType !== "touch") limbMouse = e;
   if (limbTap && !tapStill(limbTap, e)) limbTap = null;
   if (seaTap && !tapStill(seaTap, e)) seaTap = null;
+  // a mouse over the sea is the visitor's hand to the batfish (sea-life.js); a mouse that is dragging the view is not
+  if (e.pointerType === "mouse" && REEF && REEF.hand) try { if (e.buttons || sheet.dataset.open || !seaTapAt(e)) REEF.hand(); else REEF.hand(e.clientX, e.clientY, (u, v) => [OX + u * STAGE_W * scale, OY + v * STAGE_H * scale]); } catch (err) {}
 });
-document.addEventListener("mouseleave", () => { limbMouse = null; });
+document.addEventListener("mouseleave", () => { limbMouse = null; if (REEF && REEF.hand) REEF.hand(); });
 addEventListener("pointerdown", (e) => {
   clearTimeout(limbOpen);
   const ps = e.isPrimary && !e.button && !sheet.dataset.open ? limbAt(e) : null;      // with a card open, a tap outside only closes it

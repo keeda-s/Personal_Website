@@ -786,3 +786,98 @@ test("a touched reef fish sends its own coral head's fish into hiding and change
   assert.ok(moved > 0 && same > 100, `its own head's fish were disturbed (${moved}), ${same} others were not`);
   assert.deepEqual(poked.rays, calm.rays); assert.deepEqual(poked.eels, calm.eels); assert.equal(poked.rolls, 0);
 });
+
+// keeda, 28 Dec: "Still don't think the fishies are like super reactive." Until now only the batfish and the clownfish
+// took any notice of a visitor under water. The next tests are about everyone else. A visitor above the water is not
+// a diver: the sea runs as before (the older tests, which mostly watch from above, are the proof of that).
+const cloud = (SL, h) => SL.debug().locals.filter((f) => f.h === h && !f.roam && f.kind !== "clown");
+const spread = (fish) => fish.reduce((s, f) => s + Math.hypot(f.x - f.hide[0], f.y - f.hide[1], f.z - f.hide[2]), 0) / fish.length;
+test("reef fish watch the visitor: they draw in to their coral as someone comes near, come out towards them once they hold still, and are gone into it when rushed", () => {
+  const { SL, window, done } = sea(4, "shoal");
+  const h = SL.debug().heads.filter((q) => q.kind !== "deep" && !q.ledge && cloud(SL, q).length >= 6).sort((a, b) => cloud(SL, b).length - cloud(SL, a).length)[0], fish = cloud(SL, h);
+  assert.ok(h && fish.length >= 6, "a head with a cloud of fish over it");
+  const mean = (from, to, what) => { let s = 0, n = 0; for (let now = from + 0.05; now < to + 1e-6; now += 0.05) { SL.step(0.05, now, STILL); s += what(); n++; } return s / n; };
+  const towards = () => fish.reduce((s, f) => s + (f.x - f.home[0]), 0) / fish.length;      // the visitor will be on the +x side
+  Object.assign(window.EXPLORE, { x: h.x + 2, z: h.z, h: 1 });
+  const alone = mean(0, 30, () => spread(fish)), aloneAt = mean(30, 40, towards);
+  window.EXPLORE.h = h.peak + 0.3;                                                   // the visitor is there, 2 away, and does not move
+  steps(SL, 40, 41);
+  const watched = mean(41, 43, () => spread(fish));
+  assert.ok(watched < alone * 0.75, `watched from 2 m, the cloud keeps closer to its coral (${watched.toFixed(3)} from their hiding places, ${alone.toFixed(3)} left alone)`);
+  assert.ok(fish.every((f) => f.vis > 0.9), "but nobody has hidden: the visitor is only there");
+  const trusted = mean(55, 65, () => spread(fish)), at = mean(65, 75, towards);
+  assert.ok(trusted > watched * 1.2, `after a quarter of a minute of stillness they are out again (${trusted.toFixed(3)})`);
+  assert.ok(at > aloneAt + 0.04, `and a little way towards the visitor (${(at - aloneAt).toFixed(3)} nearer than when alone)`);
+  // the visitor backs off, then comes straight at the head at a metre and a half a second
+  let now = 75; window.EXPLORE.x = h.x + 3.4; steps(SL, now, now += 6);
+  for (; window.EXPLORE.x > h.x + 1.3; now += 0.05) { window.EXPLORE.x -= 0.075; SL.step(0.05, now, STILL); }
+  steps(SL, now, now + 1.2);
+  const gone = fish.filter((f) => f.vis < 0.3).length;
+  assert.ok(gone >= fish.length * 0.7, `rushed, they dive into the coral (${gone} of ${fish.length} out of sight)`);
+  // and a head far from the visitor all this while never noticed
+  const far = SL.debug().heads.find((q) => Math.hypot(q.x - h.x, q.z - h.z) > 7 && cloud(SL, q).length);
+  assert.ok(far && !far.shy && !far.bold, "a head seven metres off is not watching anyone");
+  done();
+});
+
+test("a school opens round the visitor and closes behind them; a ray lifts off the sand from under them; a thresher keeps its distance", () => {
+  const { SL, window, done } = sea(6, "deep"), D = SL.debug();
+  assert.ok(D.stream.length > 8, "the fusiliers' ribbon is there");
+  Object.assign(window.EXPLORE, { x: 40, z: 40, h: 1 }); steps(SL, 0, 20);
+  // where the ribbon will be: its middle fish, a little later. The visitor waits there, at the fish's own depth.
+  const lead = D.stream.slice().sort((a, b) => a.lag - b.lag)[0], spot = { x: lead.x, y: lead.y, z: lead.z };
+  // (counted from four seconds in: at first the visitor has only just dropped in among them)
+  const pass = (from, to, diver) => { let least = 9, apart = 0; Object.assign(window.EXPLORE, { x: spot.x, z: spot.z, h: diver ? spot.y : 1 });
+    for (let now = from + 0.05; now < to; now += 0.05) { SL.step(0.05, now, STILL); if (now > from + 4) for (const f of D.stream) { least = Math.min(least, Math.hypot(f.x - spot.x, f.y - spot.y, f.z - spot.z)); apart = Math.max(apart, f.away || 0); } } return [least, apart]; };
+  const lap = (() => { let now = 20; const x0 = lead.x, z0 = lead.z; let out = false; for (; now < 400; now += 0.05) { SL.step(0.05, now, STILL); const d = Math.hypot(lead.x - x0, lead.z - z0); if (d > 2) out = true; else if (out && d < 0.3) break; } return now; })();
+  assert.ok(lap < 399, "the ribbon comes round again");
+  const [through] = pass(lap, lap + (lap - 20), false), t2 = lap + (lap - 20);
+  assert.ok(through < 0.45, `nobody there: the ribbon runs through the spot (a fish ${through.toFixed(2)} from it)`);
+  const [least, apart] = pass(t2, t2 + (lap - 20), true), t3 = t2 + (lap - 20);
+  assert.ok(least > 0.8, `the visitor there: no fusilier comes nearer than ${least.toFixed(2)} m`);
+  assert.ok(apart > 0.4, `because they went round (${apart.toFixed(2)} aside)`);
+  Object.assign(window.EXPLORE, { x: 40, z: 40, h: 1 }); steps(SL, t3, t3 + 4);
+  assert.ok(D.stream.every((f) => (f.away || 0) < 0.02), "and they are back in line once the visitor has gone");
+  // the ray
+  let now = t3 + 4; const ray = D.rays.find((r) => r.state === "rest"); assert.ok(ray, "a ray lies on the sand");
+  Object.assign(window.EXPLORE, { x: ray.x + 3, z: ray.z, h: ray.y + 0.8 }); steps(SL, now, now += 2);
+  assert.equal(ray.state, "rest", "three metres off, it lies still");
+  window.EXPLORE.x = ray.x + 0.6; steps(SL, now, now += 1);
+  assert.equal(ray.state, "glide", "the visitor right over it: it lifts off and glides away");
+  done();
+  // the thresher (the shoal's, called in at once)
+  const B = sea(6, "shoal&thresher"), T = B.SL.debug().threshers;
+  Object.assign(B.window.EXPLORE, { x: 40, z: 40, h: 1 }); now = 0;
+  for (; now < 200 && !(T.length && T[0].y > -4); now += 0.05) B.SL.step(0.05, now, STILL);
+  assert.ok(T.length && T[0].y > -4, "a thresher has come up");
+  const t = T[0]; assert.ok(!(now < (t.spur || 0)), "left alone it cruises");
+  Object.assign(B.window.EXPLORE, { x: t.x + 6, z: t.z, h: t.y }); steps(B.SL, now, now += 1);
+  assert.ok(!(now < (t.spur || 0)), "six metres off it does not mind");
+  Object.assign(B.window.EXPLORE, { x: t.x + 3, z: t.z, h: t.y }); steps(B.SL, now, now += 0.5);
+  assert.ok(now < t.spur, "three metres off: a flick of the tail and it surges away");
+  B.done();
+});
+
+test("the batfish go to the visitor's hand: a pointer over the sea, or a tap on open water, and they leave it when it is gone", () => {
+  const { SL, window, done } = sea(9, "shoal", true), D = SL.debug();
+  steps(SL, 0, 20);
+  const at = eyes(window, 0, 0, -1.2); steps(SL, 20, 34);
+  const off = (px, py) => D.pals.map((f) => { const p = at(f); return p ? Math.hypot(p[0] - px, p[1] - py) : 9999; });
+  const hand = [940, 300];                                                        // right of the middle and a little up
+  const before = off(...hand);
+  assert.ok(before.every((d) => d > 150), `before: they hang in front of the mask, not there (${before.map((d) => d.toFixed(0))} px off)`);
+  for (let now = 34.05; now < 40; now += 0.05) { SL.hand(hand[0], hand[1], TOUCH.screen); SL.step(0.05, now, STILL); }
+  const after = off(...hand);
+  assert.ok(after.every((d) => d < 110), `a pointer held there: all three are at it within six seconds (${after.map((d) => d.toFixed(0))} px off)`);
+  assert.ok(D.pals.every((f) => f.y < -0.3 && f.hand), "and still under water");
+  SL.hand(); steps(SL, 40, 46);
+  assert.ok(off(...hand).some((d) => d > 150) && D.pals.every((f) => !f.hand), "the pointer gone: back to where they hang");
+  // a tap on open water, lower left
+  assert.equal(SL.touch(330, 420, TOUCH.screen, 16), null, "a tap on open water touches nobody");
+  steps(SL, 46, 50.5);
+  const tapped = off(330, 420);
+  assert.ok(tapped.every((d) => d < 120), `but the batfish come to where it was (${tapped.map((d) => d.toFixed(0))} px off)`);
+  steps(SL, 50.5, 58);
+  assert.ok(D.pals.every((f) => !f.hand), "for a few seconds");
+  done();
+});
