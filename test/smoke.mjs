@@ -1008,8 +1008,51 @@ try {
     await page.close()
     await probe.close()
   }
+  // The stones come with their feet: what stands in the water is drawn by the time the scene opens, and doesn't wait for the reef.
+  // Counted in the layer it is drawn in (the picture itself is all moving water and reflections there).
+  const feetFirst = async () => {
+    const where = "/?time=day (desktop), the scene open before the reef"
+    const page = await newScene(sizes.desktop)
+    page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
+    await page.route("**/island/sakura/**", (r) => r.abort())
+    // the reef is grown once the page has loaded, and a picture that never answers keeps it loading
+    await page.route("**/never.png", () => {})
+    await page.addInitScript(() => {
+      const feet = (window.__feet = { now: 0, atOpening: null, reef: null })
+      document.addEventListener("DOMContentLoaded", () => {
+        const i = new Image(); i.src = "/never.png"; i.hidden = true; document.body.append(i)
+      })
+      const watch = () => {
+        const draw = SEACODE.stones
+        SEACODE.stones = function (...what) {
+          draw.apply(this, what)
+          if (feet.now) return
+          const gl = document.querySelector("#world").getContext("webgl")
+          const [, , w, h] = gl.getParameter(gl.VIEWPORT), px = new Uint8Array(w * h * 4)
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px)
+          let n = 0
+          for (let k = 3; k < px.length; k += 4) if (px[k] > 25) n++
+          feet.now = n / (w * h)
+        }
+      }
+      // from the first script on: the scene can open before the page has been read to its end
+      let watched = false
+      new MutationObserver(() => {
+        if (!watched && window.SEACODE?.stones) { watched = true; watch() }
+        if (watched && feet.atOpening === null && !document.body.classList.contains("veiled")) { feet.atOpening = feet.now; feet.reef = SEALIFE.ready }
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] })
+    })
+    await page.goto(`${base}/?time=day`, { waitUntil: "commit", timeout: 45_000 })
+    await page.waitForFunction(() => window.__feet && window.__feet.atOpening !== null, null, { timeout: 60_000 }).catch(() => {})
+    const { atOpening, reef } = await page.evaluate(() => window.__feet)
+    if (atOpening === null) problem(`${where}: the scene never opened`)
+    if (reef) problem(`${where}: the reef was there already, so this proves nothing`)
+    if (!(atOpening > 0.01)) problem(`${where}: the stones stand there without their feet (${atOpening} of the layer)`)
+    else console.log(`${where}: the stones have their feet (${(atOpening * 100).toFixed(1)}% of the layer)`)
+    await page.close()
+  }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(feetFirst).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
   problem(String(e.message || e))
 } finally {
