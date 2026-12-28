@@ -13,7 +13,7 @@ const page = (search) => {
   seaToDive = () => { window.SEACODE = globalThis.SEACODE = { deep: () => true, floor: () => -30 } }     // the water can be drawn from below here, and is deep
   X.sea = "code"; X.UP = null
   const send = (type, e) => on[type].forEach((f) => f({ target: {}, preventDefault() {}, timeStamp: 0, ...e }))
-  return { X, send, settle: () => { for (let i = 0; i < 80; i++) X.step(0.1) } }
+  return { X, window, send, settle: () => { for (let i = 0; i < 80; i++) X.step(0.1) } }
 }
 const opens = (search) => ({ ...page(search).X.goal })
 
@@ -70,6 +70,27 @@ test("two fingers on a trackpad move the view, a pinch and a wheel zoom", () => 
   assert.ok(up.over > 0 && up.z === 1, "fingers up, over the island")
   assert.ok(after({ deltaY: -30, wheelDeltaY: 90, ctrlKey: true }).z > 1, "a pinch")
   for (const wheel of [{ deltaY: -100, wheelDeltaY: 120 }, { deltaY: -4.000244140625, wheelDeltaY: 120 }, { deltaY: -3, deltaMode: 1, wheelDeltaY: 9 }]) assert.ok(after(wheel).z > 1, JSON.stringify(wheel))
+})
+
+// The far islands are shapes in the distance (#182): nothing out there can be gone to.
+test("a tap or a zoom at the horizon, wherever we are turned, stays at the tree", () => {
+  for (const turn of [0, 60, 120, 180, 240, 300]) for (let x = 40; x < 1280; x += 60) for (const y of [414, 426]) {
+    const where = `turned ${turn}, at ${x}, ${y}`, p = { clientX: x, clientY: y, isPrimary: true, pointerId: 1, pointerType: "mouse", button: 0 }
+    const { X, window, send, settle } = page(`?turn=${turn}`)
+    X.base = { scale: 720 / 1072, OX: -7, OY: 0, EXT: 0, W: 1928, H: 1072 }
+    if (window.ISLES) window.ISLES.ready = true   // were they ever places again, they would be there to be gone to
+    const stand = () => [X.x, X.h, X.z, X.turn, X.goal.z], away = () => Math.hypot(X.x - TREE.x, X.z - TREE.z)
+    settle(); const before = stand(), far = away(), [u, v] = inFrame(X, TREE)
+    send("pointerdown", { ...p, timeStamp: 1000 }); send("pointerup", { ...p, timeStamp: 1040 }); settle()
+    assert.deepEqual(stand(), before, `${where}: a tap moves the view`)
+    send("wheel", { ...p, deltaX: 0, deltaY: -120, wheelDeltaY: 120, timeStamp: 2000 }); settle()
+    const [a, b] = inFrame(X, TREE)
+    assert.ok(X.goal.z > 1 && away() <= far + 1e-9 && Math.hypot(a - u, b - v) < 1e-6, `${where}: a zoom does not go in on the tree (${away()} from it, seen at ${[a, b]}, not ${[u, v]})`)
+  }
+})
+
+test("the page opens without a file for the far islands", () => {
+  for (const name of ["index.html", "world.js", "explore.js"]) assert.ok(!readFileSync(new URL(`../public/island/${name}`, import.meta.url), "utf8").includes("far-isles.js"), `${name} asks for it`)
 })
 
 test("one drag down goes from above the island through the surface into the sea, never up into the sky, and one drag up comes all the way back", () => {
