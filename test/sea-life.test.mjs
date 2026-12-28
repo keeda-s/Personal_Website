@@ -786,3 +786,25 @@ test("a touched reef fish sends its own coral head's fish into hiding and change
   assert.ok(moved > 0 && same > 100, `its own head's fish were disturbed (${moved}), ${same} others were not`);
   assert.deepEqual(poked.rays, calm.rays); assert.deepEqual(poked.eels, calm.eels); assert.equal(poked.rolls, 0);
 });
+
+// keeda, 28 Dec: the fish are not "super photo realistic"; chose "Generate with AI, a few dollars" (decision card,
+// 3:58 PM Perth). The shoal's batfish wears a photograph once the page has fetched it. Here there is no page and no
+// picture, so only the parts that do not need one are checked: the shells that carry it, and that without it the
+// drawn fish stays.
+test("the batfish's photograph: two shells that map the whole picture once each, and the drawn fish until the picture has come", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const D = SL.debug(), g = D.batPhotoMesh(), half = g.n / 2;
+  assert.ok(g.n > 600 && g.n < 2000, `a light mesh (${g.n} points)`);
+  let lo = [9, 9], hi = [-9, -9], thick = 0, low = 0, long = 0;
+  for (let q = 0; q < g.n; q++) {
+    const u = g.c[q * 4] / 255, v = g.c[q * 4 + 1] / 255; lo = [Math.min(lo[0], u), Math.min(lo[1], v)]; hi = [Math.max(hi[0], u), Math.max(hi[1], v)];
+    assert.ok(Math.abs(g.f[q * 8] / 0.97 - u) < 0.003, "along the fish is across the picture, nose at its left edge");
+    assert.equal(Math.sign(g.f[q * 8 + 1]), q < half ? -1 : 1, "one shell for each flank");
+    thick = Math.max(thick, Math.abs(g.f[q * 8 + 1])); low = Math.min(low, g.f[q * 8 + 2]); long = Math.max(long, g.f[q * 8]);
+  }
+  assert.deepEqual([lo, hi], [[0, 0], [1, 1]], "each shell shows the whole picture");
+  assert.ok(thick > 0.05 && thick < 0.1, `flat from side to side, as the fish is (${thick.toFixed(3)} of its length each way)`);
+  assert.ok(-low <= D.kinds.bat.below && long <= 1, `and inside the room the batfish is given when it swims (${(-low).toFixed(2)} below its middle, ${D.kinds.bat.below} kept)`);
+  assert.deepEqual(D.photos, [], "no picture here, so none in use");
+  assert.ok(D.meshes.bat.verts > 700 && !D.meshes.batPhoto, "and the drawn batfish is the one that swims");
+});
