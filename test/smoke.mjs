@@ -982,13 +982,13 @@ try {
     await page.evaluate(() => { const S = window.SKYEVENTS, f = S.frame; S.frame = () => { S.frame = f; throw new Error("one bad frame") } })
     if (!(await moves(page))) problem(`${where}: an error in one frame stops the page`)
     if (errors.join() !== "one bad frame") problem(`${where}: an error in one frame is reported as: ${errors.join() || "nothing"}`)
-    // With a project open the page waits for it to be closed.
-    await page.locator('.pstar[data-name="Looksy"] .hit').click({ timeout: 10_000 })
-    await page.locator(".sheet.open").waitFor({ timeout: 10_000 })
+    // With a project open the page waits for it to be closed. A slow runner without a graphics card can take over 10 s to answer one click, so these wait as long as `moves` does.
+    await page.locator('.pstar[data-name="Looksy"] .hit').click({ timeout: 45_000 })
+    await page.locator(".sheet.open").waitFor({ timeout: 45_000 })
     await page.evaluate(() => window.__loseAll(700))
     await page.waitForTimeout(5000)
     if ((await loads(page)) !== 1 || !(await page.locator(".sheet.open").count())) problem(`${where}: it closes the project someone has open`)
-    await page.locator("#sheetX").click({ timeout: 10_000 }).catch((e) => problem(`${where}: ${firstLine(e)}`))
+    await page.locator("#sheetX").click({ timeout: 45_000 }).catch((e) => problem(`${where}: ${firstLine(e)}`))
     await wholeAgain(page, where, before)
     // Graphics that never return: no loop.
     const had = await loads(page)
