@@ -19,7 +19,7 @@
   const PIVOT = { x: -3.9, z: 9.7, y: 4.8 };                   // the tree (FORM.tree in world.js) and how high its middle stands
   const LIMITS = { coded: { low: .4, high: 1 },   // low: until the water below can be drawn, see lowest()
      painted: { turn: .065, low: .9, high: 1.2, up: .06 } };
-  const OVER = 1.72, ABOVE = 1.05;                             // how far over the tree the eye can swing (radians; 0 is where the page opens, the most looks straight down), and how much further off it is at the top
+  const OVER = 1.72, ABOVE = 1.05;                             // how far over the tree the eye can swing at most (radians; 0 is where the page opens, the most looks straight down), and how much further off it is at the top
   const CLIMB = 1.7, DEEPEST = -30;                            // how much the eye rises for each time further back it stands, and how deep it can go
   const LENS = .16;                                            // how far either side of the surface it still crosses the picture
   const STONE = { x: 2.9, z: 10 };                              // the tall stone
@@ -34,6 +34,7 @@
   const goal = { turn: (+params.get("turn") || 0) * Math.PI / 180, h: rise && isFinite(rise) ? +rise : 1, z: +params.get("uz") || 1, look: +params.get("look") || 0, over: (+params.get("over") || 0) * Math.PI / 180 };
   Object.assign(now, goal);
   let c = 1, s = 0, span = [1, 0], tilt = 0, tc = 1, ts = 0;
+  let summit = OVER;                                           // how far over it can swing from where it stands now, see step()
   const coded = () => EX.sea === "code", painted = () => EX.sea === "paint";
   const lowest = (x, z) => (window.SEACODE && SEACODE.deep && SEACODE.deep() ? Math.max(DEEPEST, SEACODE.floor(x, z) + .15) : LIMITS.coded.low);
   // would the eye, or the near water around it, be inside a stone here? Under the tide the stones are the sea's own (sea-life.js)
@@ -137,7 +138,7 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
   function step(dt) {
     if (painted()) lean();
     else if (coded()) goal.h = clamp(goal.h, goal.h < LIMITS.coded.low ? lowest(EX.x, EX.z) : LIMITS.coded.low, LIMITS.coded.high);
-    goal.look = clamp(goal.look, 0, up(goal.z)); goal.over = clamp(goal.over, 0, OVER);
+    goal.look = clamp(goal.look, 0, up(goal.z));
     if (painted()) goal.z = Math.max(1, goal.z);
     const k = 1 - Math.exp(-dt * 7);
     for (const f in now) now[f] = Math.abs(goal[f] - now[f]) < 1e-4 ? goal[f] : now[f] + (goal[f] - now[f]) * k;
@@ -156,10 +157,14 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
     if (now.h < 0 && coded()) now.h = Math.max(now.h, lowest(EX.x, EX.z));        // the floor rises and falls under us
     // over the island: the eye swings up around the middle of the tree, and tilts down by as much. On the way under water it comes back to level
     let level = clamp((now.h - LENS) / (1 - LENS), 0, 1); level *= level * (3 - 2 * level);
-    seen = now.look; tilt = coded() ? now.over * level : 0; tc = Math.cos(tilt); ts = Math.sin(tilt);
     EX.h = now.h + level * CLIMB * (out - 1);
+    const dx = PIVOT.x - EX.x, dz = PIVOT.z - EX.z, x = c * dx + s * dz, z = c * dz - s * dx, y = EX.h - PIVOT.y;       // the tree from here: to the side, ahead; and how far under or over its middle we are
+    // the swing ends straight above the tree, if it gets there before OVER: past that the eye would go down the far side, and
+    // the way back would start with a rise. The higher it starts (zoomed out), the sooner it is there
+    summit = Math.min(OVER, Math.atan2(z, y)); goal.over = clamp(goal.over, 0, summit); now.over = Math.min(now.over, summit);
+    seen = now.look; tilt = coded() ? now.over * level : 0; tc = Math.cos(tilt); ts = Math.sin(tilt);
     if (tilt) {
-      const dx = PIVOT.x - EX.x, dz = PIVOT.z - EX.z, x = c * dx + s * dz, z = c * dz - s * dx, y = EX.h - PIVOT.y, k = 1 + (ABOVE - 1) * ts;       // the tree from here: to the side, ahead; and how far under or over its middle we are
+      const k = 1 + (ABOVE - 1) * ts;
       const side = x * k, ahead = (z * tc - y * ts) * k;
       EX.h = PIVOT.y + (y * tc + z * ts) * k;
       EX.x = PIVOT.x - (c * side - s * ahead); EX.z = PIVOT.z - (s * side + c * ahead);
@@ -196,7 +201,7 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
       goal.h = Math.min(1, h); if (h <= 1) return; dy = (1 - h) / rate;
     }
     const rate = 2.2 / clamp(innerHeight, 480, 1100) / slow, over = goal.over - dy * rate;     // radians a pixel: from the opening view to the top in a little over half a screen
-    goal.over = clamp(over, 0, OVER);
+    goal.over = clamp(over, 0, summit);
     if (over < 0) nod(-over / rate);
   }
   // the painting has no view from above and none from below: it leans, up into its sky or a little down

@@ -93,16 +93,57 @@ test("the page opens without a file for the far islands", () => {
   for (const name of ["index.html", "world.js", "explore.js"]) assert.ok(!readFileSync(new URL(`../public/island/${name}`, import.meta.url), "utf8").includes("far-isles.js"), `${name} asks for it`)
 })
 
-test("one drag down goes from above the island through the surface into the sea, never up into the sky, and one drag up comes all the way back", () => {
-  const { X, send, settle } = page("?over=98")
-  seaToDive()
-  let t = 0, y = 0, was = Infinity
-  const drag = (dy) => { y += dy; send("pointermove", { pointerId: 1, clientX: 600, clientY: y, timeStamp: (t += 1000) }); settle() }
-  send("pointerdown", { pointerId: 1, clientX: 600, clientY: y })
-  for (let i = 0; i < 80; i++) { drag(20); assert.ok(X.h < was, `the eye goes up from ${was} to ${X.h}`); assert.equal(X.look, 0); was = X.h }
-  assert.ok(X.under && X.goal.over === 0, `it ends ${X.h} up`)
-  for (let i = 0; i < 80; i++) drag(-20)
-  assert.ok(X.goal.h === 1 && X.goal.over > 1.6 && X.look === 0, JSON.stringify(X.goal))
+// straight above the island: from each side of it, and however far zoomed out
+const TOPS = [1, .5, .3].flatMap((zoom) => [0, 70, 200].map((turn) => ({ turn, zoom, name: `turned ${turn}, zoom ${zoom}` })))
+// zooms, and climbs as far as it goes
+const above = ({ turn, zoom }) => {
+  const P = page(`?turn=${turn}`), { X, send, settle } = P
+  seaToDive(); X.goal.z = zoom; settle()
+  for (let i = 0; i < 40; i++) send("keydown", { key: "ArrowUp" })
+  settle()
+  return P
+}
+
+test("one drag down goes from above the island through the surface into the sea, never up into the sky, and one drag up comes all the way back, however far zoomed out", () => {
+  for (const place of TOPS) {
+    const { X, send, settle } = above(place), top = { h: X.h, over: X.goal.over }
+    let t = 0, y = 0, was = X.h
+    const drag = (dy) => { y += dy; send("pointermove", { pointerId: 1, clientX: 600, clientY: y, timeStamp: (t += 1000) }); settle() }
+    send("pointerdown", { pointerId: 1, clientX: 600, clientY: y })
+    for (let i = 0; i < 80; i++) { drag(20); assert.ok(X.h < was, `${place.name}: the eye goes up from ${was} to ${X.h}`); assert.equal(X.look, 0); was = X.h }
+    assert.ok(X.under && X.goal.over === 0, `${place.name}: it ends ${X.h} up`)
+    for (let i = 0; i < 80; i++) drag(-20)
+    assert.ok(X.goal.h === 1 && X.look === 0 && Math.abs(X.goal.over - top.over) < 1e-3 && Math.abs(X.h - top.h) < 1e-3, `${place.name}: ${JSON.stringify(X.goal)}, ${X.h} up, not ${JSON.stringify(top)}`)
+  }
+  const { X } = above(TOPS[0]); assert.ok(Math.abs(X.goal.over - 1.72) < 1e-9, "as the page opens, the top is where it always was")
+})
+
+test("from the very top the first press, drag or swipe down already moves the view, and lowers it", () => {
+  const ways = {
+    key: (send) => send("keydown", { key: "ArrowDown" }),
+    drag: (send) => { send("pointerdown", { pointerId: 1, clientX: 600, clientY: 300 }); send("pointermove", { pointerId: 1, clientX: 600, clientY: 312, timeStamp: 1000 }) },
+    swipe: (send) => send("wheel", { deltaX: 0, deltaY: -12, wheelDeltaY: 36, timeStamp: 1000 }),
+  }
+  for (const place of TOPS) for (const [way, down] of Object.entries(ways)) {
+    const { X, send, settle } = above(place), h = X.h, tilt = X.tilt
+    down(send); settle()
+    assert.ok(X.h < h && X.tilt < tilt - .01, `${place.name}, ${way}: from ${h} up, tilted ${tilt}, to ${X.h}, ${X.tilt}`)
+  }
+})
+
+test("zooming out at the top never leaves the eye past straight above the island, and the view never jumps", () => {
+  for (const place of TOPS.filter((p) => p.zoom === 1)) {
+    const { X } = above(place)
+    X.goal.z = .3
+    for (let i = 0, was = X.tilt; i < 300; i++) {
+      X.step(1 / 60)
+      const ahead = Math.cos(X.turn) * (TREE.z - X.z) - Math.sin(X.turn) * (TREE.x - X.x)
+      assert.ok(X.tilt >= 1.72 - 1e-9 || ahead > -1e-6, `${place.name}: ${-ahead} past it`)
+      assert.ok(Math.abs(X.tilt - was) < .03, `${place.name}: the tilt jumps from ${was} to ${X.tilt}`)
+      was = X.tilt
+    }
+    assert.ok(X.tilt < 1.72 && X.goal.over - X.tilt < 1e-3, `${place.name}: ${X.tilt}, asked for ${X.goal.over}`)
+  }
 })
 
 test("looking at the sky, a drag up comes back down out of it before it climbs", () => {
