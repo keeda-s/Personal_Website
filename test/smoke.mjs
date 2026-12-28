@@ -823,6 +823,7 @@ try {
         await page.waitForTimeout(400)
       }
       if (!up) problem(`${where}: the sea never came up`)
+      else await sceneOpen(page, where)   // bright enough is not open: a veil left up at a few percent dims the shoal little, and the tree never starts under it
       const wrong = then && (await then(page).catch(firstLine))
       if (wrong) problem(`${where}: ${wrong}`)
       const seen = await page.evaluate(() => Object.fromEntries(Object.entries(window.__seen).map(([k, v]) => [k, [...v]])))
