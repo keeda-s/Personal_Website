@@ -60,6 +60,18 @@
   const RIM = { x: -0.2, z: 10.2, rx: 9.8, rz: 7.8 };
   const rimWob = (an) => 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2) + 0.22 * Math.sin(an * 13 + 4) + 0.14 * Math.sin(an * 23 + 0.5);      // bays and points, big and small
   const rimWide = (an) => 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2);      // how far out the wall's upper part reaches: sheer here, a buttress there
+  // The wall is not the same all the way round (it was, and from out in the blue the shoal then stood there as a drum
+  // with two straight sides). rimSpur: 0 where it falls sheer from the lip, 1 where a spur of old reef runs out from it:
+  // there the first drop ends on a shelf some 6 down, and each drop below it stands further out as well. The threshers'
+  // stretch of the edge (bearing 3.75) is kept sheer: they come up close along it from far below.
+  const rimSpur = (an) => ss(-0.1, 0.8, Math.sin(an * 2 + 0.6) * Math.sin(an * 5 + 2.4) + 0.25 * Math.sin(an * 11)) * (1 - ss(0.7, 0.83, Math.cos(an - 3.75)));
+  // Nor does a ledge run true: from a metre out (past the first drop, so the lip and that drop keep their own line) the
+  // rock is measured from an edge that wanders by half a metre and more.
+  const rimRough = (x, z) => 0.42 * Math.sin(x * 1.7 + z * 0.9) * Math.sin(z * 2.3 - x * 0.6) + 0.2 * Math.sin(x * 4.1 + 1) * Math.sin(z * 3.7);
+  // Below the first 13 or so the rock goes on down in four more drops, to 60 in all. Each stands further out on some
+  // bearings than on others, and no two alike: gullies and ledges. All of it is done within 7.5 of the edge.
+  const rimDeep = (an, d, sp) => { const a = 0.5 * Math.sin(an * 5 + 0.3) * Math.sin(an * 2 + 1) + 2.6 * sp, b = 0.7 * Math.sin(an * 3 + 2.1) + 0.3 * Math.sin(an * 8 + 0.5) + 2.2 * sp, c = 0.8 * Math.sin(an * 2 + 4) + 0.4 * Math.sin(an * 7 + 1.7) + 0.8 * sp, e = 0.6 * Math.sin(an * 4 + 0.9) + 0.25 * Math.sin(an * 11 + 3);
+    return 9 * ss(1.6 + a, 2.8 + a, d) + 11 * ss(2.9 + b, 4.3 + b, d) + 12 * ss(4 + c, 5.5 + c, d) + 13.2 * ss(5.1 + e, 6.6 + e, d); };
   const rimAn = (x, z) => Math.atan2((z - RIM.z) / RIM.rz, (x - RIM.x) / RIM.rx + 1e-4);
   const rimOut = (x, z) => { const ex = (x - RIM.x) / RIM.rx, ez = (z - RIM.z) / RIM.rz; return (Math.hypot(ex, ez) - 1) * 8.5 + rimWob(Math.atan2(ez, ex + 1e-4)); };
   const rimAt = (an, d) => { const n = 1 + (d - rimWob(an)) / 8.5; return [RIM.x + Math.cos(an) * RIM.rx * n, RIM.z + Math.sin(an) * RIM.rz * n]; };
@@ -87,8 +99,8 @@ float growthAt(vec2 P){ float m = seaEdge(P);
     // further than anyone can see or swim
     // (the wall in two drops with a ledge between, about 6 down)
     // The lip stands up in knolls here and there; the ledge is there on some stretches and not on others.
-    floor: (x, z) => { const d = rimOut(x, z), an = rimAn(x, z), w = rimWide(an), from = (0.4 + 0.35 * ss(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * ss(-1.6, -0.3, d) * (1 - ss(0, 0.5, d));
-      return -(1.3 + 0.5 * ss(-4, 0, d) - lip + 4.5 * ss(0, 0.4 * w, d) + 8.5 * ss(from, from + 0.6 * w, d) + 45.2 * ss(1.2, 7, d) - 0.3 * bar(x, z)); },
+    floor: (x, z) => { const d = rimOut(x, z), an = rimAn(x, z), w = rimWide(an), sp = rimSpur(an), dn = d + rimRough(x, z) * ss(1, 2, d), from = (0.4 + 0.35 * ss(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w + 3 * sp, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * ss(-1.6, -0.3, d) * (1 - ss(0, 0.5, d));
+      return -(1.3 + 0.5 * ss(-4, 0, d) - lip + 4.5 * ss(0, 0.4 * w, d) + 8.5 * ss(from, from + 0.6 * w * (1 + 0.8 * sp), dn) + rimDeep(an, dn, sp) - 0.3 * bar(x, z)); },
     growth(x, z) {
       const d = rimOut(x, z), foot = 0.7 * (1 - ss(1.0, 1.3, feet(x, z)));
       return clamp(Math.max(0.3, 0.9 * ss(-2.5, -0.5, d), foot) * (1 - bar(x, z)) * (1 - ss(0, 1.2, d)), 0, 1);
@@ -99,9 +111,12 @@ float seaBar(vec2 P){ return seaHump(P, vec2(2.6, 3.6), vec2(2.2, 2.)); }
 float seaFeet(vec2 P){ return min(length((P - vec2(-4.3, 10.)) / vec2(4.5, 3.3)), length((P - vec2(3.6, 10.)) / vec2(4.2, 3.1))); }
 float seaRimAn(vec2 P){ vec2 e = (P - vec2(-.2, 10.2)) / vec2(9.8, 7.8); return atan(e.y, e.x + .0001); }
 float seaRim(vec2 P){ vec2 e = (P - vec2(-.2, 10.2)) / vec2(9.8, 7.8); float an = atan(e.y, e.x + .0001); return (length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5); }
-float floorAt(vec2 P){ float d = seaRim(P), an = seaRimAn(P), w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.), from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w;
+float seaRimSpur(float an){ return smoothstep(-.1, .8, sin(an * 2. + .6) * sin(an * 5. + 2.4) + .25 * sin(an * 11.)) * (1. - smoothstep(.7, .83, cos(an - 3.75))); }
+float seaRimDeep(float an, float d, float sp){ float a = .5 * sin(an * 5. + .3) * sin(an * 2. + 1.) + 2.6 * sp, b = .7 * sin(an * 3. + 2.1) + .3 * sin(an * 8. + .5) + 2.2 * sp, c = .8 * sin(an * 2. + 4.) + .4 * sin(an * 7. + 1.7) + .8 * sp, e = .6 * sin(an * 4. + .9) + .25 * sin(an * 11. + 3.);
+  return 9. * smoothstep(1.6 + a, 2.8 + a, d) + 11. * smoothstep(2.9 + b, 4.3 + b, d) + 12. * smoothstep(4. + c, 5.5 + c, d) + 13.2 * smoothstep(5.1 + e, 6.6 + e, d); }
+float floorAt(vec2 P){ float d = seaRim(P), an = seaRimAn(P), w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.), sp = seaRimSpur(an), dn = d + (.42 * sin(P.x * 1.7 + P.y * .9) * sin(P.y * 2.3 - P.x * .6) + .2 * sin(P.x * 4.1 + 1.) * sin(P.y * 3.7)) * smoothstep(1., 2., d), from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w + 3. * sp;
   float lip = .45 * (.5 + .5 * sin(an * 17. + 1.) * sin(an * 5. + 2.)) * smoothstep(-1.6, -.3, d) * (1. - smoothstep(0., .5, d));
-  return -(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P)); }
+  return -(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w * (1. + .8 * sp), dn) + seaRimDeep(an, dn, sp) - .3 * seaBar(P)); }
 float growthAt(vec2 P){ float d = seaRim(P);
   return clamp(max(max(.3, .9 * smoothstep(-2.5, -.5, d)), .7 * (1. - smoothstep(1., 1.3, seaFeet(P)))) * (1. - seaBar(P)) * (1. - smoothstep(0., 1.2, d)), 0., 1.); }
 `,
@@ -456,6 +471,33 @@ float growthAt(vec2 P){ float d = seaRim(P);
     return { x: S.cx + Math.cos(mid) * 3.4, z: S.cz + Math.sin(mid) * 2.6, r: 3.4, buf: g.upload(gl), t0: 0 };
   }
 
+  // The shoal's sand between the coral heads: small corals standing on it by themselves, in loose patches of two to four
+  // the way they settle (a brain coral with a table beside it and whips behind). None on the rays' and eels' sandbar,
+  // none where a head or a stone's skirt already is. One sector of the shoal a call, so each is one draw.
+  function buildScatter(seed, lo, hi) {
+    const W = MAP.wall(), R = rng(seed), g = new Geo(), pick = (a) => a[(R() * a.length) | 0], taken = heads.map((h) => [h.x, h.z, h.r * 1.25]);
+    const at = [];
+    for (let k = 0, tries = 0, n = small ? 7 : 14; k < n && tries < 500; tries++) {
+      const an = (lo + R() * (hi - lo)) * Math.PI / 180, [cx, cz] = rimAt(an, -0.9 - 7.6 * (1 - Math.sqrt(R())));
+      if (W.clear({ x: cx, y: MAP.floor(cx, cz) + 0.05, z: cz }, 1.1) || bar(cx, cz) > 0.12 || Math.hypot(cx - MEADOW.x, cz - MEADOW.z) < 2.6 || taken.some(([x, z, r]) => Math.hypot(x - cx, z - cz) < r + 0.5)) continue;
+      k++; at.push([cx, cz]);
+      for (let i = 0, m = 2 + ((R() * 3) | 0); i < m; i++) {
+        const a = R() * 6.28, d = i ? 0.18 + R() * 0.42 : 0, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, c = [x, MAP.floor(x, z) - 0.015, z], kind = R(), size = R(), n0 = g.n;
+        if (kind < 0.3) { const r = 0.09 + size * 0.15; boulder(g, R, c, r, r * (0.55 + R() * 0.3), pick(DOME)); }
+        else if (kind < 0.5) { const r = 0.14 + size * 0.2; table(g, R, c, r, 0.1 + R() * 0.12, pick(TABLE)); }
+        else if (kind < 0.68) fingers(g, R, c, 0.12 + size * 0.14, pick(R() < 0.6 ? DOME : SPONGE));
+        else if (kind < 0.8) { const col = pick(STAG); staghorn(g, R, c, 0.16 + size * 0.14, col[0], col[1]); }
+        else if (kind < 0.9) { const col = pick(SPONGE); sponge(g, R, c, 0.045 + R() * 0.035, 0.14 + R() * 0.14, col); sponge(g, R, [c[0] + 0.09, c[1], c[2] + 0.05], 0.035, 0.1, col); }
+        else for (let q = 0; q < 3; q++) whip(g, R, [c[0] + (R() - 0.5) * 0.14, c[1], c[2] + (R() - 0.5) * 0.14], 0.3 + R() * 0.35, pick(R() < 0.5 ? FAN : STAG[1]));
+        let r = 0, up = c[1], sway = 0;      // what was just made, measured: its reach, its top, and how far its tips swing
+        for (let q = n0; q < g.n; q++) { r = Math.max(r, Math.hypot(g.f[q * 8] - x, g.f[q * 8 + 2] - z)); up = Math.max(up, g.f[q * 8 + 1]); sway = Math.max(sway, g.f[q * 8 + 6]); }
+        addBit(x, z, r + 0.06 * sway, up + 0.02);
+      }
+    }
+    const mid = rimAt((lo + hi) * Math.PI / 360, -4.5);
+    return { x: mid[0], z: mid[1], r: 7.5, buf: g.upload(gl), t0: 0, kind: "scatter", at };
+  }
+
   // ---------- things to come upon ----------
   // a sea star lying on the sand: five arms, plump at the middle
   function star(g, R, c, r, col) {
@@ -522,7 +564,7 @@ float growthAt(vec2 P){ float d = seaRim(P);
     const R = rng(seed), g = new Geo(), pick = (a) => a[(R() * a.length) | 0];
     for (let k = 0, n = (small ? 20 : 34) * (many || 1); k < n; k++) {
       const an = (lo + R() * (hi - lo)) * Math.PI / 180, y = -1.95 - Math.pow(R(), 2.2) * 6.5, kind = R(), ox = Math.cos(an), oz = Math.sin(an);
-      let a = 0, b = 3; for (let i = 0; i < 14; i++) { const m = (a + b) / 2, q = rimAt(an, m); if (MAP.floor(q[0], q[1]) > y) a = m; else b = m; }   // out along this bearing to where the wall is that deep
+      let a = 0, b = 12; for (let i = 0; i < 16; i++) { const m = (a + b) / 2, q = rimAt(an, m); if (MAP.floor(q[0], q[1]) > y) a = m; else b = m; }   // out along this bearing to where the wall is that deep
       const q = rimAt(an, a + 0.2), p = (off, dy) => [q[0] + ox * off, y + (dy || 0), q[1] + oz * off];
       if (kind < 0.26) { const r = 0.2 + R() * 0.2, col = pick(TABLE); table(g, R, p(r * 0.75, -0.45), r, 0.45, col); table(g, R, p(r * 1.1, -0.75), r * 0.7, 0.4, col); }   // small thick brackets in twos: a wide thin plate seen from below is a lily pad
       else if (kind < 0.42) { const r = 0.14 + R() * 0.2; boulder(g, R, p(0), r, r * 0.75, pick(DOME)); }
@@ -548,6 +590,46 @@ float growthAt(vec2 P){ float d = seaRim(P);
     g.grid(3, 4, (u, v) => { const t = v * 2 - 1, fork = o.fork * (1 - Math.abs(t)); return { p: [tailS - 0.03 + u * (0.23 - fork * u), 0, t * mix(H(tailS) * 0.8, o.tail, u)], col: o.col(1, t, 1) }; }, fin);
     g.grid(5, 1, (u, v) => { const s = mix(0.24, 0.7, u); return { p: [s + v * 0.05, 0, H(s) * 0.9 + v * o.dorsal * Math.sin(Math.PI * Math.pow(u, 0.7))], col: o.col(s, 1.2, 2) }; }, fin);
     g.grid(3, 1, (u, v) => { const s = mix(0.48, 0.72, u); return { p: [s + v * 0.05, 0, -H(s) * 0.9 - v * o.dorsal * 0.7 * Math.sin(Math.PI * u)], col: o.col(s, -1.2, 2) }; }, fin);
+    return g;
+  }
+  // A longfin batfish (Platax teira), drawn from the animal and not from the reef fish's common shape: a disc of a body
+  // as tall as it is long with a steep forehead and a small mouth, pressed flat from side to side; a dorsal and an anal
+  // fin that sweep back like the blades of a sickle and make it taller still; two long yellow ventral fins hanging under
+  // the breast; a short square tail. Silver, greyer along the back, with a dark bar down through the eye, a second
+  // from the front of the dorsal fin to the belly, and a faint third at the root of the tail; the fins dusky at their edges.
+  function batMesh() {
+    const g = new Geo(), L = 0.78, silver = [0.9, 0.9, 0.84], dark = [0.13, 0.13, 0.12], dusk = [0.3, 0.29, 0.24], gold = [0.86, 0.7, 0.2];
+    const top = (s) => 0.4 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.52)), 0.72) + 0.03, bot = (s) => -0.38 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.6)), 0.7) - 0.03;
+    const bar = (s, at, wd) => 1 - ss(wd * 0.55, wd, Math.abs(s - at));                    // soft at its edges, as on the fish
+    const skin = (s, up) => {
+      let c = mix3(silver, [0.58, 0.6, 0.55], ss(0.2, 1, up) * 0.75);                       // greyer along the back
+      c = mix3(c, [0.95, 0.95, 0.9], ss(0.1, 1, -up) * 0.6);                                 // pale at the belly
+      c = mix3(c, [0.9, 0.86, 0.6], 0.25 * ss(0.3, 0.6, s) * ss(-0.2, -0.9, up));            // a yellow wash low on the flank
+      return mix3(c, dark, Math.max(0.92 * bar(s, 0.105, 0.045), 0.88 * bar(s, 0.29 + 0.03 * up, 0.06), 0.45 * bar(s, 0.72, 0.04)));
+    };
+    const wide = (s) => 0.085 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.6)), 0.6) + 0.006;      // thickest behind the head, a blade at back and edges
+    const flank = (s, z) => { const up = clamp((z - (top(s) + bot(s)) / 2) / ((top(s) - bot(s)) / 2), -1, 1); return Math.pow(Math.sqrt(1 - up * up), 1.25) * wide(s); };      // how far out the skin is there
+    g.grid(30, 16, (u, v) => {
+      const s = Math.pow(u, 0.9) * L, an = v * 6.2832, up = Math.sin(an), mid = (top(s) + bot(s)) / 2, half = (top(s) - bot(s)) / 2 * (u < 0.02 ? 0.3 : 1);
+      return { p: [s, Math.sign(Math.cos(an)) * Math.pow(Math.abs(Math.cos(an)), 1.25) * wide(s), mid + up * half], col: skin(s, up) };
+    }, { wrap: true, animal: true, out: [0.4, 0, 0] });
+    const fin = { n: [0, 0.55, 0.83] };
+    // the eye, on each side: a dark pupil in a pale gold ring, inside the first bar; it lies on the skin, just proud of it
+    g.body = g.n; g.eyes = [g.n, 0];
+    for (const side of [-1, 1]) for (const [r0, r1, c0, c1] of [[0, 0.013, [0.02, 0.02, 0.03], [0.02, 0.02, 0.03]], [0.013, 0.024, [0.85, 0.75, 0.38], [0.7, 0.62, 0.34]]])
+      g.grid(1, 10, (u, v) => { const a = v * 6.2832, r = mix(r0, r1, u), x = 0.112 + Math.cos(a) * r, z = 0.085 + Math.sin(a) * r; return { p: [x, side * (flank(x, z) + 0.007), z], col: u ? c1 : c0 }; }, { n: [0, side, 0.2] });
+    g.eyes[1] = g.n;
+    // tail: short, square-ended, pale with a dusky edge
+    g.grid(4, 6, (u, v) => { const t = v * 2 - 1; return { p: [L - 0.03 + u * 0.2, 0, t * mix(0.07, 0.17, Math.pow(u, 0.7)) * (1 - 0.06 * u * t * t)], col: mix3([0.62, 0.6, 0.44], dark, ss(0.55, 1, u) * 0.8) }; }, fin);
+    // dorsal and anal fins: tall at the front, swept back, trailing off toward the tail
+    for (const way of [1, -1]) g.grid(10, 4, (u, v) => {
+      const s = mix(0.17, 0.74, u), edge = way > 0 ? top(s) : bot(s), tall = (way > 0 ? 0.36 : 0.33) * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.5)), 1.5) * (1 - 0.35 * u) + 0.015;
+      return { p: [s + v * (0.1 + 0.16 * (1 - u)), 0, edge * 0.93 + way * v * tall], col: mix3(mix3([0.6, 0.6, 0.54], [0.44, 0.42, 0.3], v), dark, Math.max(0.9 * bar(s, 0.29, 0.075), ss(0.4, 1, v) * 0.85, 0.5 * (1 - u))), lag: 1 + v * 0.6 };
+    }, fin);
+    // ventral fins: two long yellow streamers under the breast
+    for (const side of [-1, 1]) g.grid(5, 1, (u, v) => ({ p: [0.27 + u * 0.2 + v * 0.035 * (1 - u), side * (0.02 + 0.015 * u), bot(0.27) * 0.9 - u * 0.3 + v * 0.02], col: mix3(gold, dusk, ss(0.5, 1, u) * 0.7), lag: 1 + u }), fin);
+    // pectoral fins: small and clear, fanning at its sides
+    for (const side of [-1, 1]) g.grid(3, 2, (u, v) => ({ p: [0.27 + u * 0.11, side * (0.075 + u * 0.05), -0.07 + (v - 0.5) * 0.1 * (0.4 + u)], col: [0.82, 0.8, 0.66], a: 0.75, w: u * 0.5, lag: 1 + u }), { n: [0, side, 0.3] });
     return g;
   }
   // A thresher shark: a slim shark whose tail's upper blade is as long as the rest of it, long sickle fins at its sides.
@@ -590,9 +672,25 @@ float growthAt(vec2 P){ float d = seaRim(P);
   };
   // how far below its middle a fish reaches, in body lengths: belly, the fin under it, the tail's lower tip
   for (const k in KINDS) { const m = KINDS[k].mesh; KINDS[k].below = Math.max(1.1 * m.h, m.h + 0.7 * m.dorsal, m.tail); }
+  if (SHOAL) KINDS.bat.below = 0.7;      // the shoal's batfish (batMesh) hangs lower: its anal fin and its ventral streamers
   // the lowest a fish may be so that all of it, nose to tail, is clear of the sand, whichever way the ground slopes
+  // The small corals that stand on the sand by themselves (buildScatter): where each is, how wide and how tall, kept
+  // beside what is drawn, so that whoever swims low asks one thing for sand, heads and these alike. In squares of one
+  // metre; a coral is entered in every square it could be met from.
+  const bits = [], bitGrid = new Map(), BIT_REACH = 1.5;
+  function addBit(x, z, r, top) {
+    const b = { x, z, r, top }; bits.push(b);
+    for (let i = Math.floor(x - r - BIT_REACH); i <= Math.floor(x + r + BIT_REACH); i++) for (let j = Math.floor(z - r - BIT_REACH); j <= Math.floor(z + r + BIT_REACH); j++) { const k = i * 4096 + j; if (!bitGrid.has(k)) bitGrid.set(k, []); bitGrid.get(k).push(b); }
+  }
+  // the top of the tallest of them within `reach` of this spot (reach: half the swimmer's width), or far below if none
+  function bitTop(x, z, reach) {
+    const near = bitGrid.get(Math.floor(x) * 4096 + Math.floor(z)); let y = -99;
+    if (near) for (const b of near) if (b.top > y && Math.hypot(b.x - x, b.z - z) < b.r + Math.min(reach, BIT_REACH)) y = b.top;
+    return y;
+  }
   function aboveSand(f, K) {
-    const half = 0.5 * f.len, lo = Math.max(MAP.floor(f.x, f.z), MAP.floor(f.x + f.hx * half, f.z + f.hz * half), MAP.floor(f.x - f.hx * half, f.z - f.hz * half));
+    const half = 0.5 * f.len, lo = Math.max(MAP.floor(f.x, f.z), MAP.floor(f.x + f.hx * half, f.z + f.hz * half), MAP.floor(f.x - f.hx * half, f.z - f.hz * half),
+      bitTop(f.x, f.z, 0.06), bitTop(f.x + f.hx * half, f.z + f.hz * half, 0.06), bitTop(f.x - f.hx * half, f.z - f.hz * half, 0.06));
     return lo + K.below * f.len + 0.012 + 0.3 * K.bend * f.len;     // and a little for the sway of its body
   }
   function turtleMesh() {
@@ -842,7 +940,7 @@ void main(){
       if (SL.ready) settle(h, i);
     };
     const jobs = plan.map(grow);
-    Object.keys(KINDS).forEach((k) => jobs.push(() => (meshes[k] = fishMesh(KINDS[k].mesh).upload(gl))));
+    Object.keys(KINDS).forEach((k) => jobs.push(() => (meshes[k] = (k === "bat" && SHOAL ? batMesh() : fishMesh(KINDS[k].mesh)).upload(gl))));
     jobs.push(() => { meshes.thresher = thresherMesh().upload(gl); meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl); meshes.ray = rayMesh().upload(gl); meshes.eel = eelMesh().upload(gl); });
     jobs.push(() => populate(o));
     if (SHOAL) {
@@ -867,6 +965,7 @@ void main(){
       jobs.push(() => lawns.push(buildRim(2399, 235, 305, 1.2)));                  // and the front of the wall once more    // front left first: where the page opens
     } else for (let s = 0; s < 2; s++) jobs.push(() => lawns.push(buildCrust(s, 733 + s, 10, 170), buildCrust(s, 977 + s, s ? -50 : 130, s ? 50 : 230)));
     jobs.push(() => wider());
+    if (SHOAL) for (let k = 0; k < 6; k++) jobs.push(() => lawns.push(buildScatter(3301 + k, [210, 270, 150, 330, 90, 30][k], [210, 270, 150, 330, 90, 30][k] + 60)));      // the sand between the heads; front first
     if (!SHOAL) jobs.push(() => lawns.push(buildFinds()));      // sea stars, giant clams and anemones with their clownfish, in the sea as it is live too; last, so nothing before it is shuffled
     const idle = (f) => setTimeout(f, 50);
     const next = () => { const j = jobs.shift(); if (!j) return; try { j(); } catch (e) { console.warn("reef", e); return; } idle(next); };
@@ -912,7 +1011,7 @@ void main(){
   }
   // the highest thing growing near a point: what a swimmer there has to clear (`but`: the head it has come to, if any)
   SL.over = function (x, z, but, reach) {
-    let y = MAP.floor(x, z);
+    let y = Math.max(MAP.floor(x, z), bitTop(x, z, reach === undefined ? 0.2 : reach));
     for (const h of heads) if (h !== but && Math.hypot(h.x - x, h.z - z) < h.r * 1.15 + (reach === undefined ? 0.5 : reach)) y = Math.max(y, h.peak);
     return y;
   };
@@ -968,7 +1067,7 @@ void main(){
     if (kind === "whale") {
       const pts = SHOAL ? [[15, 27], [6, 22.5], [-3, 21.5]] : [[15, 25], [7, 19.5], [-1, 17.6]];
       for (let k = 0; k <= 13; k++) { const an = 0.6 + k * 0.785; pts.push([BLUE.x + Math.cos(an) * 2.3, BLUE.z + Math.sin(an) * 2.3]); }
-      if (SHOAL) { for (let k = 0; k <= 9; k++) pts.push(rimAt(2.9 + k * 0.42, 3.4)); pts.push([15, 22], [22, 32]); }      // round the shoal, over deep water all the way
+      if (SHOAL) { for (let k = 0; k <= 9; k++) pts.push(rimAt(2.9 + k * 0.42, 3.4 + 3.2 * rimSpur(2.9 + k * 0.42))); pts.push([15, 22], [22, 32]); }      // round the shoal, over deep water all the way
       else pts.push([-10.2, 8.6], [-7.4, 4.6], [-2.5, 3.4], [3, 3.7], [8.4, 5], [10.8, 9.5], [9.6, 14], [13, 20], [21, 31]);
       if (Math.random() < 0.5) pts.reverse();
       let wi = 1;
@@ -1211,7 +1310,7 @@ void main(){
       if (d > 0.12) steer(f, gx, gz, off ? 5 : 2.2 + f.speed * 1.5, dt); else if (keen) steer(f, diver.x, diver.z, 1.5, dt);      // there: it turns to look at you
       const under = K.below * f.len + 0.03, cap = -0.2 - 0.45 * f.len, tall = (h) => h.peak + under > cap;
       // the lowest it may swim here and a little ahead: over the sand and over the coral it can pass over (the rest it goes round)
-      const need = () => { let y = -9; for (let k = 0; k <= 3; k++) { const px = f.x + f.hx * 0.4 * k / 3, pz = f.z + f.hz * 0.4 * k / 3; y = Math.max(y, MAP.floor(px, pz)); for (const h of heads) if (!tall(h) && Math.hypot(h.x - px, h.z - pz) < h.r * 1.15 + 0.1) y = Math.max(y, h.peak); } return Math.max(Math.min(y + under, -0.09), aboveSand(f, K)); };
+      const need = () => { let y = -9; for (let k = SHOAL ? -2 : 0; k <= 3; k++) { const px = f.x + f.hx * 0.4 * k / 3, pz = f.z + f.hz * 0.4 * k / 3; y = Math.max(y, MAP.floor(px, pz), bitTop(px, pz, 0.12)); for (const h of heads) if (!tall(h) && Math.hypot(h.x - px, h.z - pz) < h.r * 1.15 + 0.1) y = Math.max(y, h.peak); } return Math.max(Math.min(y + under, -0.09), aboveSand(f, K)); };
       f.x += f.hx * f.speed * dt; f.z += f.hz * f.speed * dt;
       // coral that stands too near the surface for a fish this tall to pass over: it goes round it, as it does a stone
       for (const h of heads) { if (!tall(h)) continue; const hx = f.x - h.x, hz = f.z - h.z, hd = Math.hypot(hx, hz) || 1e-3, keep = h.r * 1.15 + 0.3; if (hd < keep) { f.x = h.x + hx / hd * keep; f.z = h.z + hz / hd * keep; } }
@@ -1454,5 +1553,5 @@ void main(){
     return { kind, x: o.x, y: o.y, z: o.z };
   };
   let scared = null;                                  // tests: a ring on the water here, as the page's ctx.fear would tell of one
-  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
+  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, bits, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();
