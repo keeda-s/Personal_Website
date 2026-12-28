@@ -452,7 +452,7 @@ void main(){
   { const q = new URLSearchParams(location.search).get("sea"); SC.asked = q === "code" || q === "paint"; SC.on = q !== "paint"; }
 
   let gl = null, prog = null, uni = null, failed = null, small = false, waveP, lightP, waveT, lightT, mirT, grid, gridN = 0, mirReady = 0, mirKey = "", mirEye = "", mirAt = -1e9, born = 0;
-  let shape = null, below = null, under = null, stoneP = null, stoneB = null, noDeep = false, light = null, mirBox = MIRROR;
+  let shape = null, below = null, under = null, stoneP = null, stoneB = null, noStone = false, noDeep = false, light = null, mirBox = MIRROR;
 
   function link(vert, frag) {
     const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
@@ -544,23 +544,34 @@ void main(){
   SC.floor = floorOf;
   // can the water be seen from below? Built once; if this graphics card can't, the visitor stays above it
   SC.deep = function () {
-    if (noDeep || !uni) return false;
+    if (noDeep || noStone || !uni) return false;
     if (below) return true;
     const was = gl.getParameter(gl.CURRENT_PROGRAM);
     try {
       under = shape.program(gl, BELOW(shape), shape.vert);
       gl.uniform1i(under.SEA, 2); gl.uniform1i(under.SPARK, 3); gl.uniform1i(under.WAVE, 5); gl.uniform1i(under.LIGHT, 6); gl.uniform1i(under.MIR, 7); gl.uniform1i(under.FAR, 4);
       gl.uniform3fv(under.GR, groundOf(shape));
-      stoneP = link(STONEV(), STONEF());
-      for (const k of ["EYE", "TURN", "TILT", "SPAN", "LIGHT"]) stoneP[k] = gl.getUniformLocation(stoneP.p, k);
       below = true;
     } catch (e) { console.warn("under water", e); noDeep = true; }
     gl.useProgram(was);
     return !!below;
   };
   // the stones below the tide, drawn among the animals so that each hides the other as it should
-  SC.stones = function ({ g, dist }, sun) {
-    if (!SC.deep() || !g) return;
+  // Seen from the first picture on, so they need neither the view from below nor the reef. SC.footed: they have been drawn, or can't be;
+  // the opening (index.html) waits for it, so that the stones never stand there without their feet.
+  SC.footed = false;
+  SC.stones = function (stones, sun) {
+    if (!uni || noStone) return;
+    try { drawStones(stones, sun); } catch (e) { console.warn("the stones under water", e); noStone = true; }
+    SC.footed = true;
+  };
+  function drawStones({ g, dist }, sun) {
+    if (!g) return;
+    if (!stoneP) {
+      const P = link(STONEV(), STONEF());
+      for (const k of ["EYE", "TURN", "TILT", "SPAN", "LIGHT"]) P[k] = gl.getUniformLocation(P.p, k);
+      stoneP = P;
+    }
     if (!stoneB) {
       const p = g.attributes.position.array, n = g.attributes.normal.array, c = g.attributes.color.array, out = [];
       for (let i = 0; i < p.length; i += 9) {
@@ -595,7 +606,7 @@ void main(){
     stoneP.at.forEach((a, i) => { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, [3, 3, 1][i], gl.FLOAT, false, 28, i * 12); });
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.drawArrays(gl.TRIANGLES, 0, stoneB.n); gl.enable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     stoneP.at.forEach((a) => a > 0 && gl.disableVertexAttribArray(a));
-  };
+  }
   // the picture below the water line, over whatever of the sea above it is already drawn
   SC.dive = function (o) {
     if (!SC.deep() || !light || !o.far) return;

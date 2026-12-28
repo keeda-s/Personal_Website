@@ -457,6 +457,26 @@ async function walkAround(page, { width, height }) {
   if (!closed) return "the advance's card stays open under water"
 }
 
+// The tree grows, it does not fade in: from its foot again, the wood first and the leaves behind it, and nothing answers for a limb that
+// is not there yet. Grown, it sheds a leaf when it is time for one.
+async function growsAgain(page) {
+  const seen = await page.evaluate(() => new Promise((ok) => {
+    const all = []; window.TREE.replay()
+    const look = () => {
+      const { wood, leaves } = window.TREE.growth, b = window.TREE.box()
+      all.push({ wood, leaves, answers: wood < 1 && window.TREE.at((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 40) })
+      if (window.TREE.here || all.length > 5000) ok(all); else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  }))
+  if (!(seen[0].wood < 0.3)) return `the tree does not start small (${JSON.stringify(seen[0])})`
+  if (!(seen.at(-1).wood >= 1)) return `the tree never finishes growing (${JSON.stringify(seen.at(-1))})`
+  if (seen.some((s, i) => i && s.wood < seen[i - 1].wood)) return "the tree shrinks while it grows"
+  if (seen.some((s) => s.answers)) return "a limb answers before it has grown"
+  await page.evaluate(() => window.TREE.shed())
+  if (!(await page.waitForFunction(() => window.TREE.fallen.length > 0, null, { timeout: 30_000 }).catch(() => null))) return "no leaf ever comes off the tree"
+}
+
 // Each project's part of the tree opens it: pointed at, its star lights; tapped, its card opens. The same touch as a drag or a double
 // tap moves the view and opens nothing, the trunk, the stones and the sky beside the tree are nobody's, close up the star comes to its limb, and under water nothing answers.
 async function touchTree(page) {
@@ -719,6 +739,8 @@ try {
       // The tree comes in its own files; a broken one leaves bare stone without an error. And no other tree may load, or show, before it.
       if (path === "/") {
         await page.waitForFunction(() => window.TREE?.here, null, { timeout: 60_000 }).catch(() => problem(`${where}: the island's tree never arrived`))
+        const grows = await growsAgain(page).catch(firstLine)
+        if (grows) problem(`${where}: ${grows}`)
         const others = await page.evaluate(() => performance.getEntriesByType("resource").map((r) => r.name).filter((n) => /\/island\/(tex\/(bark|leaves)|juniper\/)/.test(n)))
         if (others.length) problem(`${where}: loads another tree's files: ${others.join(", ")}`)
       }
@@ -1020,8 +1042,51 @@ try {
     await page.close()
     await probe.close()
   }
+  // The stones come with their feet: what stands in the water is drawn by the time the scene opens, and doesn't wait for the reef.
+  // Counted in the layer it is drawn in (the picture itself is all moving water and reflections there).
+  const feetFirst = async () => {
+    const where = "/?time=day (desktop), the scene open before the reef"
+    const page = await newScene(sizes.desktop)
+    page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
+    await page.route("**/island/sakura/**", (r) => r.abort())
+    // the reef is grown once the page has loaded, and a picture that never answers keeps it loading
+    await page.route("**/never.png", () => {})
+    await page.addInitScript(() => {
+      const feet = (window.__feet = { now: 0, atOpening: null, reef: null })
+      document.addEventListener("DOMContentLoaded", () => {
+        const i = new Image(); i.src = "/never.png"; i.hidden = true; document.body.append(i)
+      })
+      const watch = () => {
+        const draw = SEACODE.stones
+        SEACODE.stones = function (...what) {
+          draw.apply(this, what)
+          if (feet.now) return
+          const gl = document.querySelector("#world").getContext("webgl")
+          const [, , w, h] = gl.getParameter(gl.VIEWPORT), px = new Uint8Array(w * h * 4)
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px)
+          let n = 0
+          for (let k = 3; k < px.length; k += 4) if (px[k] > 25) n++
+          feet.now = n / (w * h)
+        }
+      }
+      // from the first script on: the scene can open before the page has been read to its end
+      let watched = false
+      new MutationObserver(() => {
+        if (!watched && window.SEACODE?.stones) { watched = true; watch() }
+        if (watched && feet.atOpening === null && !document.body.classList.contains("veiled")) { feet.atOpening = feet.now; feet.reef = SEALIFE.ready }
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] })
+    })
+    await page.goto(`${base}/?time=day`, { waitUntil: "commit", timeout: 45_000 })
+    await page.waitForFunction(() => window.__feet && window.__feet.atOpening !== null, null, { timeout: 60_000 }).catch(() => {})
+    const { atOpening, reef } = await page.evaluate(() => window.__feet)
+    if (atOpening === null) problem(`${where}: the scene never opened`)
+    if (reef) problem(`${where}: the reef was there already, so this proves nothing`)
+    if (!(atOpening > 0.01)) problem(`${where}: the stones stand there without their feet (${atOpening} of the layer)`)
+    else console.log(`${where}: the stones have their feet (${(atOpening * 100).toFixed(1)}% of the layer)`)
+    await page.close()
+  }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(feetFirst).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
   problem(String(e.message || e))
 } finally {

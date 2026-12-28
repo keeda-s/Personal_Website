@@ -51,16 +51,16 @@ float isleFloor(vec2 P){ vec2 e = P - ISLE.xy; if (dot(e, e) > 900.) return -99.
   // kit: from world.js { THREE, boulder, rockMat, NOISE, UG, rng, small (a phone), water (the clipping plane) }.
   // island(o, full) makes one, plain or full. Nothing here is made before the page has opened.
   function build(kit) {
-    const { THREE, NOISE, UG } = kit, rng = kit.rng, UF = { uFar: { value: 110 } };
+    const { THREE, NOISE, UG } = kit, rng = kit.rng, UF = { uFar: { value: 110 }, uIn: { value: 0 } };
     const hash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
     const vn = (x, z) => { const i = Math.floor(x), j = Math.floor(z), a = ss(0, 1, x - i), b = ss(0, 1, z - j), m = (p, q, k) => p + (q - p) * k; return m(m(hash(i, j), hash(i + 1, j), a), m(hash(i, j + 1), hash(i + 1, j + 1), a), b); };
 
     // far off the air takes their colour, by the real distance: at home that is most of it, standing on them almost none
     const airy = (m, more) => {
       m.onBeforeCompile = (sh) => {
-        if (more) more(sh); sh.uniforms.uFar = UF.uFar;
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uFar;")
-          .replace("#include <fog_fragment>", "#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * mix(vec3(1.), vec3(.60, .68, .80), smoothstep(20., 90., vFogDepth)), 1. - exp(-vFogDepth / uFar));\n#endif");
+        if (more) more(sh); sh.uniforms.uFar = UF.uFar; sh.uniforms.uIn = UF.uIn;
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uFar, uIn;")
+          .replace("#include <fog_fragment>", "#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * mix(vec3(1.), vec3(.60, .68, .80), smoothstep(20., 90., vFogDepth)), 1. - exp(-vFogDepth / uFar));\n#endif\n gl_FragColor *= uIn;");
       };
       m.customProgramCacheKey = () => "isle" + (more ? more.name : "");
       return m;

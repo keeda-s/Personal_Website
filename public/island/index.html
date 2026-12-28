@@ -1887,7 +1887,7 @@ let nightNow = 0;
 // the reef and what lives on it (sea-life.js): coral, its small fish, a turtle, a manta ray, jellies at night
 const REEF = window.SEALIFE && !params.has("noreef") ? window.SEALIFE : null;
 if (REEF) try { REEF.init(wgl, { HZ, F, A, small, params, fear: (x, z, now) => splashFear(x, z, now),
-  ring: (x, z, k) => { drops.push([x, z, clock, k]); if (drops.length > MAX_DROPS) drops.shift(); } }); } catch (e) { console.warn("reef", e); }
+  ring: ringAt }); } catch (e) { console.warn("reef", e); }
 const reefOn = () => REEF && REEF.ready && controls.fish > 0 && EXPLORE.far < 1;   // from a far island it is out of sight
 let shadowLook = [.55, 1, .3];   // shadow offset on the sand (x, z, per unit of depth) and strength, from the sun
 let seaList = [], seaLight = [0, 1, 0];
@@ -1934,8 +1934,9 @@ function drawSeaLayer() {
   const lgt = (() => { const l = [-shadowLook[0] * .4, 1, -shadowLook[1] * .4], k = Math.hypot(...l); return l.map((x) => x / k); })();
   const any3d = list.some(([, name]) => meshes[name]);
   seaList = list; seaLight = lgt;
-  if (any3d || reefOn() || EXPLORE.wet) gl.clear(gl.DEPTH_BUFFER_BIT);
-  if ((EXPLORE.wet || reefOn()) && window.TREE) SEAC.stones(TREE.stones, lgt);   // from above too: the reef grows on their walls, and they are seen going down into the deep
+  const feet = SEAC && window.TREE && (codedSea() || EXPLORE.wet || reefOn());   // from above too, reef or no reef: the stones are seen going down into the deep
+  if (any3d || feet || reefOn()) gl.clear(gl.DEPTH_BUFFER_BIT);
+  if (feet) SEAC.stones(TREE.stones, lgt);
   if (reefOn()) REEF.drawReef(lgt);
   for (const [a, name] of list) {
     if (meshes[name]) { if (shadowLook[2] > .01) drawMesh3D(a, name, true, lgt); }
@@ -2034,6 +2035,7 @@ function stepBuild() {
 
 // ---------- pointer: rings on the water ----------
 const drops = []; let lastDrop = 0;
+function ringAt(x, z, k) { drops.push([x, z, clock, k]); if (drops.length > MAX_DROPS) drops.shift(); }
 const onWater = (x, y) => x >= 0 && x <= 1 && (EXPLORE.h < 0 ? y < HZ - .01 && y > -TOP : y > EXPLORE.horizon + .01 && y <= 1 + EXT);   // from below, the surface is overhead
 addEventListener("pointermove", (e) => {
   const r = stage.getBoundingClientRect();
@@ -2924,13 +2926,13 @@ const STRUCT_TOP = [null, [.482, .25], [.655, .35], [.745, .37]];   // the top o
 // One sequence decides what a visitor sees first, and each step starts only from the one before it:
 //   "dark"    nothing yet
 //   "names"   the projects, once each has its place and its typeface. They need no picture, so they can be reached however long the rest takes
-//   "scene"   the sea in its light and the textured stones, together, once both have been drawn under the sheet (stepOpening, after each frame)
+//   "scene"   the sea in its light and the textured stones, down to their feet in the water, together, once both have been drawn under the sheet (stepOpening, after each frame)
 //   "tree"    the sheet has gone; only now does the tree start its fade (TREE.frame, world.js)
 // If the sea or the stones can't be had at all, it stays on "names".
 let opening = "dark";
 const veil = document.getElementById("veil");
 function stepOpening() {
-  if (WORLD3D && !ARRIVED.world && window.TREE) ARRIVED.world = TREE.stone;
+  if (WORLD3D && !ARRIVED.world && window.TREE && (!codedSea() || SEAC.footed)) ARRIVED.world = TREE.stone;
   const moon = MOONFACE || moonPos.vis < .01;
   if (opening === "names" && moon && [ARRIVED.sea, ARRIVED.light, ARRIVED.world].every(drawable)) { opening = "scene"; document.body.classList.remove("veiled"); }
   else if (opening === "scene" && getComputedStyle(veil).opacity === "0") { opening = "tree"; veil.remove(); }
@@ -3097,7 +3099,7 @@ function draw(t) {
     if (storm.rain) { let li = 0; for (let z = .5; z < 10; z += .5) li += rainAt(storm.rain, z) * .5;
       rainO = Object.assign({}, storm.rain, { wet: storm.wet, veilIsl: 1 - Math.exp(-li * .09) }); }
     else if (storm.wet > 0) rainO = { zF: -1, zB: -1, I: 0, wind: 0, P: [0, 0, .5, 1], fat: 0, wet: storm.wet, veilIsl: 0 };
-    if (window.TREE) TREE.frame({ opening, light: [lightDir[0], lightDir[1], .3 - .4 * lightDir[2]], mirror: codedSea() ? SEAC.mirror(w, storm.level) : null, dt, clock, w, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H, under: EXPLORE.under });
+    if (window.TREE) TREE.frame({ opening, light: [lightDir[0], lightDir[1], .3 - .4 * lightDir[2]], mirror: codedSea() ? SEAC.mirror(w, storm.level) : null, dt, clock, w, ring: ringAt, storm: storm.level, rain: rainO, flash: storm.flash * (.3 + .7 * storm.level), glow: SETTLE.glow, scale, OX, OY, STAGE_W, STAGE_H, under: EXPLORE.under });
   }
   wgl.uniform1f(wu.TOP, TOP); { const all = EXPLORE.wet || EXPLORE.tilted; wgl.uniform2f(wu.SEAV, all ? -TOP : 0, all ? 1 / (1 + EXT + TOP) : 1); }
   wgl.uniform1f(wu.EXT, EXT); wgl.uniform1f(wu.MIRK, Math.min(.6, .22 / Math.max(EXT, .01)));
