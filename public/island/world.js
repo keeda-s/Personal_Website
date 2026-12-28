@@ -990,7 +990,7 @@
   // and no other file of the page finished. A file that only waits behind others is not silent; still, 90 s without a byte of its own end any
   // try. The second try comes at once, later ones after growing pauses, cut short when the line comes back or the page is looked at again.
   // Several addresses (sizes of a picture) take turns, but after a silence the same one is asked again. A file that keeps arriving whole and
-  // can't be used costs its full size each time: from the third such copy on, the pauses are 5 minutes, then 10, 20 and so on, and nothing cuts them short.
+  // can't be used costs its full size each time: from the third such copy on, the pauses are 5 minutes, then 10, 20 and so on up to a day (a browser timer holds no more than 24 of them), and nothing cuts them short.
   const lull = (ms) => new Promise((ok) => {
     const on = () => { if (document.hidden) return; clearTimeout(t); removeEventListener("online", on); document.removeEventListener("visibilitychange", on); ok(); }, t = setTimeout(on, ms);
     addEventListener("online", on); document.addEventListener("visibilitychange", on); });
@@ -1011,7 +1011,7 @@
         clearTimeout(quiet); whole = true;
         return await make(new Blob(bits, { type: r.headers.get("content-type") || "" }));
       } catch (e) { clearTimeout(quiet); if (!stop.signal.aborted) turn++; stop.abort(); console.warn("sakura: asking again for", url, e); }
-      if (whole && ++spoiled > 2) await new Promise((ok) => setTimeout(ok, 5 * 60_000 * 2 ** (spoiled - 3)));
+      if (whole && ++spoiled > 2) await new Promise((ok) => setTimeout(ok, Math.min(24 * 60 * 60_000, 5 * 60_000 * 2 ** (spoiled - 3))));
       else if (n) await lull(Math.min(60_000, 500 * 2 ** (n - 1)));
     }
   };
@@ -1365,9 +1365,14 @@
   }
   // ---------- what the tree shows: leaves = work going into a project, flowers = people really using it ----------
   // Each project's limb carries its own leaves and flowers, 0 (bare) to 1 (full). The site asks /api/tree-metrics first:
-  //   { "projects": { "looksy": { "leaves": 0..1, "flowers": 0..1 }, "rig2rescue": {...}, "next": {...} } }
+  //   { "projects": { "looksy": { "leaves": 0..1, "flowers": 0..1, "quietDays": days since the last commit }, "rig2rescue": {...}, "next": {...} } }
   // and, until that exists, works them out from the two stats routes it already has. ?work=a,b,c&use=a,b,c (Looksy, Rig2Rescue,
   // next) overrides both, for previews; TREE.metrics({ looksy: { leaves, flowers }, ... }) sets them live.
+  // quietDays: a limb whose project has gone quiet sheds its leaves (stepFall). ?quiet=a,b,c sets them for previews.
+  const PROJECTS = ["looksy", "rig2rescue", "next"], QUIET = { looksy: 0, rig2rescue: 0, next: 0 };
+  const dryness = (days) => smooth((days - 3) / 11);   // a long weekend is nothing; two weeks without a commit is as dry as it gets
+  const daysSince = (date, now) => { const t = Date.parse(date); return t > 0 ? Math.max(0, (now - t) / 864e5) : 0; };   // no date: nothing is known, so nothing dries
+  const restOf = (dry, chance) => dry > 0 ? (.6 + .8 * chance) * 4 / dry : Infinity;   // seconds from one leaf to the next off a limb that dries: about 4 at its driest
   const TM = { looksy: { leaves: .55, flowers: .25 }, rig2rescue: { leaves: .45, flowers: 0 }, next: { leaves: .12, flowers: 0 } };
   const lg = (x, full) => clamp(Math.log10(1 + Math.max(0, x || 0)) / Math.log10(1 + full), 0, 1);
   let TMlive = null;   // while a preview shows a look, the real numbers wait here
@@ -1375,7 +1380,9 @@
     if (o) { if (!TMlive) TMlive = JSON.parse(JSON.stringify(TM)); for (const k in TM) { TM[k].leaves = o.leaves; TM[k].flowers = o.flowers; } }
     else if (TMlive) { for (const k in TM) Object.assign(TM[k], TMlive[k]); TMlive = null; }
   };
-  const setTM = (o) => { if (TMlive) { const t = TM; for (const k of ["looksy", "rig2rescue", "next"]) if (o && o[k]) Object.assign(TMlive[k], o[k]); return; } for (const k of ["looksy", "rig2rescue", "next"]) if (o && o[k]) for (const f of ["leaves", "flowers"]) if (typeof o[k][f] === "number") TM[k][f] = clamp(o[k][f], 0, 1); };
+  const setTM = (o) => { for (const k of PROJECTS) if (o && o[k] && o[k].quietDays >= 0 && !params.has("quiet")) QUIET[k] = o[k].quietDays;
+    if (TMlive) { const t = TM; for (const k of ["looksy", "rig2rescue", "next"]) if (o && o[k]) Object.assign(TMlive[k], o[k]); return; } for (const k of ["looksy", "rig2rescue", "next"]) if (o && o[k]) for (const f of ["leaves", "flowers"]) if (typeof o[k][f] === "number") TM[k][f] = clamp(o[k][f], 0, 1); };
+  if (params.has("quiet")) params.get("quiet").split(",").forEach((d, i) => { if (PROJECTS[i] && +d >= 0) QUIET[PROJECTS[i]] = +d; });
   if (params.has("work") || params.has("use")) {
     const w = (params.get("work") || "").split(",").map(Number), u = (params.get("use") || "").split(",").map(Number);
     ["looksy", "rig2rescue", "next"].forEach((k, i) => { if (!isNaN(w[i]) && params.get("work")) TM[k].leaves = clamp(w[i], 0, 1); if (!isNaN(u[i]) && params.get("use")) TM[k].flowers = clamp(u[i], 0, 1); });
@@ -1384,7 +1391,7 @@
       if (d && d.projects) { setTM(d.projects); return; }
       // stand-in until the metrics API is linked. Leaves follow the same rule for every project: commits in the last 30 days.
       // Flowers are real use: Looksy's from the people using it (Rig2Rescue has no users yet, so no flowers).
-      const commits = (k, url) => fetch(url, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (d && typeof d.commitsLast30Days === "number") setTM({ [k]: { leaves: lg(d.commitsLast30Days, 80) } }); }).catch(() => {});
+      const commits = (k, url) => fetch(url, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (d && typeof d.commitsLast30Days === "number") setTM({ [k]: { leaves: lg(d.commitsLast30Days, 80), quietDays: daysSince(d.lastUpdate, Date.now()) } }); }).catch(() => {});
       commits("looksy", "/api/looksy-progress");
       commits("rig2rescue", "/api/rig2rescue-progress");
       fetch("/api/looksy-stats", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((d) => { if (d && typeof d.people === "number") setTM({ looksy: { flowers: lg(d.people, 2000) } }); }).catch(() => {});
@@ -1424,7 +1431,9 @@
   // ---------- now and again a leaf comes off and floats away on the sea ----------
   // It is a real one of the crown's, drawn by the same material: its few triangles are copied out, and the copy tumbles down on the wind,
   // lands with a small ring, drifts a while and goes under. It is as pale as a young leaf (aBorn), to be seen on the water. A limb in flower only loses flowers. One at a time or so: never a shower.
-  const fallen = [], crownOf = {}; let nextFall = Infinity;
+  // Leaves and flowers each wait until their own kind is fully out: one whose file came late is still hidden when the wood is long grown.
+  // Beside that odd leaf from anywhere, a limb whose project has gone quiet loses its own, more often the longer its last commit is ago (QUIET).
+  const fallen = [], crownOf = {}, dryFall = [Infinity, Infinity, Infinity]; let nextFall = Infinity;
   const fallFrom = (kind) => {   // a random piece of the crown: its triangles, and where it hangs
     const { g, m } = crownOf[kind], idx = g.index.array, cen = g.getAttribute("aCen"), same = (a, b) => cen.getX(a) === cen.getX(b) && cen.getY(a) === cen.getY(b) && cen.getZ(a) === cen.getZ(b);
     const t = Math.floor(Math.random() * idx.length / 3) * 3; let a = t, b = t + 3;
@@ -1432,11 +1441,11 @@
     while (b < idx.length && same(idx[b], idx[t])) b += 3;
     return { g, m, tri: idx.slice(a, b), lab: Math.round(g.getAttribute("aLab").getX(idx[t])), cen: new THREE.Vector3().fromBufferAttribute(cen, idx[t]) };
   };
-  const shed = () => {
-    const lim = [0, ...SKU.uLeaf.value.toArray(), SKU.uLeaf5.value], blo = [0, ...SKU.uBloom.value.toArray(), SKU.uBloom5.value], sum = (l, k) => sakIn[k] ? l.reduce((a, b) => a + b) : 0;
-    const L = sum(lim, "leaves"), B = sum(blo, "petals"); if (L + B < .1) return false;
-    for (let n = 0; n < 24; n++) {
-      const kind = Math.random() * (L + B) < L ? "leaves" : "petals", p = fallFrom(kind), amt = (kind === "leaves" ? lim : blo)[p.lab]; if (Math.random() > amt * 2) continue;
+  const shed = (limb = 0) => {   // limb: only a leaf of this one
+    const lim = [0, ...SKU.uLeaf.value.toArray(), SKU.uLeaf5.value], blo = [0, ...SKU.uBloom.value.toArray(), SKU.uBloom5.value], sum = (l, k) => GROW[k].value >= GROW.end ? limb ? l[limb] : l.reduce((a, b) => a + b) : 0;
+    const L = sum(lim, "leaves"), B = limb ? 0 : sum(blo, "petals"); if (L + B < (limb ? .02 : .1)) return false;
+    for (let n = 0; n < (limb ? 90 : 24); n++) {
+      const kind = Math.random() * (L + B) < L ? "leaves" : "petals", p = fallFrom(kind), amt = (kind === "leaves" ? lim : blo)[p.lab]; if (limb ? p.lab !== limb : Math.random() > amt * 2) continue;
       const at = sak.localToWorld(p.cen.clone()), out = at.clone().sub(BASE).setY(0).normalize().add(new THREE.Vector3(0, 0, .7)).normalize(),   // away from the trunk, and rather toward us than out to sea
         a = (Math.random() - .5) * 1.4, sink = .5 + Math.random() * .2, secs = at.y / sink;
       const go = out.applyAxisAngle(UP, a).multiplyScalar(.2 + Math.random() * .3), end = at.clone().addScaledVector(go, secs).setY(0);
@@ -1450,7 +1459,7 @@
       const m = new THREE.Mesh(g, p.m); m.frustumCulled = false; m.matrixAutoUpdate = false; m.receiveShadow = true; scene.add(m);
       const P = g.getAttribute("position"), reach = Math.max(...Array.from({ length: N }, (_, i) => new THREE.Vector3().fromBufferAttribute(P, i).distanceTo(p.cen))) * sak.scale.x, [q0, q1, q2] = [0, 1, 2].map((i) => sak.localToWorld(new THREE.Vector3().fromBufferAttribute(P, i))), face = q1.sub(q0).cross(q2.sub(q0)).normalize();
       if (face.y < 0) face.negate();
-      fallen.push({ m, big: clamp(.16 / reach, 1, 5), at, go, flow, sink, t: 0, afloat: false, back: p.cen.clone().negate(), flat: new THREE.Quaternion().setFromUnitVectors(face, UP), ph: Math.random() * 6.283, spin: (Math.random() - .5) * 2.4, yaw: 0, lie: 0, base: at.clone() });
+      fallen.push({ m, big: clamp(.16 / reach, 1, 5), at, go, flow, sink, t: 0, afloat: false, lab: p.lab, kind, back: p.cen.clone().negate(), flat: new THREE.Quaternion().setFromUnitVectors(face, UP), ph: Math.random() * 6.283, spin: (Math.random() - .5) * 2.4, yaw: 0, lie: 0, base: at.clone() });
       return true;
     }
     return false;
@@ -1458,7 +1467,9 @@
   const stepFall = (o) => {
     if (!GROW.on || GROW.t < GROW.secs) return;
     const dt = Math.min(o.dt, .1), wind = 1 + 1.5 * o.storm; if (nextFall === Infinity) nextFall = 2;
-    if ((nextFall -= dt * wind) <= 0) nextFall = fallen.length < 6 && shed() ? 8 + Math.random() * 12 : 1;
+    if ((nextFall -= dt * wind) <= 0) nextFall = fallen.length < 24 && shed() ? 8 + Math.random() * 12 : 1;
+    PROJECTS.forEach((k, i) => { const rest = restOf(dryness(QUIET[k]), Math.random()); dryFall[i] = Math.min(dryFall[i], rest * 1.5) - dt * wind;
+      if (rest === Infinity) dryFall[i] = Infinity; else if (dryFall[i] <= 0) dryFall[i] = fallen.length < 24 && shed(SKU.uLabOf.value.getComponent(i)) ? rest : 1; });
     const q = new THREE.Quaternion(), e = new THREE.Euler(), M = new THREE.Matrix4();
     for (let i = fallen.length - 1; i >= 0; i--) {
       const f = fallen[i]; f.t += dt; let sway = 0;
@@ -1658,7 +1669,7 @@
     replay() { if (SAK) { GROW.hold = false; if (GROW.on) GROW.t = GROW.leaves.value = GROW.petals.value = 0; return; } intro.on = true; intro.hold = false; intro.skip = false; intro.t = 0; regrow.on = false; cur.G = 0; document.body.classList.add("tree-intro"); makeChip(); },
     get here() { return SAK ? sakIn.bark && SHOW.value === 1 && GROW.t === GROW.secs : true; },   // the tree has arrived and is grown (the smoke test waits for it)
     get growth() { return { wood: GROW.bark.value / GROW.wood, leaves: GROW.leaves.value, flowers: GROW.petals.value }; },   // for the smoke test: the wood is whole from 1 on
-    get fallen() { return fallen.map((f) => ({ at: f.at.toArray(), afloat: f.afloat })); },   // the leaves on their way down and on the sea (also for the smoke test)
+    get fallen() { return fallen.map((f) => ({ at: f.at.toArray(), afloat: f.afloat, kind: f.kind, of: SKU.uLabOf.value.toArray().indexOf(f.lab) + 1 })); },   // the leaves on their way down and on the sea (also for the smoke test)
     shed() { nextFall = 0; },
     get parts() { return Object.keys(sakIn).filter((k) => sakIn[k]); },   // of the wood, the leaves and the flowers, those in the picture (also for the smoke test)
     metrics(o) { setTM(o); },

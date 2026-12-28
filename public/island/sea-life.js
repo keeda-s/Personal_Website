@@ -597,6 +597,17 @@ float growthAt(vec2 P){ float d = seaRim(P);
   // fin that sweep back like the blades of a sickle and make it taller still; two long yellow ventral fins hanging under
   // the breast; a short square tail. Silver, greyer along the back, with a dark bar down through the eye, a second
   // from the front of the dorsal fin to the belly, and a faint third at the root of the tail; the fins dusky at their edges.
+  // The same fish from a photograph (public/island/sea-batfish.webp: a picture of a longfin batfish from the side,
+  // nose to the left, made for the page with an image model and cut out of its background). Two shallow shells, one
+  // for each flank, swelling over the body and flat where the fins are; each point carries where in the picture it
+  // is (red, green) in place of a colour, and the picture's own outline cuts the fish out (PHOTO in the shader).
+  const BAT_PHOTO = { src: "sea-batfish.webp", long: 0.97, high: 0.97 * 882 / 1024, mid: 0.53 };
+  function batPhotoMesh() {
+    const g = new Geo(), B = BAT_PHOTO;
+    const swell = (u, v) => 0.075 * Math.pow(Math.max(0, 1 - Math.pow((u - 0.4) / 0.38, 2) - Math.pow((v - 0.5) / 0.36, 2)), 0.55) + 0.002;
+    for (const side of [-1, 1]) g.grid(22, 18, (u, v) => ({ p: [u * B.long, side * swell(u, v), (B.mid - v) * B.high], col: [u, v, 0], w: 0, lag: u * 3 }), { out: [0.4 * B.long, 0, 0] });
+    return g;
+  }
   function batMesh() {
     const g = new Geo(), L = 0.78, silver = [0.9, 0.9, 0.84], dark = [0.13, 0.13, 0.12], dusk = [0.3, 0.29, 0.24], gold = [0.86, 0.7, 0.2];
     const top = (s) => 0.4 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.52)), 0.72) + 0.03, bot = (s) => -0.38 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.6)), 0.7) - 0.03;
@@ -818,15 +829,21 @@ void main(){
   c = aC;
 }`;
   const FRAG = `precision mediump float; varying vec4 c; varying float lit, wy, seen;
-uniform vec4 K, WCOL; uniform float GLOW, FADE, CLIP;
+uniform vec4 K, WCOL; uniform float GLOW, FADE, CLIP, PHOTO; uniform sampler2D TEX;
 void main(){
   if (wy > 0. || wy < CLIP || seen < .004) discard;      // nothing above the water; nothing of an eel that is down its hole; nothing faded right out (it would still hide what is behind it)
-  if (K.a > 0.) { float a = K.a * c.a * FADE * seen; gl_FragColor = vec4(K.rgb * a, a); return; }
-  vec3 col = c.rgb * (.34 + .72 * lit);
+  vec4 cc = c;
+  float shade = .34 + .72 * lit;
+  if (PHOTO > .5) {      // an animal drawn from a photograph: its colour and its outline are the picture's
+    vec4 t = texture2D(TEX, c.rg); if (t.a < .12) discard;
+    cc = vec4(t.rgb, smoothstep(.12, .6, t.a)); shade = .52 + .56 * lit;      // the photograph has its own light and shade in it already
+  }
+  if (K.a > 0.) { float a = K.a * cc.a * FADE * seen; gl_FragColor = vec4(K.rgb * a, a); return; }
+  vec3 col = cc.rgb * shade;
   col = max(mix(vec3(dot(col, vec3(.3, .5, .2))), col, 1.3), 0.);   // the page lays water over all this; keep the colour from washing out
   float d = 1. - exp(-max(0., -wy) * WCOL.a - .08);      // the water between it and the air takes its colour
-  col = mix(col * .95, WCOL.rgb, d * .34) + c.rgb * GLOW;
-  gl_FragColor = vec4(col * c.a, c.a) * FADE * seen; }`;
+  col = mix(col * .95, WCOL.rgb, d * .34) + cc.rgb * GLOW;
+  gl_FragColor = vec4(col * cc.a, cc.a) * FADE * seen; }`;
 
   // ---------- who is here ----------
   // What grows on the stones, where the page opens first. LEDGE: shelves of coral standing out of their walls
@@ -899,8 +916,9 @@ void main(){
     const sh = (ty, src) => { const s = gl.createShader(ty); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
     prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT())); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG)); gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    photos = {};
     U = {}; ["aP", "aN", "aC", "aW"].forEach((k) => (U[k] = gl.getAttribLocation(prog, k)));
-    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "EYE", "TURN", "TILT", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
+    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "PHOTO", "TEX", "EYE", "TURN", "TILT", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
 
     // Growing the reef takes a moment of work, so it is done a piece at a time once the page is up and drawing,
     // never in the way of the first paint; when all of it is there it fades in.
@@ -941,6 +959,8 @@ void main(){
     };
     const jobs = plan.map(grow);
     Object.keys(KINDS).forEach((k) => jobs.push(() => (meshes[k] = (k === "bat" && SHOAL ? batMesh() : fishMesh(KINDS[k].mesh)).upload(gl))));
+    // the shoal's batfish from its photograph, once that has come; until then, and if it never does, the drawn one
+    if (SHOAL && typeof Image !== "undefined" && !ctx.params.has("drawn")) jobs.push(() => { meshes.batPhoto = batPhotoMesh().upload(gl); photo("bat", BAT_PHOTO.src); });
     jobs.push(() => { meshes.thresher = thresherMesh().upload(gl); meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl); meshes.ray = rayMesh().upload(gl); meshes.eel = eelMesh().upload(gl); });
     jobs.push(() => populate(o));
     if (SHOAL) {
@@ -1505,6 +1525,24 @@ void main(){
   };
 
   // ---------- drawing ----------
+  // A photograph for an animal's skin: fetched, and handed to the graphics card when it has come. The page shares
+  // this context with other layers, so how pictures are unpacked is put back as it was found.
+  let photos = {};
+  function photo(name, src) {
+    const img = new Image(), mine = gl;
+    img.onload = () => {
+      if (gl !== mine || (gl.isContextLost && gl.isContextLost())) return;
+      const flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), pre = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL), was = gl.getParameter(gl.ACTIVE_TEXTURE);
+      const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, pre); gl.activeTexture(was);
+      photos[name] = t;
+    };
+    img.src = src;
+  }
   function bind(m) {
     gl.bindBuffer(gl.ARRAY_BUFFER, m.f);
     gl.vertexAttribPointer(U.aP, 3, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(U.aN, 3, gl.FLOAT, false, 32, 12); gl.vertexAttribPointer(U.aW, 2, gl.FLOAT, false, 32, 24);
@@ -1515,7 +1553,7 @@ void main(){
     gl.useProgram(prog);
     [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.enableVertexAttribArray(a));
     EXPLORE.set(gl, U); gl.uniform1f(U.T, T); gl.uniform3fv(U.LIGHT, light); gl.uniform4f(U.WCOL, 0.13, 0.33, 0.37, 1.25);
-    gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0); gl.uniform1f(U.FADE, fade); gl.uniform1f(U.CLIP, -99);
+    gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0); gl.uniform1f(U.FADE, fade); gl.uniform1f(U.CLIP, -99); gl.uniform1f(U.PHOTO, 0); wasPhoto = false;
   }
   function end() { [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.disableVertexAttribArray(a)); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); }
   // how far ahead of the eye something is, or -1 when it is out of the picture (behind us, off to a side, too far to see)
@@ -1554,10 +1592,13 @@ void main(){
     }
     return true;
   }
+  let wasPhoto = false;
   function body(a, name, bend, anim, shadow, look) {
-    const m = meshes[name], len = a.len * (a.vis === undefined ? 1 : a.vis);
+    const tex = name === "bat" && meshes.batPhoto ? photos.bat : null, m = tex ? meshes.batPhoto : meshes[name], len = a.len * (a.vis === undefined ? 1 : a.vis);
     if (len < 0.01) return;
     bind(m);
+    if (tex) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tex); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(U.TEX, 7); gl.uniform1f(U.PHOTO, 1); wasPhoto = true; }
+    else if (wasPhoto) { gl.uniform1f(U.PHOTO, 0); wasPhoto = false; }
     gl.uniform4f(U.POS, a.x, a.z, a.hx, a.hz); gl.uniform4f(U.BODY, len, a.ph, bend, a.y); gl.uniform4f(U.ANIM, anim[0], anim[1], anim[2], anim[3]);
     if (shadow) {
       // a shadow only from something near the bottom; from higher up it is lost in the water
@@ -1655,5 +1696,5 @@ void main(){
   };
   let eyeWas = null, eyeSpeed = 0, hand = null;      // the visitor: where their eye was a step ago, how fast it moves; where their pointer is (SL.hand)
   let scared = null;                                  // tests: a ring on the water here, as the page's ctx.fear would tell of one
-  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return hand; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
+  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, batPhotoMesh, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return hand; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();
