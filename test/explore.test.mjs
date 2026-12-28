@@ -93,6 +93,24 @@ test("looking at the sky, a drag up comes back down out of it before it climbs",
   assert.ok(X.goal.look === 0 && X.goal.over > 0, JSON.stringify(X.goal))
 })
 
+test("looking at the sky, down alone leaves it and goes on into the sea, by a drag, a swipe or the key", () => {
+  const ways = {
+    drag: (send, i) => { send("pointerdown", { pointerId: 1, clientX: 600, clientY: 100 }); send("pointermove", { pointerId: 1, clientX: 600, clientY: 160, timeStamp: i * 500 }); send("pointercancel", { pointerId: 1 }) },
+    swipe: (send, i) => send("wheel", { deltaX: 0, deltaY: -60, wheelDeltaY: 180, timeStamp: i * 500 }),
+    key: (send) => send("keydown", { key: "ArrowDown" }),
+  }
+  for (const [name, down] of Object.entries(ways)) {
+    const { X, send, settle } = page("?look=.3"); seaToDive()
+    let last = X.goal.look, h = 1
+    for (let i = 1; i <= 80 && X.goal.h > -1; i++) {
+      down(send, i); settle()
+      assert.ok(X.goal.look <= last && X.goal.over === 0 && X.h <= h, `${name} ${i}: ${JSON.stringify(X.goal)}`)
+      last = X.goal.look; h = X.h
+    }
+    assert.ok(X.goal.look === 0 && X.goal.h <= -1, `${name} never reaches the water: ${JSON.stringify(X.goal)}`)
+  }
+})
+
 test("pointAt finds any point of the scene in the frame as the shaders draw it: level, turned, tilted over the island, under water; null behind us", () => {
   for (const search of ["", "?turn=120", "?over=60", "?turn=-75&over=35", "?rise=-1.2", "?rise=-2&turn=200"]) {
     const { X, settle } = page(search); settle()

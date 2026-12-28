@@ -183,13 +183,13 @@ vec4 framed(vec4 p){ return vec4(p.x, p.y * SPAN.x + p.w * SPAN.y, p.zw); }
   }
   // One line from straight above the island to the deep, dy px of a drag along it: down, and the eye comes down over the tree to
   // where the page opens, on through the surface and into the sea; up is the way back. The sky is looked up at only from the
-  // moon's card (lookAt); from there the same drag comes back down out of it.
+  // moon's card (lookAt); from there a drag either way first comes back out of it, and then goes on its own way.
   function nod(dy) {
     const px = innerHeight && EX.base ? EX.base.H * EX.base.scale * lensGoal() : 900, slow = Math.sqrt(lensGoal());
     if (painted()) return lower(dy, px, slow);
     if (goal.look > 0) {
-      const look = goal.look + dy / px; goal.look = clamp(look, 0, up(goal.z));
-      if (look >= 0) return; dy = look * px;
+      const rest = Math.abs(dy) - goal.look * px; goal.look = Math.max(0, -rest / px);
+      if (rest <= 0) return; dy = Math.sign(dy) * rest;
     }
     if (goal.h < 1 || (dy > 0 && !goal.over)) {                // near the surface and in the water: slowly by the surface, faster in the deep
       const rate = .0042 * clamp(Math.abs(goal.h), .6, 6) / slow, h = goal.h - dy * rate;
