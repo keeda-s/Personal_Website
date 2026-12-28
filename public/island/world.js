@@ -990,7 +990,7 @@
   // and no other file of the page finished. A file that only waits behind others is not silent; still, 90 s without a byte of its own end any
   // try. The second try comes at once, later ones after growing pauses, cut short when the line comes back or the page is looked at again.
   // Several addresses (sizes of a picture) take turns, but after a silence the same one is asked again. A file that keeps arriving whole and
-  // can't be used costs its full size each time: from the third such copy on, the pauses are 5 minutes, then 10, 20 and so on, and nothing cuts them short.
+  // can't be used costs its full size each time: from the third such copy on, the pauses are 5 minutes, then 10, 20 and so on up to a day (a browser timer holds no more than 24 of them), and nothing cuts them short.
   const lull = (ms) => new Promise((ok) => {
     const on = () => { if (document.hidden) return; clearTimeout(t); removeEventListener("online", on); document.removeEventListener("visibilitychange", on); ok(); }, t = setTimeout(on, ms);
     addEventListener("online", on); document.addEventListener("visibilitychange", on); });
@@ -1011,7 +1011,7 @@
         clearTimeout(quiet); whole = true;
         return await make(new Blob(bits, { type: r.headers.get("content-type") || "" }));
       } catch (e) { clearTimeout(quiet); if (!stop.signal.aborted) turn++; stop.abort(); console.warn("sakura: asking again for", url, e); }
-      if (whole && ++spoiled > 2) await new Promise((ok) => setTimeout(ok, 5 * 60_000 * 2 ** (spoiled - 3)));
+      if (whole && ++spoiled > 2) await new Promise((ok) => setTimeout(ok, Math.min(24 * 60 * 60_000, 5 * 60_000 * 2 ** (spoiled - 3))));
       else if (n) await lull(Math.min(60_000, 500 * 2 ** (n - 1)));
     }
   };
@@ -1424,6 +1424,7 @@
   // ---------- now and again a leaf comes off and floats away on the sea ----------
   // It is a real one of the crown's, drawn by the same material: its few triangles are copied out, and the copy tumbles down on the wind,
   // lands with a small ring, drifts a while and goes under. It is as pale as a young leaf (aBorn), to be seen on the water. A limb in flower only loses flowers. One at a time or so: never a shower.
+  // Leaves and flowers each wait until their own kind is fully out: one whose file came late is still hidden when the wood is long grown.
   const fallen = [], crownOf = {}; let nextFall = Infinity;
   const fallFrom = (kind) => {   // a random piece of the crown: its triangles, and where it hangs
     const { g, m } = crownOf[kind], idx = g.index.array, cen = g.getAttribute("aCen"), same = (a, b) => cen.getX(a) === cen.getX(b) && cen.getY(a) === cen.getY(b) && cen.getZ(a) === cen.getZ(b);
@@ -1433,7 +1434,7 @@
     return { g, m, tri: idx.slice(a, b), lab: Math.round(g.getAttribute("aLab").getX(idx[t])), cen: new THREE.Vector3().fromBufferAttribute(cen, idx[t]) };
   };
   const shed = () => {
-    const lim = [0, ...SKU.uLeaf.value.toArray(), SKU.uLeaf5.value], blo = [0, ...SKU.uBloom.value.toArray(), SKU.uBloom5.value], sum = (l, k) => sakIn[k] ? l.reduce((a, b) => a + b) : 0;
+    const lim = [0, ...SKU.uLeaf.value.toArray(), SKU.uLeaf5.value], blo = [0, ...SKU.uBloom.value.toArray(), SKU.uBloom5.value], sum = (l, k) => GROW[k].value >= GROW.end ? l.reduce((a, b) => a + b) : 0;
     const L = sum(lim, "leaves"), B = sum(blo, "petals"); if (L + B < .1) return false;
     for (let n = 0; n < 24; n++) {
       const kind = Math.random() * (L + B) < L ? "leaves" : "petals", p = fallFrom(kind), amt = (kind === "leaves" ? lim : blo)[p.lab]; if (Math.random() > amt * 2) continue;
