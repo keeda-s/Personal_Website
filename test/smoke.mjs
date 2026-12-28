@@ -599,7 +599,7 @@ async function surfWeek(page) {
     const time = Array.from({ length: 216 }, (_, i) => Math.floor(Date.now() / 3600000) * 3600 + (i - 47) * 3600), of = (f) => time.map((_, i) => f(i))
     const waves = { time, swell_wave_height: of((i) => 2 + Math.sin(i / 20)), swell_wave_period: of(() => 13), swell_wave_direction: of(() => 230), sea_level_height_msl: of((i) => Math.sin(i / 4)) }
     const wind = { time, wind_speed_10m: of((i) => 20 + 9 * Math.sin(i / 9)), wind_direction_10m: of(() => 95), wind_gusts_10m: of(() => 40) }
-    window.SURF.open(window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()), window.SURF.spotFor({ name: "Perth", lat: 0, lon: 0 }), document.getElementById("localTime"))
+    window.SURF.open(window.__surf = window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()), window.SURF.spotFor({ name: "Perth", lat: 0, lon: 0 }), document.getElementById("localTime"))
   })
   await page.waitForTimeout(700)
   const look = () => page.evaluate(() => {
@@ -632,6 +632,9 @@ async function surfWeek(page) {
   await touch("pointerup", 0.5)
   await page.evaluate(() => document.querySelector(".surf-all").click())
   if (await page.evaluate(() => document.querySelector('.surf-days [aria-pressed="true"]') !== null || /noon/.test(document.getElementById("surfPlot").textContent))) return "the whole week does not come back"
+  // the page's minute draws it all anew under a visitor on the keyboard, who stays where they were
+  const kept = await page.evaluate(() => { const on = document.querySelectorAll(".surf-days button")[3]; on.focus(); window.SURF.renew(window.__surf); return !on.isConnected && document.activeElement.dataset.day === on.dataset.day })
+  if (!kept) return "the surf forecast loses the keyboard when it is drawn anew"
   await page.keyboard.press("Escape")
   if (await page.evaluate(() => document.querySelector("#surf.open") !== null || document.activeElement.id !== "localTime")) return "Escape does not close the surf forecast and go back to the clock"
 }
