@@ -626,6 +626,49 @@ async function surfWeek(page) {
   if (await page.evaluate(() => document.querySelector("#surf.open") !== null || document.activeElement.id !== "localTime")) return "Escape does not close the surf forecast and go back to the clock"
 }
 
+// The tab stays open: the card and the charts tell the same hour of one answer, hours later too, with the service gone by then.
+// Holes in the answer stay holes: every hour can be chosen, a missing direction is not north, and no line runs over what is missing.
+async function surfLater(page) {
+  const start = Math.floor(Date.now() / 86400000) * 86400 - 28800 - 86400, time = Array.from({ length: 216 }, (_, i) => start + i * 3600), hole = [60, 66]
+  const of = (f) => time.map((_, i) => f(i)), at = Math.floor(Date.now() / 3600000) * 3600 - start, gone = (i) => i >= hole[0] && i <= hole[1]
+  const waves = { time, swell_wave_height: of((i) => (gone(i) ? null : i / 20)), swell_wave_period: of(() => 13), swell_wave_direction: of(() => 230), sea_level_height_msl: of((i) => Math.sin(i / 4)) }
+  const wind = { time, wind_speed_10m: of(() => 16), wind_direction_10m: of((i) => (gone(i) ? null : 0)), wind_gusts_10m: of(() => 40) }
+  await page.addInitScript((t) => { const real = Date.now.bind(Date), base = real(); window.__later = 0; Date.now = () => t * 1000 + 600000 + window.__later * 3600000 + real() - base }, start + at)
+  const cors = { "access-control-allow-origin": "*" }, one = "https://marine-api.open-meteo.com/**", two = "https://api.open-meteo.com/**"
+  await page.route(one, (r) => r.fulfill({ headers: cors, json: { utc_offset_seconds: 28800, hourly: waves } }))
+  await page.route(two, (r) => r.fulfill({ headers: cors, json: { hourly: wind } }))
+  await page.goto(`${base}/?time=day`, { waitUntil: "commit", timeout: 45_000 })
+  await page.waitForFunction(() => document.body && document.getElementById("localTime")?.textContent && !document.body.classList.contains("veiled"), null, { timeout: 60_000 })
+  const open = (hours) => page.evaluate(async (hours) => {
+    window.__later = hours
+    const clock = document.getElementById("localTime")
+    clock.click()
+    for (let i = 0; i < 60 && !/Swell|answering/.test(document.getElementById("moonCard").innerText); i++) await new Promise((r) => setTimeout(r, 100))
+    await new Promise((r) => setTimeout(r, 400))
+    const card = document.getElementById("moonCard").innerText, button = document.getElementById("surfOpen")
+    if (button) button.click()
+    const panel = button && document.querySelector("#surf.open .surf-now").textContent, says = []
+    if (button && !hours) { const plot = document.getElementById("surfPlot"); for (let i = 0; i < 100; i++) { says.push(plot.getAttribute("aria-valuetext")); plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })) } }
+    const strokes = button && [...document.querySelectorAll("#surfPlot path[stroke-width='2']")].map((p) => p.getAttribute("d").split("M").length - 1)
+    if (button) window.SURF.close(); else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    return { card: (card.match(/([\d.]+) m/) || [])[1], panel: panel && (panel.match(/([\d.]+) m/) || [])[1], words: card, says, strokes }
+  }, hours)
+  const swell = (h) => ((at / 3600 + h) / 20).toFixed(1)
+  const first = await open(0)
+  if (first.card !== swell(0) || first.panel !== swell(0)) return `the card and the charts do not show this hour's swell, ${swell(0)} (${JSON.stringify([first.card, first.panel])})`
+  if (!/from the N\b/.test(first.words)) return `a wind from 0 degrees is not from the north: ${first.words}`
+  if (new Set(first.says).size !== 100) return "an hour of the forecast can't be chosen"
+  const empty = first.says.filter((t) => !/ m,/.test(t))
+  if (empty.length !== 7 || empty.some((t) => !/wind 16 km\/h(,|$)/.test(t))) return `the hours without swell or wind direction read wrong: ${JSON.stringify(empty)}`
+  if (first.strokes.join() !== "2,1,1") return `a line runs across missing hours (${first.strokes})`
+  await page.unroute(one); await page.route(one, (r) => r.abort())
+  const later = await open(4)
+  if (later.card !== swell(4) || later.panel !== swell(4)) return `four hours later the card and the charts do not show that hour's swell, ${swell(4)} (${JSON.stringify([later.card, later.panel])})`
+  if (!/forecast for Yallingup, from/.test(later.words)) return `an old forecast does not say when it is from: ${later.words}`
+  const over = await open(24 * 20)
+  if (over.card || over.panel || !/isn't answering/.test(over.words)) return `a forecast that ended is still shown: ${over.words}`
+}
+
 // The painting is a picture from the front, so a flick of any speed, any way, may only lean it: what is asked for and what
 // is shown both stay within its limits, during the drag and while it glides on.
 async function flickPainting(page, { width, height }) {
@@ -1094,6 +1137,13 @@ try {
     await page.close()
     await probe.close()
   }
+  const surfHours = async () => {
+    const where = "/?time=day (phone), the surf hours later", page = await newScene(sizes.phone)
+    page.on("pageerror", (e) => problem(`${where}: script error: ${e.message}`))
+    const wrong = await surfLater(page).catch(firstLine)
+    if (wrong) problem(`${where}: ${wrong}`); else console.log(`${where}: the card and the charts tell the same hour`)
+    await page.close()
+  }
   // The stones come with their feet: what stands in the water is drawn by the time the scene opens, and doesn't wait for the reef.
   // Counted in the layer it is drawn in (the picture itself is all moving water and reflections there).
   const feetFirst = async () => {
@@ -1138,7 +1188,7 @@ try {
     await page.close()
   }
   // One island scene at a time: a runner has no graphics card, and two scenes drawn at once starve each other and every page beside them.
-  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(feetFirst).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
+  await Promise.all([visitor(each(scenes)).then(seaFallback).then(badLine).then(treeLate).then(surfHours).then(feetFirst).then(graphicsLost), visitor(each(pages)).then(crew).then(villaUnscripted)])
 } catch (e) {
   problem(String(e.message || e))
 } finally {

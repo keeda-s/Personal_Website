@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import "../public/island/sky-bodies.js"
 import "../public/island/surf.js"
 
-const { spotFor, read } = globalThis.SURF, HOUR = 3600
+const { spotFor, read, now: at, stale } = globalThis.SURF, HOUR = 3600
 const t0 = Date.UTC(2026, 11, 27, 16) / 1000, times = Array.from({ length: 48 }, (_, i) => t0 + i * HOUR)
 const marine = (more) => ({ utc_offset_seconds: 8 * HOUR, hourly: { time: times, swell_wave_height: times.map((_, i) => 2 + i / 10), swell_wave_period: times.map(() => 13), swell_wave_direction: times.map(() => 230), sea_level_height_msl: times.map((_, i) => Math.cos((i - 20.25) / 24 * 2 * Math.PI)), ...more } })
 const wind = { hourly: { time: times, wind_speed_10m: times.map((_, i) => i), wind_direction_10m: times.map(() => 90), wind_gusts_10m: times.map(() => 40) } }
@@ -26,17 +26,39 @@ test("an exact place is Yallingup only when it is close by", () => {
   assert.equal(at(-31.95, 115.75), "your spot")
 })
 
-test("now is the nearest hour, and high water is found between the hours", () => {
-  const now = (t0 + 10.4 * HOUR) * 1000, sea = read(marine(), wind, now)
-  assert.deepEqual(sea.now.swell, { h: 3, p: 13, dir: 230 })
-  assert.deepEqual(sea.now.wind, { s: 10, dir: 90, g: 40 })
-  assert.equal(sea.now.tide.rising, true)
-  assert.ok(Math.abs(sea.now.tide.next / 1000 - (t0 + 20.25 * HOUR)) < 300)
+const ms = (h) => (t0 + h * HOUR) * 1000
+const tideOf = (f) => marine({ sea_level_height_msl: times.map((_, i) => f(i)) })
+
+test("the same answer gives each moment its own hour, and nothing once its hours are over", () => {
+  const sea = read(marine(), wind, ms(10.4))
+  assert.deepEqual(at(sea, ms(10.4)).swell, { h: 3, p: 13, dir: 230 })
+  assert.deepEqual(at(sea, ms(10.4)).wind, { s: 10, dir: 90, g: 40 })
+  assert.equal(at(sea, ms(14.4)).swell.h, 3.4)
+  assert.deepEqual(at(sea, ms(47 + 24)), {})
+  assert.deepEqual(at(sea, ms(-3)), {})
+  assert.equal(stale(sea, ms(10.5)), false)
+  assert.equal(stale(sea, ms(10.4) + 16 * 60000), true)
 })
 
-test("what a service leaves out stays out: no wind, no swell, no made-up zero", () => {
-  const now = (t0 + 10 * HOUR) * 1000, sea = read(marine({ swell_wave_height: times.map(() => null) }), null, now)
-  assert.equal(sea.now.swell, undefined)
-  assert.equal(sea.now.wind, undefined)
-  assert.equal(sea.hours[10].swell, null)
+test("high water is found between the hours, from either side of the crest", () => {
+  // twelve hours from high to high, the first at 9.7: between two hours, and in the half hour that rounds up
+  const sea = read(tideOf((i) => Math.cos((i - 9.7) / 12 * 2 * Math.PI)), null, 0), next = (h) => at(sea, ms(h)).tide
+  for (const [h, rising, turn] of [[8.2, true, 9.7], [9.5, true, 9.7], [9.9, false, 15.7], [10.2, false, 15.7], [15.9, true, 21.7]]) {
+    assert.equal(next(h).rising, rising, `at ${h}`)
+    assert.ok(Math.abs(next(h).next - ms(turn)) < 5 * 60000, `at ${h}: ${next(h).next - ms(turn)}`)
+  }
+})
+
+test("a tide that stops, or has a gap before its turn, gives no turn", () => {
+  assert.equal(at(read(tideOf((i) => (i <= 18 ? i : null)), null, 0), ms(10)).tide, undefined)
+  assert.equal(at(read(tideOf((i) => (i === 12 ? null : Math.cos((i - 14.7) / 12 * 2 * Math.PI))), null, 0), ms(10)).tide, undefined)
+})
+
+test("what a service leaves out stays out: no wind, no swell, no direction, no made-up zero", () => {
+  const sea = read(marine({ swell_wave_height: times.map(() => null) }), null, ms(10))
+  assert.equal(at(sea, ms(10)).swell, undefined)
+  assert.equal(at(sea, ms(10)).wind, undefined)
+  const blind = { hourly: { ...wind.hourly, wind_direction_10m: times.map((_, i) => (i === 10 ? null : 0)) } }
+  assert.equal(at(read(marine(), blind, 0), ms(10)).wind.dir, null)
+  assert.equal(at(read(marine(), blind, 0), ms(11)).wind.dir, 0)
 })
