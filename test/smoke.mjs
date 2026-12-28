@@ -468,6 +468,13 @@ async function walkAround(page, { width, height }) {
   if (!closed) return "the advance's card stays open under water"
 }
 
+// A project without a commit for two weeks: its own limb sheds, not just any.
+async function dries(page) {
+  await page.evaluate(() => window.TREE.metrics({ rig2rescue: { leaves: 0.4, quietDays: 14 } }))
+  const own = () => window.TREE.fallen.filter((f) => f.of === 2 && f.kind === "leaves").length >= 3
+  if (!(await page.waitForFunction(own, null, { timeout: 60_000 }).catch(() => null))) return `a quiet project's limb keeps its leaves (${JSON.stringify(await page.evaluate(() => window.TREE.fallen))})`
+}
+
 // The tree grows, it does not fade in: from its foot again, the wood first and the leaves behind it, and nothing answers for a limb that
 // is not there yet. Grown, it sheds a leaf when it is time for one.
 async function growsAgain(page) {
@@ -499,7 +506,7 @@ async function touchTree(page) {
       if (Object.hasOwn(gl, draw)) { was.push([gl, draw, gl[draw]]); gl[draw] = () => {} }
     window.__drawAgain = () => { for (const [gl, draw, f] of was) gl[draw] = f }
   })
-  try { return await touches(page) } finally { await page.evaluate(() => window.__drawAgain()) }
+  try { return (await touches(page)) || (await dries(page)) } finally { await page.evaluate(() => window.__drawAgain()) }
 }
 async function touches(page) {
   const { wrong, at } = await page.evaluate(async () => {
