@@ -224,8 +224,9 @@ test("with no word in the address the stones stand on a shoal whose edge falls i
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // SEALIFE.map.GLSL, by hand
   const rim = (x, z) => { const ex = (x + 0.2) / 9.8, ez = (z - 10.2) / 7.8, an = Math.atan2(ez, ex + 0.0001); return (Math.hypot(ex, ez) - 1) * 8.5 + 0.5 * Math.sin(an * 3 + 1) + 0.3 * Math.sin(an * 7 + 2) + 0.22 * Math.sin(an * 13 + 4) + 0.14 * Math.sin(an * 23 + 0.5); };
-  const floor = (x, z) => { const d = rim(x, z), an = Math.atan2((z - 10.2) / 7.8, (x + 0.2) / 9.8 + 0.0001), w = 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2), from = (0.4 + 0.35 * sm(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * sm(-1.6, -0.3, d) * (1 - sm(0, 0.5, d)); return -(1.3 + 0.5 * sm(-4, 0, d) - lip + 4.5 * sm(0, 0.4 * w, d) + 8.5 * sm(from, from + 0.6 * w, d) + 45.2 * sm(1.2, 7, d) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
-  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5)", "w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.)", "from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w", "lip = .45 * (.5 + .5 * sin(an * 17. + 1.) * sin(an * 5. + 2.)) * smoothstep(-1.6, -.3, d) * (1. - smoothstep(0., .5, d))", "-(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w, d) + 45.2 * smoothstep(1.2, 7., d) - .3 * seaBar(P))"])
+  const drops = (an, d, sp) => { const a = 0.5 * Math.sin(an * 5 + 0.3) * Math.sin(an * 2 + 1) + 2.6 * sp, b = 0.7 * Math.sin(an * 3 + 2.1) + 0.3 * Math.sin(an * 8 + 0.5) + 2.2 * sp, c = 0.8 * Math.sin(an * 2 + 4) + 0.4 * Math.sin(an * 7 + 1.7) + 0.8 * sp, e = 0.6 * Math.sin(an * 4 + 0.9) + 0.25 * Math.sin(an * 11 + 3); return 9 * sm(1.6 + a, 2.8 + a, d) + 11 * sm(2.9 + b, 4.3 + b, d) + 12 * sm(4 + c, 5.5 + c, d) + 13.2 * sm(5.1 + e, 6.6 + e, d); };
+  const floor = (x, z) => { const d = rim(x, z), an = Math.atan2((z - 10.2) / 7.8, (x + 0.2) / 9.8 + 0.0001), w = 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2), sp = sm(-0.1, 0.8, Math.sin(an * 2 + 0.6) * Math.sin(an * 5 + 2.4) + 0.25 * Math.sin(an * 11)) * (1 - sm(0.7, 0.83, Math.cos(an - 3.75))), dn = d + (0.42 * Math.sin(x * 1.7 + z * 0.9) * Math.sin(z * 2.3 - x * 0.6) + 0.2 * Math.sin(x * 4.1 + 1) * Math.sin(z * 3.7)) * sm(1, 2, d), from = (0.4 + 0.35 * sm(-0.2, 0.4, Math.sin(an * 6 + 1.3))) * w + 3 * sp, lip = 0.45 * (0.5 + 0.5 * Math.sin(an * 17 + 1) * Math.sin(an * 5 + 2)) * sm(-1.6, -0.3, d) * (1 - sm(0, 0.5, d)); return -(1.3 + 0.5 * sm(-4, 0, d) - lip + 4.5 * sm(0, 0.4 * w, d) + 8.5 * sm(from, from + 0.6 * w * (1 + 0.8 * sp), dn) + drops(an, dn, sp) - 0.3 * Math.exp(-(((x - 2.6) / 2.2) ** 2) - ((z - 3.6) / 2) ** 2)); };
+  for (const k of ["(P - vec2(-.2, 10.2)) / vec2(9.8, 7.8)", "atan(e.y, e.x + .0001)", "(length(e) - 1.) * 8.5 + .5 * sin(an * 3. + 1.) + .3 * sin(an * 7. + 2.) + .22 * sin(an * 13. + 4.) + .14 * sin(an * 23. + .5)", "w = 1.6 + .8 * sin(an * 9. + .7) * sin(an * 4. + 2.)", "smoothstep(-.1, .8, sin(an * 2. + .6) * sin(an * 5. + 2.4) + .25 * sin(an * 11.)) * (1. - smoothstep(.7, .83, cos(an - 3.75)))", "9. * smoothstep(1.6 + a, 2.8 + a, d) + 11. * smoothstep(2.9 + b, 4.3 + b, d) + 12. * smoothstep(4. + c, 5.5 + c, d) + 13.2 * smoothstep(5.1 + e, 6.6 + e, d)", "a = .5 * sin(an * 5. + .3) * sin(an * 2. + 1.) + 2.6 * sp, b = .7 * sin(an * 3. + 2.1) + .3 * sin(an * 8. + .5) + 2.2 * sp, c = .8 * sin(an * 2. + 4.) + .4 * sin(an * 7. + 1.7) + .8 * sp, e = .6 * sin(an * 4. + .9) + .25 * sin(an * 11. + 3.)", "from = (.4 + .35 * smoothstep(-.2, .4, sin(an * 6. + 1.3))) * w + 3. * sp", "dn = d + (.42 * sin(P.x * 1.7 + P.y * .9) * sin(P.y * 2.3 - P.x * .6) + .2 * sin(P.x * 4.1 + 1.) * sin(P.y * 3.7)) * smoothstep(1., 2., d)", "lip = .45 * (.5 + .5 * sin(an * 17. + 1.) * sin(an * 5. + 2.)) * smoothstep(-1.6, -.3, d) * (1. - smoothstep(0., .5, d))", "-(1.3 + .5 * smoothstep(-4., 0., d) - lip + 4.5 * smoothstep(0., .4 * w, d) + 8.5 * smoothstep(from, from + .6 * w * (1. + .8 * sp), dn) + seaRimDeep(an, dn, sp) - .3 * seaBar(P))"])
     assert.ok(SL.map.GLSL.includes(k), `the shader still says ${k}`);
   let top = 0, deep = 0;
   for (let x = -40; x <= 40; x += 1.3) for (let z = -30; z <= 50; z += 1.1) {
@@ -237,6 +238,136 @@ test("with no word in the address the stones stand on a shoal whose edge falls i
   assert.ok(top > 100 && deep > 1000);
   assert.ok(SL.map.floor(0, 0) < -12, "where the page opens the eye is over the wall, not the shoal");
   for (const S of SL.map.wall().stones) for (let i = 0; i < 120; i += 5) { const p = S.at(i, 39); assert.ok(SL.map.rim.out(p[0], p[2]) < -0.8 && p[1] > -2, "the stones stand on the shoal, and end at its sand"); }
+});
+
+// keeda, 28 Dec: zoomed out under water the shoal "is very square", it "should be a little bit more natural looking".
+// It was a drum: the same sheer wall on every bearing, so from the open water its two sides were straight lines.
+test("the shoal's wall is not the same on every bearing: sheer in places, a spur running out as a slope in others, and no two levels alike", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const out = (an, y) => { let a = 0, b = 14; for (let i = 0; i < 30; i++) { const m = (a + b) / 2, q = SL.map.rim.at(an, m); if (SL.map.floor(q[0], q[1]) > y) a = m; else b = m; } return a; };      // how far off the edge the rock is at that depth
+  for (const y of [-9, -11.5, -20, -35]) {
+    const far = []; for (let k = 0; k < 120; k++) far.push(out(k / 120 * 6.2832, y));
+    const lo = Math.min(...far), hi = Math.max(...far);
+    assert.ok(hi - lo > (y > -12 ? 3 : 1.8), `${-y} down the wall stands ${lo.toFixed(2)} to ${hi.toFixed(2)} off the edge: it must differ by bearing`);
+    if (y > -12) assert.ok(lo < 1.6 && hi > 4, `${-y} down there is both sheer wall (${lo.toFixed(2)}) and a spur (${hi.toFixed(2)})`);
+  }
+  // a level's outline is not the one above it moved out: the spurs of one are not the spurs of the next
+  const A = [], B = []; for (let k = 0; k < 120; k++) { A.push(out(k / 120 * 6.2832, -8)); B.push(out(k / 120 * 6.2832, -30) - out(k / 120 * 6.2832, -16)); }
+  const mean = (v) => v.reduce((s, x) => s + x, 0) / v.length, ma = mean(A), mb = mean(B);
+  const corr = A.reduce((s, x, k) => s + (x - ma) * (B[k] - mb), 0) / Math.sqrt(A.reduce((s, x) => s + (x - ma) ** 2, 0) * B.reduce((s, x) => s + (x - mb) ** 2, 0));
+  assert.ok(Math.abs(corr) < 0.6, `the deep ledges go their own way (likeness to the upper wall ${corr.toFixed(2)})`);
+});
+
+// keeda, 28 Dec: "Perhaps we can add more coral with the sand under the water."
+test("on the shoal's sand, between the coral heads, small corals stand in loose patches; none on the rays' sandbar, in a head or at a stone; the deep sand sea has none", () => {
+  const { SL, done } = sea(5, "shoal", true); done();
+  const d = SL.debug(), lawns = d.lawns.filter((l) => l.kind === "scatter"), at = lawns.flatMap((l) => l.at);
+  assert.equal(lawns.length, 6, "six sectors of it");
+  assert.ok(at.length >= 75, `some eighty patches, not ${at.length}`);
+  for (const l of lawns) assert.ok(l.at.length >= 8, `every side of the shoal has them (${l.at.length} in one sector)`);
+  for (const l of lawns) assert.ok(l.buf.verts > 500 && l.buf.verts < 65536, `a sector's coral fits one draw (${l.buf.verts} points)`);
+  for (const [x, z] of at) {
+    assert.ok(SL.map.rim.out(x, z) < -0.85, `a patch at ${x.toFixed(1)}, ${z.toFixed(1)} is on the shoal's top`);
+    assert.ok(Math.hypot((x - 2.6) / 2.2, (z - 3.6) / 2) > 1.4, "and off the sandbar, where the rays lie and the eels stand");
+    for (const h of d.heads) assert.ok(Math.hypot(h.x - x, h.z - z) > h.r * 1.25 + 0.45, "and not in a coral head");
+    assert.ok(!SL.map.wall().clear({ x, y: SL.map.floor(x, z) + 0.05, z }, 0.3), "and not in a stone");
+  }
+  const other = sea(5, "deep", true); other.done();
+  assert.equal(other.SL.debug().lawns.filter((l) => l.kind === "scatter").length, 0, "the deep sand sea is as it was");
+});
+
+// keeda, 28 Dec: the striped fish that come up to the camera are "not super real looking".
+test("the batfish has a shape of its own: taller than it is long with its fins, flat from side to side, long fins above and below", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const m = SL.debug().meshes;
+  assert.ok(m.bat.verts > 700, `finely made (${m.bat.verts} points), since it comes right up to the mask`);
+  assert.ok(m.bat.verts > 3 * m.banner.verts, "and not the reef fish's common shape");
+});
+
+// Review of PR 177: the new shape had been given to the deep sand sea's batfish as well (183 points there before, 764
+// after). The two seas' batfish are looked at side by side.
+test("the long-finned batfish is the shoal's: in the deep sand sea the batfish keeps the shape it had", () => {
+  const shoal = sea(1, "shoal"); shoal.done();
+  const deep = sea(1, "deep"); deep.done();
+  const a = shoal.SL.debug(), b = deep.SL.debug();
+  assert.ok(a.meshes.bat.verts > 700, `on the shoal: the new shape (${a.meshes.bat.verts} points)`);
+  assert.equal(b.meshes.bat.verts, 183, "in the deep sand sea: the reef fish's shape with a batfish's measures, 183 points as before");
+  const hangs = (m) => Math.max(1.1 * m.h, m.h + 0.7 * m.dorsal, m.tail);
+  assert.equal(b.kinds.bat.below, hangs(b.kinds.bat.mesh), "and there it hangs as far below its middle as before");
+  const g = a.batMesh(); let low = 0; for (let q = 0; q < g.n; q++) low = Math.min(low, g.f[q * 8 + 2]);
+  assert.ok(a.kinds.bat.below >= -low, `on the shoal its room below is its true lowest fin tip (${(-low).toFixed(3)} of its length, kept ${a.kinds.bat.below})`);
+});
+
+// Review of PR 177: both eyes lay inside the head, every point of them at least 0.021 body lengths under the skin, so
+// the fish at the mask had no eye. Seen from the side (straight along the line through both eyes), no triangle of
+// the body may lie between an eye's point and whoever looks.
+test("the batfish's eyes lie on its skin and can be seen from the side: pupil and ring, both sides", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const g = SL.debug().batMesh(), P = (q) => [g.f[q * 8], g.f[q * 8 + 1], g.f[q * 8 + 2]];
+  assert.ok(g.eyes && g.eyes[1] - g.eyes[0] >= 40 && g.body === g.eyes[0], "the mesh says which of its points are the body and which the eyes");
+  const sides = { "-1": 0, 1: 0 }; let dark = 0, gold = 0;
+  for (let q = g.eyes[0]; q < g.eyes[1]; q++) {
+    const e = P(q), side = Math.sign(e[1]); let skin = null;
+    for (let t = 0; t < g.i.length; t += 3) {
+      if (g.i[t] >= g.body) continue;                                             // the body's skin only: not the eyes, not the fins made after them
+      const a = P(g.i[t]), b = P(g.i[t + 1]), c = P(g.i[t + 2]);
+      const d = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]); if (Math.abs(d) < 1e-12) continue;
+      const u = ((e[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (e[2] - a[2])) / d, v = ((b[0] - a[0]) * (e[2] - a[2]) - (e[0] - a[0]) * (b[2] - a[2])) / d;
+      if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue;
+      const y = a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]); if (y * side > 0) skin = Math.max(skin === null ? 0 : skin, y * side);
+    }
+    assert.ok(skin !== null, `eye point ${q} is over the body, not off its outline`);
+    const proud = e[1] * side - skin;
+    assert.ok(proud > 0.003 && proud < 0.02, `eye point ${q} stands ${proud.toFixed(4)} of a body length proud of the skin: seen, and not on a stalk`);
+    sides[side]++;
+    const c = [g.c[q * 4], g.c[q * 4 + 1], g.c[q * 4 + 2]]; if (c[0] + c[1] + c[2] < 40) dark++; else if (c[0] > c[2] * 1.5) gold++;
+  }
+  assert.ok(sides[1] > 20 && sides[1] === sides[-1], "one on each side");
+  assert.ok(dark >= 20 && gold >= 20, `a dark pupil (${dark} points) in a gold ring (${gold})`);
+});
+
+// Review of PR 177: the small coral on the sand (buildScatter) was drawn but no swimmer knew of it, and a batfish on
+// its way to the visitor went through a piece (seed 9, the true stones, eye at 3.44, 0.60, 1.2 under). Each piece now
+// has its place, reach and top kept beside what is drawn (debug().bits), and the low swimmers ask for them.
+test("a batfish on its way to the visitor passes over or beside the small coral on the sand, never through a piece", () => {
+  const { SL, window, done } = sea(9, "shoal", true), D = SL.debug(), bits = D.bits;
+  assert.ok(Array.isArray(bits) && bits.length > 150, `every piece of the scattered coral is known as something in the way (${bits && bits.length})`);
+  // the bounds are those of what is drawn: every point of a scatter lawn lies within some piece's reach and under its top
+  for (const l of D.lawns.filter((l) => l.kind === "scatter")) assert.ok(l.at.every(([x, z]) => bits.some((b) => Math.hypot(b.x - x, b.z - z) < 0.75)), "each patch has its pieces among them");
+  for (const b of bits) assert.ok(b.r > 0.02 && b.r < 0.8 && b.top > SL.map.floor(b.x, b.z) + 0.03 && b.top < SL.map.floor(b.x, b.z) + 1.2, `a piece's bounds are a small coral's (reach ${b.r.toFixed(2)}, ${(b.top - SL.map.floor(b.x, b.z)).toFixed(2)} tall)`);
+  let near = 0, now = 0;
+  const run = (to) => { for (now += 0.05; now < to; now += 0.05) { SL.step(0.05, now, STILL); for (const f of D.pals) for (const q of ends(f)) for (const b of bits) {
+    if (Math.hypot(q.x - b.x, q.z - b.z) > b.r + 0.1 * f.len) continue;            // 0.1: half its width, fins and all, is 0.125 of its length at most, and b.r is the piece's furthest tip
+    near++;
+    assert.ok(f.y - D.kinds.bat.below * f.len > b.top - 0.03, `at ${now.toFixed(2)} s a batfish (${f.x.toFixed(2)}, ${f.y.toFixed(2)}, ${f.z.toFixed(2)}) is in the coral piece at ${b.x.toFixed(2)}, ${b.z.toFixed(2)} (top ${b.top.toFixed(2)})`);
+  } } };
+  // the reviewer's eye, then the opening view and three more places round the island
+  for (const [x, z, h] of [[3.443524, 0.600104, -1.2], [0, 0, -1.2], [-13.9, 6.6, -1.2], [-6.5, 19.8, -1.2], [5.6, 14.4, -1.5]]) {
+    Object.assign(window.EXPLORE, { x, z, h: 1 }); run(now + 30);
+    window.EXPLORE.h = h; run(now + 12);
+  }
+  done();
+  assert.ok(near > 50, `and their ways did lead past the coral (${near} moments beside or over a piece)`);
+});
+
+// Review of PR 177: the wandering ledges reached in to the lip. At bearing 267 degrees the floor at the edge itself had
+// gone from 1.58 down to 4.11, a trench in the shallow shelf. The top, the lip and the first drop are as they were
+// before the wall was made uneven: held here to numbers taken from that sea (main at 5af9e8d, without PR 177), at the
+// edge and to both sides of it, not to the shader's copy of the sums.
+test("the shoal's top, its lip and its first drop are as they were before the wall was made uneven, on every bearing", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const M = SL.map, at = (deg, d) => { const q = M.rim.at(deg * Math.PI / 180, d); return M.floor(q[0], q[1]); };
+  const was = [[0, -1.395, -1.402, -1.403, -1.625, -2.204, -3.006], [33, -1.350, -1.357, -1.358, -1.619, -2.293, -3.212], [45, -1.644, -1.651, -1.652, -2.557, -4.429, -5.997],
+    [90, -1.618, -1.625, -1.626, -1.809, -2.297, -2.988], [135, -1.612, -1.619, -1.620, -1.958, -2.803, -3.906], [180, -1.395, -1.402, -1.403, -2.006, -3.403, -4.971],
+    [215, -1.371, -1.378, -1.379, -1.741, -2.648, -3.825], [267, -1.572, -1.581, -1.583, -2.559, -4.533, -6.063], [300, -1.409, -1.428, -1.436, -1.657, -2.224, -3.013], [340, -1.512, -1.519, -1.520, -1.982, -3.093, -4.448]];
+  for (const [deg, ...row] of was) [-0.3, -0.1, 0, 0.1, 0.2, 0.3].forEach((d, k) => assert.ok(Math.abs(at(deg, d) - row[k]) < 0.002, `bearing ${deg}, ${d} from the edge: the floor is ${at(deg, d).toFixed(3)}, was ${row[k]}`));
+  // and all the way round: the sand up to the edge is no deeper than 1.85, the first drop goes down and nowhere under its foot
+  const wide = (an) => 1.6 + 0.8 * Math.sin(an * 9 + 0.7) * Math.sin(an * 4 + 2);
+  for (let deg = 0; deg < 360; deg += 0.5) {
+    for (const d of [-0.5, -0.2, -0.1, -0.05, 0]) assert.ok(at(deg, d) > -1.85 && at(deg, d) < -1.2, `bearing ${deg}, ${-d} inside the edge: sand at ${at(deg, d).toFixed(2)}, no trench`);
+    let last = at(deg, 0);
+    for (let k = 1; k <= 10; k++) { const y = at(deg, k / 10 * 0.4 * wide(deg * Math.PI / 180)); assert.ok(y <= last + 1e-6 && y > -6.35, `bearing ${deg}: the first drop falls evenly to its foot (${y.toFixed(2)} after ${last.toFixed(2)})`); last = y; }
+  }
 });
 
 test("on the shoal: coral only on its top and its lip, nothing swims through the stones or the sand, the whale shark keeps to deep water", () => {
