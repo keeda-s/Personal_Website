@@ -611,6 +611,27 @@ async function surfWeek(page) {
   await page.focus("#surfPlot")
   await page.keyboard.press("PageDown")
   if ((await look()).says === first.says) return "the surf forecast's hour does not follow the keyboard"
+  // a finger on the charts reads its hour, and letting go is now again
+  const read = () => page.evaluate(() => document.querySelector(".surf-now").innerText)
+  await page.evaluate(() => document.getElementById("surfPlot").blur())
+  const rest = await read()
+  const touch = (type, part) => page.evaluate(([type, part]) => {
+    const plot = document.getElementById("surfPlot"), b = plot.getBoundingClientRect(); plot.setPointerCapture = () => {}
+    plot.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 81, pointerType: "touch", clientX: b.left + b.width * part, clientY: b.top + 60 }))
+  }, [type, part])
+  await touch("pointerdown", 0.5); await touch("pointermove", 0.8)
+  const held = await read()
+  await touch("pointerup", 0.8)
+  if (!/^Now/.test(rest) || /^Now/.test(held) || (await read()) !== rest) return `the surf readings do not go back to now when the finger lets go (${JSON.stringify([rest, held, await read()])})`
+  // a press on a day opens it, hours marked, and "Whole week" closes it again
+  await page.evaluate(() => document.querySelectorAll(".surf-days button")[2].click())
+  const opened = await page.evaluate(() => ({ marks: /noon/.test(document.getElementById("surfPlot").textContent), day: document.querySelector('.surf-days [aria-pressed="true"]')?.dataset.day, says: document.querySelector(".surf-say").textContent }))
+  if (!opened.marks || !opened.day || !(await look()).seen || !/^\w+day: .* m/.test(opened.says)) return `a day of the surf forecast does not open (${JSON.stringify(opened)})`
+  await touch("pointerdown", 0.5)
+  if (!/^\w+ 12.PM/.test(await read())) return `the middle of an open day is not its noon: ${await read()}`
+  await touch("pointerup", 0.5)
+  await page.evaluate(() => document.querySelector(".surf-all").click())
+  if (await page.evaluate(() => document.querySelector('.surf-days [aria-pressed="true"]') !== null || /noon/.test(document.getElementById("surfPlot").textContent))) return "the whole week does not come back"
   await page.keyboard.press("Escape")
   if (await page.evaluate(() => document.querySelector("#surf.open") !== null || document.activeElement.id !== "localTime")) return "Escape does not close the surf forecast and go back to the clock"
 }

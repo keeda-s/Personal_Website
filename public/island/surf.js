@@ -3,6 +3,7 @@
 //   SURF.load(spot)      -> the sea there: { at: when it was asked, hours: [...] }; throws when the wave service is silent
 //   SURF.now(sea, t)     -> { swell, tide, wind } at that moment, each only if the hours cover it. Never kept: a page stays open for days
 //   SURF.stale(sea, t)   -> whether it is time to ask again
+//   SURF.feel(hour, spot) -> "clean", "fair" or "choppy", or null when the wind or the way the shore faces is not known
 //   SURF.open(sea, spot, back), SURF.renew(sea), SURF.close()   the forecast; `back` gets the keyboard again when it closes
 // Every number here is a model's. The swell and not the whole sea is what is shown: it is what a surfer rides, and the red line of
 // the Department of Transport's chart. Off Cape Naturaliste the model kept within .24 m of that line on average (25 to 28 Dec 2026).
@@ -75,11 +76,33 @@
     return sea;
   }
 
+  // What the wind does to the waves. Off the land it holds them up, from the sea it breaks them; hardly any wind harms neither.
+  const offshore = (q, spot) => Math.cos((q.windDir - spot.off) * Math.PI / 180);      // 1 straight off the land, -1 straight in from the sea
+  function feel(q, spot) {
+    if (q.wind == null || q.windDir == null || spot.off == null) return null;
+    const out = offshore(q, spot);
+    if (q.wind <= 8 || (out > .5 && q.wind <= 32)) return "clean";
+    return q.wind <= 16 || (out > .5 && q.wind <= 45) ? "fair" : "choppy";
+  }
+  // stretches of hours that feel the same
+  function spells(hours, spot) {
+    const out = [];
+    for (const q of hours) { const f = feel(q, spot), last = out[out.length - 1]; if (last && last.feel === f && q.t - last.to === HOUR) last.to = q.t; else out.push({ feel: f, from: q.t, to: q.t }); }
+    return out;
+  }
+  // the best a day's light has to offer, and in which half of it, two hours at least; null when an hour is not known
+  function dayFeel(light, spot, noon) {
+    if (light.length < 2 || light.some((q) => !feel(q, spot))) return null;
+    const has = (f, part) => spells(part, spot).some((s) => s.feel === f && s.to - s.from >= HOUR), early = light.filter((q) => q.t < noon), late = light.filter((q) => q.t >= noon);
+    for (const f of ["clean", "fair"]) { const a = has(f, early), b = has(f, late); if (a || b) return { feel: f, when: a && b ? "" : a ? "morning" : "afternoon" }; }
+    return { feel: "choppy", when: "" };
+  }
+
   // ---------- the charts ----------
-  const W = { l: 30, r: 8 }, PLOTS = [
-    { key: "swell", title: "Swell", unit: "m", h: 128, ink: "#3987e5", step: [1, 2, 3, 5], floor: 2 },
-    { key: "wind", title: "Wind", unit: "km/h", h: 82, ink: "#c98500", step: [20, 40, 60], floor: 40 },
-    { key: "tide", title: "Tide", unit: "", h: 58, ink: "#199e70", step: [1], floor: -99 },
+  const FEEL = { clean: "#0ca30c", fair: "#fab219", choppy: "#d03b3b" }, PLOTS = [
+    { key: "swell", title: "Swell", unit: "m", h: 112, ink: "#3987e5", step: [1, 2, 3, 5], floor: 2 },
+    { key: "wind", title: "Wind", unit: "km/h", h: 72, ink: "#c98500", step: [20, 40, 60], floor: 40 },
+    { key: "tide", title: "Tide", unit: "", h: 44, ink: "#199e70", step: [1], floor: -99 },
   ];
   const compass = (d) => ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"][Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -87,33 +110,41 @@
   const arrow = (d) => `<svg class="surf-arrow" viewBox="0 0 12 12" aria-hidden="true" style="transform:rotate(${Math.round(d + 180)}deg)"><path d="M6 1.5v9M2.8 4.7 6 1.5l3.2 3.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const local = (sea, t, o) => new Date(t + sea.off).toLocaleString([], { ...o, timeZone: "UTC" });      // times are the spot's own
   const dayStart = (sea, t) => Math.floor((t + sea.off) / (24 * HOUR)) * 24 * HOUR - sea.off;
+  const clock = (sea, t) => local(sea, t, new Date(t + sea.off).getUTCMinutes() ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" });
+  const daylight = (t, spot) => root.SKYBODIES.at(new Date(t), spot.lat, spot.lon).sun.alt > -.015;
   let el = null, back = null, drawn = null;
 
   function build() {
     el = document.createElement("div"); el.className = "trainer surf"; el.id = "surf"; el.inert = true;
     el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-labelledby", "surfTitle");
     document.body.append(el);
-    el.addEventListener("click", (e) => { if (e.target === el || e.target.closest(".surf-x")) close(); });
+    el.addEventListener("click", (e) => { if (e.target === el || e.target.closest(".surf-x")) return close();
+      const day = e.target.closest("[data-day]"), all = e.target.closest(".surf-all"); if (!drawn || (!day && !all)) return;
+      const d = all ? null : +day.dataset.day; draw(drawn.sea, drawn.spot, null, d === drawn.day ? null : d, true);
+      (el.querySelector(all ? ".surf-days button" : `[data-day="${d}"]`) || el).focus({ preventScroll: true });
+    });
     el.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { e.stopPropagation(); return close(); }
       const far = { ArrowLeft: -1, ArrowRight: 1, PageUp: -24, PageDown: 24 }[e.key];
       if (far && drawn && e.target.id === "surfPlot") { e.preventDefault(); e.stopPropagation(); drawn.pick(drawn.i + far); }
       if (e.key === "Tab") { const f = [...el.querySelectorAll("button, a[href], [tabindex='0']")], a = f[0], z = f[f.length - 1], on = document.activeElement; if (e.shiftKey ? on === a : on === z) { e.preventDefault(); (e.shiftKey ? z : a).focus(); } }
     });
-    addEventListener("resize", () => { if (drawn) draw(drawn.sea, drawn.spot, drawn.chosen); });
+    addEventListener("resize", () => { if (drawn) draw(drawn.sea, drawn.spot, drawn.chosen, drawn.day); });
   }
   function open(sea, spot, from) {
     if (!el) build();
     back = from || null;
     el.innerHTML = `<div class="surf-box"><button class="sheet-x surf-x" type="button" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      <h2 class="surf-title" id="surfTitle">${esc(spot.name.replace(/^near /, "Near "))}</h2><p class="surf-now"></p>
-      <div class="surf-days"></div><div class="surf-plot" id="surfPlot" tabindex="0" role="slider" aria-label="Hour of the forecast"></div>
+      <div class="surf-top"><h2 class="surf-title" id="surfTitle">${esc(spot.name.replace(/^near /, "Near "))}</h2><p class="surf-say"></p></div>
+      <div class="surf-now"></div>
+      <div class="surf-days"></div><div class="surf-head"><button class="surf-all" type="button">Whole week</button></div>
+      <div class="surf-plot" id="surfPlot" tabindex="0" role="slider" aria-label="Hour of the forecast"></div>
       <p class="surf-from"></p></div>`;
     draw(sea, spot);
     el.inert = false; el.classList.add("open"); el.querySelector(".surf-x").focus({ preventScroll: true });
   }
   // the page's minute, or newer figures: the same charts for the time it is now, and the hour the visitor chose stays chosen
-  function renew(sea) { if (drawn) draw(sea, drawn.spot, drawn.chosen); }
+  function renew(sea) { if (drawn && !drawn.held) draw(sea, drawn.spot, drawn.chosen, drawn.day); }      // not under a finger
   function close() {
     if (!el || !el.classList.contains("open")) return;
     el.classList.remove("open"); el.inert = true; drawn = null; if (back) back.focus({ preventScroll: true });
@@ -131,56 +162,103 @@
     for (const q of hours) { if (q[key] == null) run = null; else { if (!run) out.push(run = []); run.push(q); } }
     return out;
   }
-  function draw(sea, spot, chosen) {
-    const now = Date.now(), t0 = dayStart(sea, now), hours = week(sea, t0);
-    const plot = el.querySelector("#surfPlot"), { swell } = nowOf(sea, now);
-    el.querySelector(".surf-now").innerHTML = swell ? `<b>${swell.h.toFixed(1)} m</b> of swell forecast for now${swell.p == null ? "" : `, ${Math.round(swell.p)} s`}${swell.dir == null ? "" : ` from the ${compass(swell.dir)}`}` : "No swell forecast for this hour";
-    const w = plot.clientWidth, x = (t) => W.l + (t - t0) / (DAYS * 24 * HOUR) * (w - W.l - W.r);
-    // the day strip stands over the charts, a column to a day: the biggest swell of its daylight hours
-    const days = [];
-    for (let d = 0; d < DAYS; d++) {
-      const a = t0 + d * 24 * HOUR, own = hours.filter((q) => q.t >= a + 6 * HOUR && q.t <= a + 18 * HOUR);
-      const top = own.every((q) => q.swell != null) && own.reduce((best, q) => (!best || q.swell > best.swell ? q : best), null), p = top && top.period, dir = top && top.dir;
-      days.push(`<div><span>${d ? esc(local(sea, a, { weekday: "short" })) : "Today"}</span>${top ? `<b>${top.swell.toFixed(1)}<i> m</i></b><small>${dir == null ? "" : arrow(dir)}${p == null ? "" : `${Math.round(p)} s`}</small>` : ""}</div>`);
+  // day: the one that is open, by its first moment, or null for the whole week
+  function draw(sea, spot, chosen, day = null, moved) {
+    const now = Date.now(), t0 = dayStart(sea, now), DAY = 24 * HOUR, hours = week(sea, t0), light = new Set(hours.filter((q) => daylight(q.t, spot)).map((q) => q.t));
+    if (day != null && (day < t0 || day >= t0 + DAYS * DAY)) day = null;                     // it is over
+    const from = day ?? t0, span = day == null ? DAYS * DAY : DAY, plot = el.querySelector("#surfPlot"), w = plot.clientWidth, x = (t) => (t - from) / span * w;
+    const lit = (a) => hours.filter((q) => q.t >= a && q.t < a + DAY && light.has(q.t)), name = (a, long) => (a === t0 ? "Today" : local(sea, a, { weekday: long ? "long" : "short" }));
+    const best = (a) => dayFeel(lit(a).filter((q) => q.t > now - HOUR), spot, a + 12 * HOUR), dot = (f) => `<i class="surf-dot" style="background:${FEEL[f]}"></i>`, word = (f) => f[0].toUpperCase() + f.slice(1);
+
+    // a column to a day, over the charts: its biggest swell by daylight, and the best the wind leaves of it
+    el.querySelector(".surf-days").innerHTML = Array.from({ length: DAYS }, (_, d) => t0 + d * DAY).map((a) => {
+      const own = lit(a), top = own.length && own.every((q) => q.swell != null) ? Math.max(...own.map((q) => q.swell)) : null, f = best(a);
+      return `<button type="button" data-day="${a}" aria-pressed="${a === day}"><span>${esc(name(a))}</span><b>${top == null ? "–" : `${top.toFixed(1)}<em> m</em>`}</b>${f ? `<small>${dot(f.feel)}${word(f.feel)}</small><small>${f.when || "all day"}</small>` : ""}</button>`;
+    }).join("");
+    el.querySelector(".surf-days").classList.toggle("picked", day != null);
+
+    // one line of plain words: the next clean spell by daylight, or what the open day brings
+    const say = el.querySelector(".surf-say"), clean = spells(hours.filter((q) => q.t > now - HOUR && light.has(q.t)), spot).find((s) => s.feel === "clean" && s.to - s.from >= HOUR), known = spot.off != null && hours.some((q) => feel(q, spot));
+    if (day != null) {
+      const own = lit(day).map((q) => q.swell).filter((v) => v != null), lo = own.length && Math.min(...own).toFixed(1), hi = own.length && Math.max(...own).toFixed(1), f = best(day);
+      say.textContent = `${name(day, true)}: ${own.length ? `${lo === hi ? hi : `${lo} to ${hi}`} m` : "no swell forecast"}${f ? `, ${f.feel}${f.when ? ` in the ${f.when}` : " all day"}` : ""}.`;
+    } else if (!known) say.textContent = "";
+    else if (!clean) say.textContent = "No clean spell by daylight this week.";
+    else {
+      const size = nowOf(sea, Math.max(now, clean.from)).swell, end = clock(sea, clean.to + HOUR), at = dayStart(sea, clean.from);
+      say.textContent = clean.from <= now ? `Clean now, until about ${end}.` : `Next clean: ${at === t0 ? "today" : at === t0 + DAY ? "tomorrow" : name(at, true)}, ${clock(sea, clean.from)} to ${end}${size ? `, ${size.h.toFixed(1)} m` : ""}.`;
     }
-    el.querySelector(".surf-days").innerHTML = days.join("");
-    let y0 = 0; const parts = [], marks = [];
+    el.querySelector(".surf-all").hidden = day == null;
+
+    let y0 = 0; const parts = [], marks = [], mine = hours.filter((q) => q.t >= from && q.t <= from + span), ticks = [];
+    if (day == null) for (let d = 1; d < DAYS; d++) ticks.push(t0 + d * DAY); else for (let h = 3; h < 24; h += 3) ticks.push(day + h * HOUR);
+    const dark = []; for (const q of mine) if (!light.has(q.t)) { const last = dark[dark.length - 1]; if (last && q.t - last[1] === HOUR) last[1] = q.t; else dark.push([q.t, q.t]); }
     for (const p of PLOTS) {
-      const vals = hours.map((q) => q[p.key]).filter((v) => v != null); if (!vals.length) continue;
-      const top = y0 + 24, bottom = top + p.h, hi0 = Math.max(p.floor, ...vals), lo = p.key === "tide" ? Math.min(...vals) : 0;
+      const vals = hours.map((q) => q[p.key]).filter((v) => v != null); if (!vals.length) continue;      // the week's scale in every view: a small day looks small
+      const top = y0 + 22, bottom = top + p.h, hi0 = Math.max(p.floor, ...vals), lo = p.key === "tide" ? Math.min(...vals) : 0;
       const step = p.step.find((s) => (hi0 - lo) / s <= 4) || p.step[p.step.length - 1], hi = p.key === "tide" ? hi0 : Math.ceil(hi0 / step) * step;
-      const y = (v) => bottom - (v - lo) / (hi - lo || 1) * p.h, xy = (q) => `${x(q.t).toFixed(1)} ${y(q[p.key]).toFixed(1)}`, own = runs(hours, p.key);
+      const y = (v) => bottom - (v - lo) / (hi - lo || 1) * p.h, xy = (q) => `${x(q.t).toFixed(1)} ${y(q[p.key]).toFixed(1)}`, own = runs(mine, p.key);
       const line = own.map((run) => `M${run.map(xy).join("L")}${run.length > 1 ? "" : "h0"}`).join(""), area = own.map((run) => `M${x(run[0].t).toFixed(1)} ${bottom}L${run.map(xy).join("L")}L${x(run[run.length - 1].t).toFixed(1)} ${bottom}Z`).join("");
-      parts.push(`<text class="t" x="${W.l}" y="${y0 + 13}">${p.title}<tspan class="u" dx="5">${p.unit}</tspan></text>`);
-      if (p.key !== "tide") for (let v = 0; v <= hi; v += step) parts.push(`<line class="g" x1="${W.l}" x2="${w - W.r}" y1="${y(v)}" y2="${y(v)}"/><text class="u" x="${W.l - 7}" y="${y(v) + 4}" text-anchor="end">${v}</text>`);
-      for (let d = 1; d < DAYS; d++) parts.push(`<line class="g" x1="${x(t0 + d * 24 * HOUR)}" x2="${x(t0 + d * 24 * HOUR)}" y1="${top}" y2="${bottom}"/>`);
+      for (const [a, b] of dark) { const l = Math.max(0, x(a - HOUR / 2)); parts.push(`<rect class="d" x="${l.toFixed(1)}" y="${top}" width="${(Math.min(w, x(b + HOUR / 2)) - l).toFixed(1)}" height="${p.h}"/>`); }
+      parts.push(`<text class="t" x="0" y="${y0 + 13}">${p.title}<tspan class="u" dx="5">${p.unit}</tspan></text>`);
+      if (p.key !== "tide") for (let v = 0; v <= hi; v += step) parts.push(`<line class="g" x1="0" x2="${w}" y1="${y(v)}" y2="${y(v)}"/>`);
+      for (const t of ticks) parts.push(`<line class="g" x1="${x(t).toFixed(1)}" x2="${x(t).toFixed(1)}" y1="${top}" y2="${bottom}"/>`);
       parts.push(`<path d="${area}" fill="${p.ink}" fill-opacity=".14"/><path d="${line}" fill="none" stroke="${p.ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
-      if (p.key === "wind") for (let t = t0 + 6 * HOUR; t < t0 + DAYS * 24 * HOUR; t += 12 * HOUR) {      // morning and evening: which way it blows
-        const q = nearest(hours, t); if (q.windDir != null && Math.abs(q.t - t) < HOUR) parts.push(`<g transform="translate(${x(t).toFixed(1)} ${bottom + 11}) rotate(${Math.round(q.windDir + 180)})"><path class="a" d="M0 4.5v-9M-3 -1.5 0-4.5 3-1.5"/></g>`);
+      if (p.key !== "tide") for (let v = step; v <= hi; v += step) parts.push(`<text class="u y" x="3" y="${y(v) + 12}">${v}</text>`);
+      y0 = bottom + 8;
+      if (p.key === "wind") {
+        for (let t = from + (day == null ? 6 : 3) * HOUR; t < from + span; t += (day == null ? 12 : 3) * HOUR) {      // which way it blows
+          const q = nearest(mine, t); if (q.windDir != null && Math.abs(q.t - t) < HOUR) parts.push(`<g transform="translate(${x(t).toFixed(1)} ${bottom + 11}) rotate(${Math.round(q.windDir + 180)})"><path class="a" d="M0 4.5v-9M-3 -1.5 0-4.5 3-1.5"/></g>`);
+        }
+        y0 += 14;
+        if (known) {                                                      // and what that makes of the waves
+          for (const s of spells(mine, spot)) if (s.feel) {
+            const l = Math.max(0, x(s.from - HOUR / 2)) + 1, r = Math.min(w, x(s.to + HOUR / 2)) - 1;
+            parts.push(`<rect x="${l.toFixed(1)}" y="${y0}" width="${Math.max(1, r - l).toFixed(1)}" height="5" rx="2.5" fill="${FEEL[s.feel]}"/>`);
+            if (day != null && r - l > 46) parts.push(`<text class="u" x="${((l + r) / 2).toFixed(1)}" y="${y0 + 18}" text-anchor="middle">${word(s.feel)}</text>`);
+          }
+          y0 += day == null ? 13 : 26;
+        }
       }
       marks.push({ key: p.key, y, ink: p.ink });
-      y0 = bottom + (p.key === "wind" ? 24 : 12);
     }
-    parts.push(`<line class="n" x1="${x(now)}" x2="${x(now)}" y1="20" y2="${y0 - 8}"/>`);
-    plot.innerHTML = `<p class="surf-read" aria-hidden="true"></p><svg width="${w}" height="${y0}" viewBox="0 0 ${w} ${y0}" aria-hidden="true">${parts.join("")}<g class="surf-at"><line class="c" y1="20" y2="${y0 - 8}"/>${marks.map((k) => `<circle r="4" fill="${k.ink}"/>`).join("")}</g></svg>`;
-    const at = plot.querySelector(".surf-at"), said = plot.querySelector(".surf-read");
-    drawn = { sea, spot, i: 0, chosen, pick(i) { this.show(i); this.chosen = hours[this.i].t; }, show(i) {
-      i = Math.max(0, Math.min(hours.length - 1, i)); this.i = i; const q = hours[i], X = x(q.t);
-      at.querySelector("line").setAttribute("x1", X); at.querySelector("line").setAttribute("x2", X);
-      at.querySelectorAll("circle").forEach((c, n) => { const v = q[marks[n].key]; c.style.display = v == null ? "none" : ""; if (v != null) { c.setAttribute("cx", X); c.setAttribute("cy", marks[n].y(v)); } });
-      const when = local(sea, q.t, { weekday: "short", hour: "numeric" }), p = q.period, dir = q.dir, next = sea.hours[sea.hours.indexOf(q) + 1], say = [];
-      if (q.swell != null) say.push(`${q.swell.toFixed(1)} m${p == null ? "" : `, ${Math.round(p)} s`}${dir == null ? "" : ` ${compass(dir)}`}`);
-      if (q.wind != null) say.push(`wind ${Math.round(q.wind)} km/h${q.windDir == null ? "" : ` ${compass(q.windDir)}`}${q.windDir != null && spot.off != null && Math.cos((q.windDir - spot.off) * Math.PI / 180) > .5 ? ", offshore" : ""}`);
-      if (q.tide != null && next && next.t - q.t === HOUR && next.tide != null && next.tide !== q.tide) say.push(`tide ${next.tide > q.tide ? "rising" : "falling"}`);   // no height: the model counts from mean sea level, tide tables don't
-      if (!say.length) say.push("no forecast");
-      said.innerHTML = `<b>${esc(when)}</b> ${say.map((s) => `<span>${esc(s)}</span>`).join(" ")}`;
-      plot.setAttribute("aria-valuemin", 0); plot.setAttribute("aria-valuemax", hours.length - 1); plot.setAttribute("aria-valuenow", i); plot.setAttribute("aria-valuetext", `${when}: ${say.join(", ")}`);
-    } };
-    const point = (e) => { const t = t0 + (e.clientX - plot.getBoundingClientRect().left - W.l) / (w - W.l - W.r) * DAYS * 24 * HOUR; drawn.pick(hours.indexOf(nearest(hours, t))); };
-    plot.onpointermove = plot.onpointerdown = point;
-    drawn.show(hours.indexOf(nearest(hours, chosen ?? now)));
+    const foot = y0 - 8;
+    if (now >= from && now <= from + span) parts.push(`<line class="n" x1="${x(now)}" x2="${x(now)}" y1="20" y2="${foot}"/>`);
+    if (day != null) { for (const h of [6, 12, 18]) parts.push(`<text class="u" x="${x(day + h * HOUR)}" y="${y0 + 8}" text-anchor="middle">${h === 12 ? "noon" : esc(clock(sea, day + h * HOUR))}</text>`); y0 += 14; }
+    plot.innerHTML = `<svg class="${moved ? "moved" : ""}" width="${w}" height="${y0}" viewBox="0 0 ${w} ${y0}" aria-hidden="true">${parts.join("")}<g class="surf-at"><line class="c" y1="20" y2="${foot}"/>${marks.map((k) => `<circle r="4" fill="${k.ink}"/>`).join("")}</g></svg>`;
+
+    const at = plot.querySelector(".surf-at"), tiles = el.querySelector(".surf-now");
+    drawn = { sea, spot, day, chosen, i: 0, held: false,
+      // the three readings, for the chosen hour or for now
+      show() {
+        const t = this.chosen ?? now, q = nearest(hours, t), is = nowOf(sea, t), f = feel(q, spot), inside = q.t >= from && q.t <= from + span, X = x(q.t); this.i = hours.indexOf(q);
+        at.style.display = this.chosen != null && inside ? "" : "none";
+        at.querySelector("line").setAttribute("x1", X); at.querySelector("line").setAttribute("x2", X);
+        at.querySelectorAll("circle").forEach((c, n) => { const v = q[marks[n].key]; c.style.display = v == null ? "none" : ""; if (v != null) { c.setAttribute("cx", X); c.setAttribute("cy", marks[n].y(v)); } });
+        const when = this.chosen == null ? "Now" : local(sea, q.t, { weekday: "short", hour: "numeric" }), blows = is.wind && is.wind.dir != null && spot.off != null ? offshore(q, spot) : null;
+        const side = blows == null ? "" : blows > .5 ? "offshore" : blows < -.5 ? "onshore" : "cross-shore";
+        const tile = (p, big, small) => `<div><span><i style="background:${p.ink}"></i>${p.title}</span><b>${big}</b><small>${small}</small></div>`;
+        tiles.innerHTML = `<p>${esc(when)}${f ? ` <em>${dot(f)}${word(f)}</em>` : ""}</p>` +
+          tile(PLOTS[0], is.swell ? `${is.swell.h.toFixed(1)}<em> m</em>` : "–", is.swell ? `${is.swell.dir == null ? "" : arrow(is.swell.dir)}${[is.swell.p == null ? "" : `${Math.round(is.swell.p)} s`, is.swell.dir == null ? "" : compass(is.swell.dir)].filter(Boolean).join(" ")}` : "no forecast") +
+          tile(PLOTS[1], is.wind ? `${Math.round(is.wind.s)}<em> km/h</em>` : "–", is.wind ? `${is.wind.dir == null ? "" : `${arrow(is.wind.dir)}${compass(is.wind.dir)}`}${side ? ` ${side}` : ""}` : "no forecast") +
+          tile(PLOTS[2], is.tide ? (is.tide.rising ? "Rising" : "Falling") : "–", is.tide ? `${is.tide.rising ? "high" : "low"} ${esc(clock(sea, Math.round(is.tide.next / 600000) * 600000))}` : "no forecast");
+        const said = [];
+        if (is.swell) said.push(`swell ${is.swell.h.toFixed(1)} m${is.swell.p == null ? "" : `, ${Math.round(is.swell.p)} s`}${is.swell.dir == null ? "" : ` ${compass(is.swell.dir)}`}`);
+        if (is.wind) said.push(`wind ${Math.round(is.wind.s)} km/h${is.wind.dir == null ? "" : ` ${compass(is.wind.dir)}`}${side ? `, ${side}` : ""}${f ? `, ${f}` : ""}`);
+        if (is.tide) said.push(`tide ${is.tide.rising ? "rising" : "falling"}`);
+        plot.setAttribute("aria-valuemin", 0); plot.setAttribute("aria-valuemax", hours.length - 1); plot.setAttribute("aria-valuenow", this.i); plot.setAttribute("aria-valuetext", `${when}: ${said.join(", ") || "no forecast"}`);
+      },
+      pick(i) { const a = hours.indexOf(mine[0]), z = hours.indexOf(mine[mine.length - 1]); this.chosen = hours[Math.max(a, Math.min(z, i))].t; this.show(); },
+      free() { this.held = false; if (this.chosen != null) { this.chosen = null; this.show(); } },      // back to now
+    };
+    const point = (e) => { drawn.held = e.pointerType !== "mouse"; drawn.pick(hours.indexOf(nearest(mine, from + (e.clientX - plot.getBoundingClientRect().left) / w * span))); };
+    plot.onpointerdown = (e) => { if (e.pointerType !== "mouse") plot.setPointerCapture(e.pointerId); point(e); };
+    plot.onpointermove = (e) => { if (e.pointerType === "mouse" || drawn.held) point(e); };
+    plot.onpointerup = (e) => { if (e.pointerType !== "mouse") drawn.free(); };
+    plot.onpointercancel = plot.onpointerleave = plot.onblur = () => drawn && drawn.free();
+    drawn.show();
     el.querySelector(".surf-from").innerHTML = `Forecast: <a href="https://open-meteo.com/en/docs/marine-weather-api" target="_blank" rel="noopener">Open-Meteo</a>, Météo-France waves${now - sea.at > HOUR ? `, from ${esc(local(sea, sea.at, { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}.${spot.shore ? ` Measured: <a href="https://www.transport.wa.gov.au/marine/charts-warnings-current-conditions/coastal-data-charts/wave-data/cape-naturaliste" target="_blank" rel="noopener">Cape Naturaliste buoy</a>` : ""}`;
   }
 
-  root.SURF = { spotFor, load, now: nowOf, stale, open, renew, close, read };
+  root.SURF = { spotFor, load, now: nowOf, stale, feel, dayFeel, open, renew, close, read };
 })(typeof window === "undefined" ? globalThis : window);

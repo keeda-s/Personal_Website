@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import "../public/island/sky-bodies.js"
 import "../public/island/surf.js"
 
-const { spotFor, read, now: at, stale } = globalThis.SURF, HOUR = 3600
+const { spotFor, read, now: at, stale, feel, dayFeel } = globalThis.SURF, HOUR = 3600
 const t0 = Date.UTC(2026, 11, 27, 16) / 1000, times = Array.from({ length: 48 }, (_, i) => t0 + i * HOUR)
 const marine = (more) => ({ utc_offset_seconds: 8 * HOUR, hourly: { time: times, swell_wave_height: times.map((_, i) => 2 + i / 10), swell_wave_period: times.map(() => 13), swell_wave_direction: times.map(() => 230), sea_level_height_msl: times.map((_, i) => Math.cos((i - 20.25) / 24 * 2 * Math.PI)), ...more } })
 const wind = { hourly: { time: times, wind_speed_10m: times.map((_, i) => i), wind_direction_10m: times.map(() => 90), wind_gusts_10m: times.map(() => 40) } }
@@ -73,4 +73,22 @@ test("what a service leaves out stays out: no wind, no swell, no direction, no m
   const blind = { hourly: { ...wind.hourly, wind_direction_10m: times.map((_, i) => (i === 10 ? null : 0)) } }
   assert.equal(at(read(marine(), blind, 0), ms(10)).wind.dir, null)
   assert.equal(at(read(marine(), blind, 0), ms(11)).wind.dir, 0)
+})
+
+test("clean, fair or choppy: by how hard it blows, and whether it comes off the land", () => {
+  const yallingup = spotFor(globalThis.SKYBODIES.placeOf("Australia/Perth")), of = (w, windDir, spot = yallingup) => feel({ wind: w, windDir }, spot)
+  assert.deepEqual([of(20, 90), of(32, 45), of(40, 90), of(60, 90)], ["clean", "clean", "fair", "choppy"])      // off the land
+  assert.deepEqual([of(5, 270), of(14, 225), of(25, 225)], ["clean", "fair", "choppy"])                           // off the sea
+  assert.deepEqual([of(14, 180), of(20, 0)], ["fair", "choppy"])                                                   // along the shore, north being 0
+  assert.deepEqual([of(null, 90), of(20, null), of(20, 90, spotFor(globalThis.SKYBODIES.placeOf("Australia/Sydney")))], [null, null, null])
+})
+
+test("a day is as good as its best two hours, and has no word when an hour is not known", () => {
+  const yallingup = spotFor(globalThis.SKYBODIES.placeOf("Australia/Perth")), day = (winds) => dayFeel(winds.map(([wind, windDir], i) => ({ t: ms(6 + i), wind, windDir })), yallingup, ms(12))
+  const off = [15, 90], breeze = [30, 225], light = [14, 225]
+  assert.deepEqual(day([off, off, off, off, off, off, breeze, breeze, breeze]), { feel: "clean", when: "morning" })
+  assert.deepEqual(day([breeze, breeze, breeze, breeze, breeze, breeze, breeze, off, off]), { feel: "clean", when: "afternoon" })
+  assert.deepEqual(day([off, breeze, breeze, breeze, light, light, light, light, breeze]), { feel: "fair", when: "" })
+  assert.deepEqual(day([off, breeze, off, breeze, breeze, breeze, breeze]), { feel: "choppy", when: "" })
+  assert.equal(day([off, off, off, [null, 90], off, off]), null)
 })
