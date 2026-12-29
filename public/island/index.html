@@ -2111,11 +2111,14 @@ function beginStorm(at, dur, t0, kind) {
   storm.kind = kind || KIND_NAMES[Math.floor(Math.random() * KIND_NAMES.length)];
   const K = STORM_KINDS[storm.kind];
   storm.t = t0 || 0; storm.dur = dur || rand(...K.dur); storm.x0 = rand(.38, .62); storm.dir = Math.random() < .5 ? -1 : 1;
-  storm.startAt = at; storm.nextFlash = 0;
+  storm.startAt = at; storm.nextFlash = 0; storm.byDate = false;
   storm.I0 = rand(...K.I); storm.windK = rand(...K.wind) * storm.dir; storm.tEnd = rand(...K.end); storm.seed = Math.random() * 100;
   storm.P = K.P.map((x, i) => i === 2 ? x + rand(-.04, .06) : x * rand(.85, 1.15));
 }
-if (stormyDay) beginStorm(rand(60, 240), 0, 0, KIND_NAMES[Math.floor(rnd(dayNumber * 3.1 + 7) * KIND_NAMES.length)]);
+// Would a storm that begins now and lasts this many seconds still be here 5 minutes before an event's peak, or begin within 30 minutes
+// after it? An event without a peak has no moment to miss: a planet is on for weeks.
+const stormHidesPeak = (now, seconds, events) => events.some((e) => { const peak = Date.parse(e.peak); return now + seconds * 1000 >= peak - 5 * 60000 && now <= peak + 30 * 60000; });
+if (stormyDay) { beginStorm(rand(60, 240), 0, 0, KIND_NAMES[Math.floor(rnd(dayNumber * 3.1 + 7) * KIND_NAMES.length)]); storm.byDate = true; }
 if (params.has("storm")) { const st0 = parseFloat(params.get("storm")); beginStorm(0.3, isNaN(st0) ? 200 : 1e6, isNaN(st0) ? 0.42 : st0, params.get("kind") || "thunder"); }   // ?storm=0.6 holds that moment of a storm
 let previewKind = Math.floor(Math.random() * 4);
 function toggleStorm() {
@@ -2196,6 +2199,10 @@ function lightning(force) {
   storm.flashes = [0, rand(.06, .12), rand(.2, .35), rand(.45, .6)].slice(0, 1 + ((Math.random() * 4) | 0)).map((o) => ({ t: clock + o, b: rand(.5, 1) }));
 }
 function stepStorm(dt) {
+  if (storm.byDate && clock >= storm.startAt) {      // the date's storm is due: asked once, now that the events are known, so a storm under way is never cut off
+    storm.byDate = false;
+    if (storm.t === 0 && window.SKYEVENTS && stormHidesPeak(Date.now(), storm.dur, SKYEVENTS.live)) { storm.t = -1; storm.startAt = undefined; }
+  }
   if (storm.t < 0 && storm.startAt !== undefined && clock >= storm.startAt && storm.t !== 2) storm.t = 0;
   if (storm.t >= 0 && storm.t < 1 && clock >= (storm.startAt || 0)) storm.t = Math.min(1, storm.t + dt / storm.dur);
   if (storm.t >= 1) { storm.t = 2; storm.startAt = undefined; }
