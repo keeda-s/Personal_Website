@@ -672,6 +672,14 @@ async function surfWeek(page) {
   await touch("pointerup", 0.5)
   await page.evaluate(() => document.querySelector(".surf-all").click())
   if (await page.evaluate(() => document.querySelector('.surf-days [aria-pressed="true"]') !== null || /noon/.test(document.getElementById("surfPlot").textContent))) return "the whole week does not come back"
+  const unit = () => page.evaluate(() => { const b = document.querySelector(".surf-unit"), was = document.querySelector(".surf-now").innerText + document.getElementById("surfPlot").textContent; b.click(); return [/knots/.test(was), /km\/h/.test(was), document.activeElement.className] })
+  const units = [await unit(), await unit()].flat().join()
+  // and by keyboard, where the page's minute leaves the unit in use
+  await page.keyboard.press("Enter")
+  const kmh = await page.evaluate(() => { window.__renew(window.__surf); const b = document.querySelector(".surf-unit"); return b.textContent === "km/h" && document.activeElement === b && localStorage.getItem("island-wind") === "km/h" })
+  await page.keyboard.press("Enter")
+  if (!kmh || (await page.evaluate(() => document.querySelector(".surf-unit").textContent)) !== "knots") return "the wind's unit can't be changed with the keyboard, or is not remembered"
+  if (units !== "true,false,surf-unit,false,true,surf-unit") return `a press on the wind's unit does not change it, everywhere and back (${units})`
   // the page's minute draws it all anew under a visitor on the keyboard, who stays where they were
   const kept = await page.evaluate(() => { const on = document.querySelectorAll(".surf-days button")[3]; on.focus(); window.__renew(window.__surf); return !on.isConnected && document.activeElement.dataset.day === on.dataset.day })
   if (!kept) return "the surf forecast loses the keyboard when it is drawn anew"
@@ -706,21 +714,21 @@ async function surfLater(page) {
     if (button && !hours) { const plot = document.getElementById("surfPlot"); for (let i = 0; i < 100; i++) { says.push(plot.getAttribute("aria-valuetext")); plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })) } }
     const strokes = button && [...document.querySelectorAll("#surfPlot path[stroke-width='2']")].map((p) => p.getAttribute("d").split("M").length - 1)
     if (button) window.SURF.close(); else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-    const dot = !!button && !!document.querySelector("#surfPlot .m")
-    return { dot, card: (card.match(/([\d.]+) m/) || [])[1], panel: panel && (panel.match(/([\d.]+) m/) || [])[1], words: card, says, strokes }
+    const dot = !!button && !!document.querySelector("#surfPlot .m"), source = button && /Measured/.test(document.querySelector(".surf-from").textContent)
+    return { dot, source, card: (card.match(/([\d.]+) m/) || [])[1], panel: panel && (panel.match(/([\d.]+) m/) || [])[1], words: card, says, strokes }
   }, hours)
   const swell = (h) => ((at / 3600 + h) / 20).toFixed(1)
   const first = await open(0)
-  if (first.card !== "9.9" || first.panel !== "9.9" || !/swell measured \d/.test(first.words) || !first.dot) return `the card and the charts do not show the swell the buoy measured, 9.9 (${JSON.stringify([first.card, first.panel, first.dot, first.words])})`
+  if (first.card !== "9.9" || first.panel !== "9.9" || !/swell measured \d/.test(first.words) || !first.dot || !first.source) return `the card and the charts do not show the swell the buoy measured, 9.9 (${JSON.stringify([first.card, first.panel, first.dot, first.words])})`
   if (!/measured/.test(first.says[0]) || /measured/.test(first.says.slice(1).join())) return `a forecast hour is given as measured, or the measured one is not: ${first.says.slice(0, 2)}`
   if (!/from the N\b/.test(first.words)) return `a wind from 0 degrees is not from the north: ${first.words}`
   if (new Set(first.says).size !== 100) return "an hour of the forecast can't be chosen"
   const empty = first.says.filter((t) => !/ m,/.test(t))
-  if (empty.length !== 7 || empty.some((t) => !/wind 16 km\/h(,|$)/.test(t))) return `the hours without swell or wind direction read wrong: ${JSON.stringify(empty)}`
+  if (empty.length !== 7 || empty.some((t) => !/wind 9 knots(,|$)/.test(t))) return `the hours without swell or wind direction read wrong: ${JSON.stringify(empty)}`
   if (first.strokes.join() !== "2,1,1") return `a line runs across missing hours (${first.strokes})`
   await page.unroute(one); await page.route(one, (r) => r.abort())
   const later = await open(4)
-  if (later.card !== swell(4) || later.panel !== swell(4) || later.dot) return `four hours later the card and the charts do not show that hour's swell, ${swell(4)} (${JSON.stringify([later.card, later.panel])})`
+  if (later.card !== swell(4) || later.panel !== swell(4) || later.dot || later.source) return `four hours later the card and the charts do not show that hour's swell, ${swell(4)} (${JSON.stringify([later.card, later.panel])})`
   if (!/forecast for Yallingup, from/.test(later.words)) return `an old forecast does not say when it is from: ${later.words}`
   const over = await open(24 * 20)
   if (over.card || over.panel || !/isn't answering/.test(over.words)) return `a forecast that ended is still shown: ${over.words}`

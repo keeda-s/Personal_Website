@@ -344,6 +344,7 @@
   .surf-plot svg { display: block; } .surf-plot svg.moved { animation: surfin .35s ease; } @keyframes surfin { from { opacity: 0; transform: scaleX(.94); } } .surf-plot .d { fill: rgba(0,0,0,.28); } .surf-plot text { font-size: 12.5px; fill: #fff; } .surf-plot .u { font-size: 11px; fill: rgba(255,255,255,.66); }
   .surf-plot .g { stroke: rgba(255,255,255,.1); } .surf-plot .n { stroke: rgba(255,255,255,.5); } .surf-plot .c { stroke: rgba(255,255,255,.85); }
   .surf-plot .a { fill: none; stroke: rgba(255,255,255,.72); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; } .surf-at circle { stroke: #141c2c; stroke-width: 2; }
+  .surf-unit { margin: 0 0 0 3px; padding: 2px 2px 2px 1px; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 400; opacity: .78; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
   .surf-now p small { display: inline; margin-left: 8px; font-weight: 400; } .surf-plot .m { fill: #fff; stroke-width: 2.5; }
   .surf-ring { display: inline-block; width: 5px; height: 5px; margin: 0 4px 0 2px; border: 2px solid #3987e5; border-radius: 50%; background: #fff; vertical-align: 0; }
   .surf-from { margin: 10px 0 0; font-size: 11.5px; color: rgba(255,255,255,.66); } .surf-from a { color: inherit; }
@@ -2477,7 +2478,7 @@ function fillCard() {
   const { swell, tide, wind } = sea.state === "ok" ? SURF.now(sea, Date.now()) : {}, told = !!(swell || tide || wind);
   if (swell) rows.push(["Swell", `${swell.h.toFixed(1)} m${swell.p == null ? "" : `, ${Math.round(swell.p)} s`}${swell.dir == null ? "" : ` from the ${compass(swell.dir)}`}`]);
   if (tide) rows.push(["Tide", `${tide.rising ? "Rising, high" : "Falling, low"} around ${fmtTime(new Date(tide.next))}`]);
-  if (wind) rows.push(["Wind", `${Math.round(wind.s)} km/h${wind.dir == null ? "" : ` from the ${compass(wind.dir)}`}${wind.g == null ? "" : `, gusts ${Math.round(wind.g)}`}`]);
+  if (wind) rows.push(["Wind", `${SURF.windSays(wind.s)}${wind.dir == null ? "" : ` from the ${compass(wind.dir)}`}${wind.g == null ? "" : `, gusts ${SURF.windIn(wind.g)}`}`]);
   { const n = nextMoon(); if (n) rows.push([n.rises ? "Moonrise" : "Moonset", dayOf(n.at) + fmtTime(n.at)]); }
   const note = sea.state === "loading" ? "Checking the sea…"
     : sea.state === "blocked" || (sea.state === "ok" && !told) ? "The wave service isn't answering right now."
