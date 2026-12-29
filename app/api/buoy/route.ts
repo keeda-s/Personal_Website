@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { FRESH, read } from "@/lib/buoy"
+import { fresh, read } from "@/lib/buoy"
 
 // The swell the Department of Transport's buoy off Cape Naturaliste measured last, for the island's surf card. It is printed on a
 // picture whose address changes with every reading, so the page that shows it is asked for the address first. Takes no input.
@@ -22,7 +22,7 @@ export async function GET() {
       const picture = await get(site + address)
       const posted = Date.parse(picture.headers.get("last-modified") ?? "")
       const reading = read(new Uint8Array(await picture.arrayBuffer()), posted)
-      if (reading && Date.now() - Date.parse(reading.at) < FRESH) buoy = reading
+      if (reading && fresh(Date.parse(reading.at), Date.now())) buoy = reading
     }
   } catch {
     // the Department's site is not answering: no measured swell, the forecast is shown

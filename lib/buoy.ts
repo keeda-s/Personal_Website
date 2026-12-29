@@ -169,14 +169,40 @@ const PLAIN = shapes({
   9: "00fff40/0c400f2/0f00077/0c40077/02ffff7/0000094/00007c0/02ffc00",
 })
 
-// The first letters of the weekday. The other two have not been seen yet: those days only must not be one of these.
-const DAYS = shapes({
-  Mo: "000000000000000/09f0004f4000000/09c700cc4000000/094f0299400fff9/0949492940c7009/0942cc0940f0004/0940940940f0004/0940000940c700c/09400009400cff9",
-  Tu: "00000000000000/09ffffff200000/00009400000000/00009400940094/00009400940094/00009400940094/00009400940094/000094009700f4/000094002fff94",
-  We: "00000000000/0f000c70049/0c400fc0077/077047c00c2/02c074942c0/00f0c047490/0094c02c940/007f700cc20/002f4009c00",
-  Th: "00000000940000/09fffff0940000/00009400940000/0000940099ffc0/000094009900c4/00009400940077/00009400940077/00009400940077/00009400940077",
-  Su: "00000000000000/00cfffff200000/09700090000000/0c200000940094/04ffc000940094/00004ff0940094/00000040940094/0f0000909700f4/07ffff702fff94",
+// The letters of the weekdays and the months, whose names are put together from them. M S D T W a c e h n o r t u are the Department's own;
+// the others were not on any picture yet and are drawn after a typeface much like it (DejaVu Sans at the same size). Its letters alone
+// also told every name that was seen from all others.
+export const LETTERS = shapes({
+  A: "001f8000/007ae000/00c3b500/03d05b00/09700e20/0effff70/5c0004d0/b60000d4",
+  D: "07ffff700/0770009c0/077000097/077000049/077000049/077000094/0770009c0/07ffff700",
+  F: "0efffa/0e3000/0e3000/0efff5/0e3000/0e3000/0e3000/0e3000",
+  J: "04ff7/00077/00077/00077/00077/00077/000a5/6ff90",
+  M: "09f0004f4/09c700cc4/094f02994/094949294/0942cc094/094094094/094000094/094000094",
+  N: "0ec000e2/0ed500e2/0e6d00e2/0e2b60e2/0e23d1e2/0e20a7e2/0e202ee2/0e2009f2",
+  O: "008dfc500/0ac315e50/2f20007c0/5d00003f0/5d00003f0/2f20006c0/0ac315e50/008efc500",
+  S: "00cffff0/09700094/0c200000/04ffc000/00004ff4/00000049/0f000094/07ffff70",
+  T: "9ffffff/0009400/0009400/0009400/0009400/0009400/0009400/0009400",
+  W: "f000c700490/c400fc00770/77047c00c20/2c074942c00/0f0c0474900/094c02c9400/07f700cc200/02f4009c000",
+  a: "0000000/0000000/7fff900/0000c40/0ffff40/f400940/f000f40/4fff940",
+  b: "0f00000/0f00000/0f7ed50/0f814e1/0f100b5/0f100b5/0f814e1/0f7ed50",
+  c: "000000/000000/0cffc0/970090/f00000/f00000/c70090/0cffc0",
+  d: "00000f0/00000f0/05de7f0/1e419f0/5a001f0/5a001f0/1e419f0/05de7f0",
+  e: "0000000/0000000/0cffc00/9400770/fffff90/f000000/9900290/0cfff40",
+  g: "0000000/0000000/05de7f0/1e419f0/5a001f0/5a001f0/1e418f0/05de7e0/00018b0/0000000/0000000",
+  h: "0940000/0940000/099ffc0/09900c4/0940077/0940077/0940077/0940077",
+  i: "0f0/000/0f0/0f0/0f0/0f0/0f0/0f0",
+  l: "0f0/0f0/0f0/0f0/0f0/0f0/0f0/0f0",
+  n: "0000000/0000000/099ffc0/09900c4/0940077/0940077/0940077/0940077",
+  o: "0000000/0000000/00fff90/0c70097/0f00049/0f00049/0c700c7/00cff90",
+  p: "0000000/0000000/0f7ed50/0f814e1/0f100b5/0f100b5/0f814e1/0f7ed50/0f00000/0000000/0000000",
+  r: "00000/00000/077ff/07f00/07700/07700/07700/07700",
+  t: "0c20/0c20/7fff/0c20/0c20/0c20/0c40/04ff",
+  u: "0000000/0000000/0940094/0940094/0940094/0940094/09700f4/02fff94",
+  v: "0000000/0000000/78001e1/2e00690/0b50c40/05a3d00/01e9700/009f200",
+  y: "0000000/0000000/79001e1/1e10780/0960d20/03c4a00/00cc400/006c000/0096000/0000000/0000000",
 })
+export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 const CLOSE = 24 // out of 255 a dot, on average: a digit has been up to 20 from its shape in a picture it was not taken from, another one never under 28
 const CLEAR = 12 // and the next best shape has to be this much further off
@@ -212,6 +238,27 @@ function digit(ink: Ink, x: number, y: number, set: Shapes) {
   return found[0].off <= CLOSE && other && other.off - found[0].off >= CLEAR ? found[0].name : null
 }
 
+const INK = 70 // from here on a dot belongs to a letter: an upright between two dots leaves less than half on each
+
+/** Which of the names stands between two columns, or -1: each of its letters is there, and no other name comes near. */
+export function name(ink: Ink, [first, last]: number[], y: number, names: string[]) {
+  const found = names
+    .map((letters, i) => {
+      const set = [...letters].map((c) => LETTERS[c]), starts = set.map((_, k) => set.slice(0, k).reduce((x, s) => x + s.w, 0))
+      const dark = set.flatMap((s, k) => s.ink.flatMap((v, dot) => (v > INK ? [starts[k] + (dot % s.w)] : [])))
+      const from = Math.min(...dark), wide = Math.max(...dark) - from
+      if (Math.abs(last - first - wide) > 2) return { i, worst: Infinity, off: Infinity }
+      // a faint first edge can put the start a dot off
+      const tries = [-1, 0, 1].map((nudge) => {
+        const each = set.map((s, k) => distance(ink, first - from + nudge + starts[k], y, s))
+        return { i, worst: Math.max(...each), off: each.reduce((a, b) => a + b) / each.length }
+      })
+      return tries.reduce((a, b) => (b.off < a.off ? b : a))
+    })
+    .sort((a, b) => a.off - b.off)
+  return found[0].worst <= 28 && found[1].off - found[0].off >= 5 ? found[0].i : -1
+}
+
 const digits = (ink: Ink, places: number[], y: number, set: Shapes) => {
   const read = places.map((x) => digit(ink, x, y, set))
   return read.includes(null) ? null : read.join("")
@@ -221,6 +268,8 @@ const digits = (ink: Ink, places: number[], y: number, set: Shapes) => {
 const HOUR = 3600000, PERTH = 8 * HOUR
 /** How old a reading may be and still be called live. */
 export const FRESH = 3 * HOUR
+/** Whether something measured at that time may be called live now. The same rule as in the browser (public/island/surf.js). */
+export const fresh = (at: number, now: number) => now >= at && now - at < FRESH
 
 /** The heights and their time, or null. `posted`: when the Department put the picture up. */
 export function read(file: Uint8Array, posted: number): Reading | null {
@@ -248,24 +297,23 @@ export function read(file: Uint8Array, posted: number): Reading | null {
   // "07:25hrs WST  Tue 29 Dec 2026"
   const clock = digits(small, [17, 24, 36, 43], 406, PLAIN)
   if (!clock || +clock.slice(0, 2) > 23 || +clock.slice(2) > 59) return null
-  // the one moment with that time that a picture put up then can show, and whether the date on it says the same
-  const sinceMidnight = (+clock.slice(0, 2) * 60 + +clock.slice(2)) * 60000, midnight = Math.floor((posted + PERTH) / (24 * HOUR)) * 24 * HOUR
-  const local = [midnight, midnight - 24 * HOUR].map((d) => d + sinceMidnight).find((t) => t <= posted + PERTH + 60000)
-  if (local == null || posted + PERTH - local > FRESH) return null
   const words: number[][] = []
   for (let x = 100; x < 210; x++) {
     let any = false
-    for (let y = 405; y < 414; y++) any ||= small(x, y) > 130
+    for (let y = 405; y < 414; y++) any ||= small(x, y) > INK
     const word = words[words.length - 1]
     if (any && word && x - word[1] < 5) word[1] = x
     else if (any) words.push([x, x])
   }
   if (words.length !== 4) return null
-  const day = new Date(local), name = ["Su", "Mo", "Tu", "We", "Th", "", ""][day.getUTCDay()]
-  const looks = Object.entries(DAYS).map(([k, shape]) => ({ k, off: distance(small, words[0][0] - 1, 405, shape) })).sort((a, b) => a.off - b.off)
-  if (name ? looks[0].k !== name || looks[0].off > CLOSE : looks[0].off < 8) return null
+  const weekday = name(small, words[0], 406, WEEKDAYS), month = name(small, words[2], 406, MONTHS)
   const start = words[1][0] - 1, two = words[1][1] - start > 8
   const date = digits(small, two ? [start, start + 7] : [start], 406, PLAIN), year = digits(small, [0, 7, 14, 21].map((x) => words[3][0] - 1 + x), 406, PLAIN)
-  if (date == null || +date !== day.getUTCDate() || year == null || +year !== day.getUTCFullYear()) return null
-  return { swell, sea, at: new Date(local - PERTH).toISOString() }
+  if (weekday < 0 || month < 0 || date == null || year == null) return null
+  const midnight = Date.UTC(+year, month, +date), day = new Date(midnight)
+  if (day.getUTCDate() !== +date || day.getUTCDay() !== weekday) return null
+  const at = midnight + (+clock.slice(0, 2) * 60 + +clock.slice(2)) * 60000 - PERTH
+  // the whole moment is the picture's; when it was put up only has to agree
+  if (at > posted + 60000 || posted - at > FRESH) return null
+  return { swell, sea, at: new Date(at).toISOString() }
 }

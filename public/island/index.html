@@ -2458,7 +2458,7 @@ async function loadSea() {
   const ask = ++seaAsk, spot = seaSpot = SURF.spotFor(place); seaAsked = Date.now();
   if (!spot) { sea = { state: "none" }; return; }
   if (sea.state !== "ok") sea = { state: "loading" };
-  const got = await SURF.load(spot).catch(() => null);
+  const got = await SURF.load(spot, sea).catch(() => null);
   if (ask !== seaAsk) return;            // the visitor gave another place meanwhile
   if (got) sea = got; else if (sea.state !== "ok") sea = { state: "blocked" };      // older figures stay: they are for these hours too, or show nothing
   if (card.classList.contains("open")) fillCard();
@@ -2486,7 +2486,7 @@ function fillCard() {
   card.classList.toggle("has-event", evs.length > 0);
   card.innerHTML = `${evs.map((ev) => `<div class="event"><h3>${esc(ev.title)}</h3>${ev.blurb ? `<p>${esc(ev.blurb)}</p>` : ""}${ev.when ? `<div class="when">${esc(ev.when)}</div>` : ""}</div>`).join("")}<h3>${esc(phaseName(age))}</h3>
     <div class="sub">${lit}% lit · ${esc(fmtTime(new Date()))}${place.name ? ` · ${place.exact ? "" : "near "}${esc(place.name)}` : ""}</div>
-    ${told ? `<div class="sub">Sea forecast${seaSpot.shore ? ` for ${esc(seaSpot.name)}` : ""}${Date.now() - sea.at > 3600000 ? `, from ${esc(new Date(sea.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}${swell && swell.measured ? `, swell measured ${esc(fmtTime(new Date(swell.measured)))}` : ""}</div>` : ""}
+    ${told ? `<div class="sub">${sea.hours.length ? "Sea forecast" : "The sea"}${seaSpot.shore ? `${sea.hours.length ? " for" : " at"} ${esc(seaSpot.name)}` : ""}${Date.now() - sea.at > 3600000 ? `, from ${esc(new Date(sea.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}${swell && swell.measured ? `, swell measured ${new Date(swell.measured).toDateString() === new Date().toDateString() ? "" : `${esc(new Date(swell.measured).toLocaleDateString([], { weekday: "short" }))} `}${esc(fmtTime(new Date(swell.measured)))}` : ""}</div>` : ""}
     ${rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
     ${note ? `<div class="note">${esc(note)}</div>` : ""}
     ${swell ? `<button type="button" id="surfOpen">Surf forecast</button> ` : ""}${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.moon.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeMoon">Look at the moon</button> ` : ""}${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.sun.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeSun">Look at the sun</button> ` : ""}${place.exact ? "" : `<button type="button" id="exactLoc">Use my exact location</button>`}`;

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { decode, read } from "../lib/buoy.ts"
+import { decode, fresh, LETTERS, MONTHS, name, read, WEEKDAYS } from "../lib/buoy.ts"
 
 const saved = (name) => new Uint8Array(readFileSync(new URL(`./buoy/${name}.gif`, import.meta.url)))
 const morning = saved("cape-naturaliste-29-dec-0725"), posted = Date.parse("2026-12-28T23:26:11Z")
@@ -18,7 +18,8 @@ test("the swell, the sea and the time are read as printed", () => {
 
 test("a picture whose time does not fit when it was put up gives nothing", () => {
   assert.equal(read(morning, posted + 170 * MIN).swell, 2.94)
-  for (const off of [-5 * MIN, 190 * MIN, DAY, 7 * DAY, 31 * DAY, 365 * DAY, -DAY, NaN]) assert.equal(read(morning, posted + off), null, `${off / DAY} days`)
+  // 29 September 2026 was a Tuesday too
+  for (const off of [Date.parse("2026-09-28T23:26:00Z") - posted, -5 * MIN, 190 * MIN, DAY, 7 * DAY, 31 * DAY, 365 * DAY, -DAY, NaN]) assert.equal(read(morning, posted + off), null, `${off / DAY} days`)
 })
 
 test("a damaged file gives nothing", () => {
@@ -66,7 +67,29 @@ test("a figure that is not clearly one digit gives nothing", () => {
     "the time is gone": (x, y, at) => (box(x, y, 14, 403, 40, 12) ? white : at(x, y)),
     "the date is gone": (x, y, at) => (box(x, y, 100, 403, 110, 12) ? white : at(x, y)),
     "the weekday is another": (x, y, at) => (box(x, y, 104, 403, 24, 12) ? (x < 118 ? at(x - 32, y) : white) : at(x, y)),
+    "the weekday is inked over": (x, y, at) => (box(x, y, 106, 405, 20, 10) ? at(106, 406) : at(x, y)),
+    "the month is inked over": (x, y, at) => (box(x, y, 149, 405, 21, 10) ? at(106, 406) : at(x, y)),
+    "the month is gone": (x, y, at) => (box(x, y, 147, 403, 25, 12) ? white : at(x, y)),
+    "the month's last letter is gone": (x, y, at) => (box(x, y, 165, 403, 7, 12) ? white : at(x, y)),
+    "the month is a weekday": (x, y, at) => (box(x, y, 147, 403, 25, 12) ? at(x - 43, y) : at(x, y)),
     "the year is another": (x, y, at) => (box(x, y, 195, 403, 8, 12) ? at(x - 64, y) : at(x, y)),
   }
   for (const [what, change] of Object.entries(spoiled)) assert.equal(read(redrawn(change), posted), null, what)
+})
+
+test("every weekday and month is told from the others, also when it falls between the dots", () => {
+  for (const names of [WEEKDAYS, MONTHS])
+    names.forEach((letters, i) => {
+      const rows = Array.from({ length: 11 }, () => [])
+      for (const c of letters) for (let r = 0; r < 11; r++) for (let x = 0; x < LETTERS[c].w; x++) rows[r].push(LETTERS[c].ink[r * LETTERS[c].w + x] ?? 0)
+      for (const part of [0, 0.5]) {
+        const ink = (x, y) => (1 - part) * (rows[y]?.[x - 9] ?? 0) + part * (rows[y]?.[x - 10] ?? 0)
+        const dark = Array.from({ length: 60 }, (_, x) => x).filter((x) => rows.some((_, y) => ink(x, y) > 70))
+        assert.equal(name(ink, [dark[0], dark.at(-1)], 0, names), i, `${letters}, ${part} of a dot on`)
+      }
+    })
+})
+
+test("a reading is live from its own moment until three hours later", () => {
+  for (const [age, live] of [[-4 * MIN, false], [-1, false], [0, true], [180 * MIN - 1, true], [180 * MIN, false]]) assert.equal(fresh(posted, posted + age), live, `${age} ms old`)
 })

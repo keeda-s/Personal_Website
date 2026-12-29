@@ -596,6 +596,7 @@ async function clockCard(page) {
 // The week's surf, on a sea put there by the test: three charts on the screen, an hour chosen by keyboard, Escape back to the clock.
 async function surfWeek(page) {
   await page.evaluate(() => {
+    window.__renew = window.SURF.renew; window.SURF.renew = () => {}      // the page's own forecast may come in meanwhile, and would replace this one
     const time = Array.from({ length: 216 }, (_, i) => Math.floor(Date.now() / 3600000) * 3600 + (i - 47) * 3600), of = (f) => time.map((_, i) => f(i))
     const waves = { time, swell_wave_height: of((i) => 2 + Math.sin(i / 20)), swell_wave_period: of(() => 13), swell_wave_direction: of(() => 230), sea_level_height_msl: of((i) => Math.sin(i / 4)) }
     const wind = { time, wind_speed_10m: of((i) => 20 + 9 * Math.sin(i / 9)), wind_direction_10m: of(() => 95), wind_gusts_10m: of(() => 40) }
@@ -642,10 +643,24 @@ async function surfWeek(page) {
     const day = Math.floor((Date.now() / 1000 + 28800) / 86400) * 86400 - 28800, time = Array.from({ length: 192 }, (_, i) => day + i * 3600), clean = (i) => i === 35 || i === 36
     const wind = { time, wind_speed_10m: time.map((_, i) => (i === 37 ? one : clean(i) ? 15 : 40)), wind_direction_10m: time.map((_, i) => (clean(i) ? 90 : 225)) }
     const waves = { time, swell_wave_height: time.map(() => 2), swell_wave_period: time.map(() => 13), swell_wave_direction: time.map(() => 230), sea_level_height_msl: time.map((_, i) => Math.sin(i / 4)) }
-    window.SURF.renew(window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()))
+    window.__renew(window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()))
     return document.querySelector(".surf-say").textContent
   }))
-  await page.evaluate(() => window.SURF.renew(window.__surf))
+  // the measured height has its ring where it belongs: at ten past midnight on the evening before, and also without any forecast
+  const rings = await page.evaluate(() => {
+    const real = Date.now, midnight = Math.floor((real() + 28800000) / 86400000) * 86400000 - 28800000, time = Array.from({ length: 216 }, (_, i) => midnight / 1000 + (i - 24) * 3600)
+    const waves = (h) => ({ utc_offset_seconds: 28800, hourly: { time, swell_wave_height: time.map(() => h) } })
+    try {
+      return [[10, -5, waves(2)], [720, 700, waves(2)], [720, 700, waves(null)], [720, 700, null], [10, -5, null]].map(([now, seen, m]) => {
+        Date.now = () => midnight + now * 60000
+        window.__renew(window.SURF.read(m, null, Date.now(), { buoy: { swell: 2.94, sea: 1, at: new Date(midnight + seen * 60000).toISOString() } }, 28800000))
+        const all = [...document.querySelectorAll("#surfPlot .m")], wide = document.getElementById("surfPlot").clientWidth, from = Math.min(0, Math.floor(seen / 60) * 60)
+        return { count: all.length, off: all.length && Math.abs(all[0].getAttribute("cx") - (seen - from) / (7 * 1440 - from) * wide), says: document.querySelector(".surf-now p").innerText }
+      })
+    } finally { Date.now = real }
+  })
+  await page.evaluate(() => window.__renew(window.__surf))
+  if (rings.some((r, i) => r.count !== 1 || r.off > 0.2 || !(i % 4 ? /measured 11.40.AM/ : /measured \w{3},? 11.55.PM/).test(r.says))) return `the measured swell is not marked at its own time (${JSON.stringify(rings)})`
   if (!/^Next clean: tomorrow, 11.AM to 1.PM, 2\.0 m\.$/.test(lines[0]) || !/^Next clean: tomorrow, from 11.AM, 2\.0 m\.$/.test(lines[1])) return `the next clean spell is not told as the forecast has it (${JSON.stringify(lines)})`
   if (!(await page.evaluate(() => [...document.querySelectorAll("#surfPlot .k")].some((t) => t.textContent === "Clean")))) return "the colours of the surf forecast have no names beside them"
   // a press on a day opens it, hours marked, and "Whole week" closes it again
@@ -658,10 +673,11 @@ async function surfWeek(page) {
   await page.evaluate(() => document.querySelector(".surf-all").click())
   if (await page.evaluate(() => document.querySelector('.surf-days [aria-pressed="true"]') !== null || /noon/.test(document.getElementById("surfPlot").textContent))) return "the whole week does not come back"
   // the page's minute draws it all anew under a visitor on the keyboard, who stays where they were
-  const kept = await page.evaluate(() => { const on = document.querySelectorAll(".surf-days button")[3]; on.focus(); window.SURF.renew(window.__surf); return !on.isConnected && document.activeElement.dataset.day === on.dataset.day })
+  const kept = await page.evaluate(() => { const on = document.querySelectorAll(".surf-days button")[3]; on.focus(); window.__renew(window.__surf); return !on.isConnected && document.activeElement.dataset.day === on.dataset.day })
   if (!kept) return "the surf forecast loses the keyboard when it is drawn anew"
   await page.keyboard.press("Escape")
   if (await page.evaluate(() => document.querySelector("#surf.open") !== null || document.activeElement.id !== "localTime")) return "Escape does not close the surf forecast and go back to the clock"
+  await page.evaluate(() => { window.SURF.renew = window.__renew })
 }
 
 // The tab stays open: the card and the charts tell the same hour of one answer, hours later too, with the service gone by then.

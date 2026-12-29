@@ -124,7 +124,50 @@ test("the buoy's own height is the swell now for three hours, and never a foreca
   assert.deepEqual(at(seen(2.94), ms(10.4)).swell, { h: 2.94, p: 13, dir: 230, measured: ms(10) })
   assert.equal(at(seen(2.94), ms(12.9)).swell.h, 2.94)
   assert.deepEqual(at(seen(2.94), ms(13)).swell, { h: 3.3, p: 13, dir: 230 })
-  assert.equal(at(seen(2.94, ms(11)), ms(10.4)).swell.measured, undefined)      // a time to come
+  const MIN = 60000
+  for (const [age, live] of [[-4 * MIN, false], [-1, false], [0, true], [180 * MIN - 1, true], [180 * MIN, false]]) assert.equal(at(seen(2.94), ms(10) + age).swell.measured, live ? ms(10) : undefined, `${age} ms old`)      // as on the server (buoy.test.mjs)
   for (const answer of [null, {}, { buoy: null }, { buoy: { swell: "2.9", at: "2026-12-28T02:00:00Z" } }, { buoy: { swell: 2.9, at: "soon" } }]) assert.deepEqual(at(read(marine(), wind, ms(10.4), answer), ms(10.4)).swell, { h: 3, p: 13, dir: 230 })
   assert.equal(spotFor(globalThis.SKYBODIES.placeOf("Australia/Sydney")).buoy, undefined)
+})
+
+test("each service can fail on its own: what the others say is still shown", async () => {
+  const spot = spotFor(globalThis.SKYBODIES.placeOf("Australia/Perth")), now = ms(10.4), kept = {}, real = { now: Date.now, fetch: globalThis.fetch, storage: Object.getOwnPropertyDescriptor(globalThis, "localStorage") }
+  const buoy = { buoy: { swell: 2.94, sea: 1, at: new Date(ms(10)).toISOString() } }
+  const ask = async ({ waves = marine(), blows = wind, seen = buoy, t = now }, had) => {
+    Date.now = () => t
+    globalThis.fetch = async (url) => { const json = url.includes("marine-api") ? waves : url.includes("open-meteo") ? blows : seen; return { ok: !!json, status: 503, json: async () => json } }
+    return globalThis.SURF.load(spot, had)
+  }
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v } } })
+  const empty = () => Object.keys(kept).forEach((k) => delete kept[k])
+  try {
+    // no waves, nothing kept: the measured height, the wind, and no invented period or tide
+    const some = await ask({ waves: null })
+    assert.deepEqual(at(some, now).swell, { h: 2.94, p: null, dir: null, measured: ms(10) })
+    assert.equal(at(some, now).tide, undefined)
+    assert.ok(at(some, now).wind)
+    assert.equal(some.off, 8 * 3600000)
+    assert.ok(stale(some, now))                                                    // asked again soon
+    assert.equal(Object.keys(kept).length, 0)
+    // nor the wind
+    const only = await ask({ waves: null, blows: null })
+    assert.deepEqual(Object.keys(at(only, now)), ["swell"])
+    assert.equal(only.off, 8 * 3600000)
+    await assert.rejects(ask({ waves: null, seen: null }))
+    // no buoy: the forecast. No wind: the rest
+    assert.equal(at(await ask({ seen: null }), now).swell.measured, undefined); empty()
+    const calm = at(await ask({ blows: null }), now); empty()
+    assert.equal(calm.wind, undefined); assert.equal(calm.swell.h, 2.94); assert.equal(calm.swell.p, 13)
+    // the waves stop answering later: their older figures stay, under a new measurement
+    const full = await ask({}), next = { buoy: { swell: 2.5, sea: 1, at: new Date(ms(11)).toISOString() } }
+    for (const had of [undefined, full]) {
+      const later = await ask({ waves: null, seen: next, t: ms(11.2) }, had)
+      assert.deepEqual(at(later, ms(11.2)).swell, { h: 2.5, p: 13, dir: 230, measured: ms(11) })
+      assert.equal(later.at, now)
+      if (!had) kept.none = 1; else empty()
+    }
+  } finally {
+    Date.now = real.now; globalThis.fetch = real.fetch
+    if (real.storage) Object.defineProperty(globalThis, "localStorage", real.storage); else delete globalThis.localStorage
+  }
 })
