@@ -207,7 +207,7 @@
     else if (!c) say.textContent = "No clean spell by daylight this week.";
     else {
       const size = nowOf(sea, Math.max(now, c.from)).swell, end = clock(sea, c.to + HOUR), at = dayStart(sea, c.from);
-      say.textContent = next.now ? `Clean now${next.ends ? `, until about ${end}` : ""}.` : `${next.sure ? "Next clean" : "Next clean we know of"}: ${at === t0 ? "today" : at === t0 + DAY ? "tomorrow" : name(at, true)}, ${clock(sea, c.from)} to ${end}${size ? `, ${size.h.toFixed(1)} m` : ""}.`;
+      say.textContent = next.now ? `Clean now${next.ends ? `, until about ${end}` : ""}.` : `${next.sure ? "Next clean" : "Next clean we know of"}: ${at === t0 ? "today" : at === t0 + DAY ? "tomorrow" : name(at, true)}, ${next.ends ? `${clock(sea, c.from)} to ${end}` : `from ${clock(sea, c.from)}`}${size ? `, ${size.h.toFixed(1)} m` : ""}.`;
     }
     el.querySelector(".surf-all").hidden = day == null;
 
@@ -275,10 +275,11 @@
       free() { this.held = false; if (this.chosen != null) { this.chosen = null; this.show(); } },      // back to now
     };
     const point = (e) => drawn.pick(hours.indexOf(nearest(mine, from + (e.clientX - plot.getBoundingClientRect().left) / w * span)));
-    // a press reads the hour under it until it ends, however it ends; a mouse also reads by hovering, but not from the spot where it let go
+    // a press reads the hour under it until it ends, however it ends; a finger may stray off the charts, a mouse reads only over them, also by
+    // hovering, but not from the spot where it let go
     let left = null;
     const end = (e) => { if (!drawn) return; left = e.type === "pointerup" && e.pointerType === "mouse" ? e : null; drawn.free(); };
-    plot.onpointerdown = (e) => { left = null; drawn.held = true; plot.setPointerCapture(e.pointerId); point(e); };
+    plot.onpointerdown = (e) => { left = null; drawn.held = true; if (e.pointerType !== "mouse") plot.setPointerCapture(e.pointerId); point(e); };
     plot.onpointermove = (e) => { if (left && Math.hypot(e.clientX - left.clientX, e.clientY - left.clientY) > 8) left = null; if (drawn.held || (e.pointerType === "mouse" && !left)) point(e); };
     plot.onpointerup = plot.onpointercancel = plot.onpointerleave = plot.onblur = end;
     plot.onlostpointercapture = () => { if (drawn && drawn.held) drawn.free(); };
