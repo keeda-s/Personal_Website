@@ -1125,3 +1125,34 @@ test("every photographed kind asks for its picture, and in the draw only a kind 
     assert.deepEqual(worn().sort(), [...come].sort(), `after ${k}'s picture has come, it and those before it wear theirs, and no other`);
   }
 });
+
+// Review of PR 203: the skin was switched on once for the whole reef pass, so the sea stars, clams and anemones and
+// the seagrass, which are drawn in that pass too, wore coral's cups. Each batch now says whether it is coral, and
+// the draw switches the skin batch by batch. Checked in the draw itself, before and after the picture has come.
+test("in the reef's draw the skin is on for coral batches only, and for none until the picture has come", () => {
+  const asked = [], draws = [];
+  let elements = null, skin = 0;
+  globalThis.Image = function Picture() { asked.push(this); };
+  const card = (g) => new Proxy(g, { get: (t, k) => ({
+    NO_ERROR: 0, ELEMENT_ARRAY_BUFFER: "elements", createBuffer: () => ({}), createTexture: () => ({}), getError: () => 0, isContextLost: () => false,
+    getUniformLocation: (prog, name) => name, uniform1f: (where, v) => { if (where === "SKIN") skin = v; },
+    bindBuffer: (target, b) => { if (target === "elements") elements = b; }, drawElements: () => draws.push([elements, skin]),
+  }[k] ?? t[k]) });
+  let made;
+  try { made = sea(1, "shoal", false, card); } finally { delete globalThis.Image; }
+  const { SL, window, done } = made; done();
+  const D = SL.debug(), all = D.heads.concat(D.lawns), plain = D.lawns.filter((l) => !l.skin);
+  eyes(window, -0.2, 10.2 - 30, -1, [-0.2, 10.2]); window.EXPLORE.set = () => {};      // well back from the shoal, facing its middle: all of it is ahead
+  assert.ok(D.heads.length > 40 && D.heads.every((h) => h.skin), "every coral head is coral");
+  assert.equal(D.lawns.filter((l) => l.kind === "scatter" && l.skin).length, 6, "and the coral on the sand");
+  assert.ok(plain.length >= 3 && plain.length <= 4, `the sea stars, clams and anemones and the seagrass lawns are not (${plain.length} batches)`);
+  const pass = () => { draws.length = 0; SL.drawReef([0, 1, 0]);
+    assert.equal(draws.length, all.length, "every batch is drawn");
+    return draws.map(([b, on]) => [all.find((h) => h.buf.i === b), on]); };
+  for (const [h, on] of pass()) assert.equal(on, 0, "no picture yet: nothing wears the skin");
+  asked.find((i) => i.src === "sea-coral-skin.webp").onload();
+  for (const [h, on] of pass()) assert.equal(on, h.skin ? 1 : 0, `a ${h.skin ? "coral" : "plain"} batch at ${h.x.toFixed(1)}, ${h.z.toFixed(1)} ${h.skin ? "wears" : "does not wear"} the skin`);
+  // and within a coral batch, whatever sways (fans, whips) is left plain: the shader takes the skin off by the sway
+  assert.match(D.shader, /hard = MODE < \.5 \? 1\. - clamp\(aW\.x \* 6\., 0\., 1\.\) : 0\.;/);
+  assert.match(D.frag, /mix\(vec3\(1\.\), g \* 2\., \.8 \* hard\)/);
+});
