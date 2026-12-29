@@ -45,11 +45,13 @@
   // model's to be the same sea changes nothing. Tried on the buoy's whole sea, not on its swell alone (212 readings, September to
   // December 2026): the average miss went from .22 m to .16 over the next three to nine hours, and no later stretch got worse.
   const FADE = 18 * HOUR;
+  // 40% under to 60% over, both included: what rounding does to the last digits doesn't decide it
+  const near = (h, model) => h >= .6 * model * (1 - 1e-12) && h <= 1.6 * model * (1 + 1e-12);
   function told(sea, t) {
     const buoy = measured(sea, t), a = buoy && sea.hours.find((q) => q.t <= buoy.t && buoy.t - q.t < HOUR), b = a && sea.hours.find((q) => q.t === a.t + HOUR);
     if (!b || a.swell == null || b.swell == null) return sea;
     const model = a.swell + (b.swell - a.swell) * (buoy.t - a.t) / HOUR, off = buoy.h - model;
-    if (buoy.h < .6 * model || buoy.h > 1.6 * model) return sea;
+    if (!near(buoy.h, model)) return sea;
     return { ...sea, hours: sea.hours.map((q) => (q.swell == null ? q : { ...q, swell: Math.max(0, q.swell + off * Math.exp(-Math.abs(q.t - buoy.t) / FADE)) })) };
   }
   // the sea now: as forecast, with the height that the buoy measured when it is fresh

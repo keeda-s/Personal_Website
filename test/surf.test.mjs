@@ -187,6 +187,13 @@ test("the forecast goes through the buoy's height and back to the model's own", 
   assert.deepEqual(of(read(flat(), wind, ms(10.4))), own)                               // none
   for (const h of [3.2 * .59, 3.2 * 1.61]) { assert.deepEqual(of(sea(h)), own); assert.equal(at(sea(h), ms(10.4)).swell.h, h) }      // too far off to be the same sea, still the swell now
   near(of(sea(3.2 * .61))[10], 3.2 * .61)
+  // exactly at the limits, between two hours, where the sum is a last digit off; and a centimetre past them
+  for (const [a, b, edge, past] of [[1.2, 1.08, 1.84, 1.85], [2.1, 1.98, 1.23, 1.22]]) {
+    const model = { swell_wave_height: times.map((_, i) => (i <= 10 ? a : b)) }, line = (h) => of(sea(h, model, ms(10 + 25 / 60)), ms(10 + 40 / 60))
+    const [l, r] = line(edge).slice(10, 12)
+    near(l + (r - l) * 25 / 60, edge, .03)
+    assert.deepEqual(line(past), model.swell_wave_height)
+  }
   const holes = (...gone) => ({ swell_wave_height: times.map((_, i) => (gone.includes(i) ? null : 3.2)) })
   for (const i of [10, 11]) assert.deepEqual(of(sea(2.8, holes(i), ms(10.5)), ms(10.6)), holes(i).swell_wave_height)
   const gap = of(sea(2.8, holes(20)))
