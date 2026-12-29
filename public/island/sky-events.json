@@ -1,19 +1,19 @@
 {
   "version": 1,
-  "updated": "2026-12-28T22:45:46Z",
+  "updated": "2026-12-29T22:45:56Z",
   "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
     {
       "id": "artemis-3-rollout-2026-12",
       "kind": "rollout",
-      "title": "Artemis III heads out",
-      "blurb": "The core and boosters of NASA's next Artemis rocket left their Florida hangar just after 7 pm Perth on Monday, bound for the pad 6.8 km away at walking pace or slower. A test fuelling is set for 6 January.",
-      "when": "Rolled out Mon 28 Dec, 7 pm",
+      "title": "Artemis III reaches the pad",
+      "blurb": "The core and boosters of NASA's next Artemis rocket are on their Florida launch pad after a 10-hour, 6.8 km crawl. On 6 January a test fuelling checks a fix for the hydrogen leaks that held up the last two.",
+      "when": "Arrived Tue 29 Dec, 5 am",
       "start": "2026-12-28T11:00:00Z",
       "end": "2026-12-30T22:00:00Z",
       "strength": 0.7,
-      "source": "https://www.clickorlando.com/news/space-news/2026/12/28/nasas-short-stack-artemis-iii-rocket-begins-slow-crawl-to-launch-pad/"
+      "source": "https://www.nasa.gov/blogs/missions/2026/12/28/artemis-iii-sls-short-stack-arrives-at-pad-for-tanking-test/"
     },
     {
       "id": "new-year-2027",
