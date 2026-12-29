@@ -608,6 +608,28 @@ float growthAt(vec2 P){ float d = seaRim(P);
     for (const side of [-1, 1]) g.grid(22, 18, (u, v) => ({ p: [u * B.long, side * swell(u, v), (B.mid - v) * B.high], col: [u, v, 0], w: 0, lag: u * 3 }), { out: [0.4 * B.long, 0, 0] });
     return g;
   }
+  // The other fish of the shoal from photographs, made and cut out the same way (keeda, 29 Dec: "They look great").
+  // For each: its picture, the picture's size, and where down the picture the middle of the body lies and how far the
+  // body reaches above and below that (as shares of the picture's height), for the swell of the two shells.
+  const PHOTOS = {
+    chromis: { src: "sea-chromis.webp", w: 512, h: 238, mid: 0.422, half: 0.376 },
+    anthias: { src: "sea-anthias.webp", w: 512, h: 237, mid: 0.428, half: 0.378 },
+    tang: { src: "sea-tang.webp", w: 512, h: 352, mid: 0.479, half: 0.453 },
+    butterfly: { src: "sea-butterfly.webp", w: 512, h: 315, mid: 0.484, half: 0.462 },
+    damsel: { src: "sea-damsel.webp", w: 512, h: 297, mid: 0.399, half: 0.355 },
+    banner: { src: "sea-banner.webp", w: 512, h: 410, mid: 0.468, half: 0.407 },
+    clown: { src: "sea-clown.webp", w: 512, h: 278, mid: 0.451, half: 0.372 },
+    fusilier: { src: "sea-fusilier.webp", w: 512, h: 185, mid: 0.419, half: 0.349 },
+    barracuda: { src: "sea-barracuda.webp", w: 768, h: 182, mid: 0.527, half: 0.297 },
+    pilot: { src: "sea-pilot.webp", w: 512, h: 205, mid: 0.459, half: 0.327 },
+    parrot: { src: "sea-parrot.webp", w: 768, h: 363, mid: 0.42, half: 0.379 },
+  };
+  function photoMesh(kind) {
+    const g = new Geo(), P = PHOTOS[kind], M = KINDS[kind].mesh, high = P.h / P.w, thick = M.h * M.thick;
+    const swell = (u, v) => thick * Math.pow(Math.max(0, 1 - Math.pow((u - 0.4) / 0.4, 2) - Math.pow((v - P.mid) / (P.half * 1.05), 2)), 0.55) + 0.002;
+    for (const side of [-1, 1]) g.grid(16, 10, (u, v) => ({ p: [u, side * swell(u, v), (P.mid - v) * high], col: [u, v, 0], w: 0, lag: u * 3 }), { out: [0.4, 0, 0] });
+    return g;
+  }
   function batMesh() {
     const g = new Geo(), L = 0.78, silver = [0.9, 0.9, 0.84], dark = [0.13, 0.13, 0.12], dusk = [0.3, 0.29, 0.24], gold = [0.86, 0.7, 0.2];
     const top = (s) => 0.4 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.52)), 0.72) + 0.03, bot = (s) => -0.38 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.6)), 0.7) - 0.03;
@@ -684,6 +706,8 @@ float growthAt(vec2 P){ float d = seaRim(P);
   // how far below its middle a fish reaches, in body lengths: belly, the fin under it, the tail's lower tip
   for (const k in KINDS) { const m = KINDS[k].mesh; KINDS[k].below = Math.max(1.1 * m.h, m.h + 0.7 * m.dorsal, m.tail); }
   if (SHOAL) KINDS.bat.below = 0.7;      // the shoal's batfish (batMesh) hangs lower: its anal fin and its ventral streamers
+  // and so may any of the shoal's fish in its photograph: room for the lowest fin tip of whichever of its two shapes hangs lower
+  if (SHOAL) for (const k in PHOTOS) KINDS[k].below = Math.max(KINDS[k].below, Math.ceil((1 - PHOTOS[k].mid) * PHOTOS[k].h / PHOTOS[k].w * 100) / 100);
   // the lowest a fish may be so that all of it, nose to tail, is clear of the sand, whichever way the ground slopes
   // The small corals that stand on the sand by themselves (buildScatter): where each is, how wide and how tall, kept
   // beside what is drawn, so that whoever swims low asks one thing for sand, heads and these alike. In squares of one
@@ -960,7 +984,7 @@ void main(){
     const jobs = plan.map(grow);
     Object.keys(KINDS).forEach((k) => jobs.push(() => (meshes[k] = (k === "bat" && SHOAL ? batMesh() : fishMesh(KINDS[k].mesh)).upload(gl))));
     // the shoal's batfish from its photograph, once that has come; until then, and if it never does, the drawn one
-    if (SHOAL && typeof Image !== "undefined" && !ctx.params.has("drawn")) jobs.push(() => { meshes.batPhoto = batPhotoMesh().upload(gl); photo("bat", BAT_PHOTO.src); });
+    if (SHOAL && typeof Image !== "undefined" && !ctx.params.has("drawn")) jobs.push(() => { meshes.batPhoto = batPhotoMesh().upload(gl); photo("bat", BAT_PHOTO.src); for (const k in PHOTOS) { meshes[k + "Photo"] = photoMesh(k).upload(gl); photo(k, PHOTOS[k].src); } });
     jobs.push(() => { meshes.thresher = thresherMesh().upload(gl); meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl); meshes.ray = rayMesh().upload(gl); meshes.eel = eelMesh().upload(gl); });
     jobs.push(() => populate(o));
     if (SHOAL) {
@@ -1528,18 +1552,27 @@ void main(){
   // A photograph for an animal's skin: fetched, and handed to the graphics card when it has come. The page shares
   // this context with other layers, so how pictures are unpacked is put back as it was found.
   let photos = {};
-  function photo(name, src) {
-    const img = new Image(), mine = gl;
+  function photo(name, src, Img = Image) {
+    const img = new Img(), mine = gl;
     img.onload = () => {
       if (gl !== mine || (gl.isContextLost && gl.isContextLost())) return;
       const flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), pre = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL), was = gl.getParameter(gl.ACTIVE_TEXTURE);
-      const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, pre); gl.activeTexture(was);
-      photos[name] = t;
+      let t = null, ok = false;
+      try {
+        for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) { /* older errors are not this upload's */ }
+        t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        ok = gl.getError() === gl.NO_ERROR;          // the card may refuse a picture without throwing (out of memory)
+      } catch (err) { ok = false; }
+      finally {
+        // whatever happened, the page's other layers find the unpacking and the active unit as they left them
+        try { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, pre); gl.activeTexture(was); } catch (err) { /* a lost context: nothing to put back */ }
+      }
+      if (ok) photos[name] = t;                      // only a picture that is really there is drawn; without it the drawn fish stays
+      else if (t) try { gl.deleteTexture(t); } catch (err) { /* lost */ }
     };
     img.src = src;
   }
@@ -1594,7 +1627,7 @@ void main(){
   }
   let wasPhoto = false;
   function body(a, name, bend, anim, shadow, look) {
-    const tex = name === "bat" && meshes.batPhoto ? photos.bat : null, m = tex ? meshes.batPhoto : meshes[name], len = a.len * (a.vis === undefined ? 1 : a.vis);
+    const tex = meshes[name + "Photo"] ? photos[name] : null, m = tex ? meshes[name + "Photo"] : meshes[name], len = a.len * (a.vis === undefined ? 1 : a.vis);
     if (len < 0.01) return;
     bind(m);
     if (tex) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tex); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(U.TEX, 7); gl.uniform1f(U.PHOTO, 1); wasPhoto = true; }
@@ -1700,5 +1733,5 @@ void main(){
   };
   let eyeWas = null, eyeSpeed = 0, hover = null, tapped = null;      // the visitor: where their eye was a step ago, how fast it moves; where their pointer is (SL.hand)
   let scared = null;                                  // tests: a ring on the water here, as the page's ctx.fear would tell of one
-  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, batPhotoMesh, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return handNow(clockNow); }, get hover() { return hover; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
+  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, batPhotoMesh, photoMesh, PHOTOS, photo, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return handNow(clockNow); }, get hover() { return hover; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();
