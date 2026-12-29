@@ -83,20 +83,38 @@ test("clean, fair or choppy: by how hard it blows, and whether it comes off the 
   assert.deepEqual([of(null, 90), of(20, null), of(20, 90, spotFor(globalThis.SKYBODIES.placeOf("Australia/Sydney")))], [null, null, null])
 })
 
-test("a day is as good as its best two hours, and has no word when an hour is not known", () => {
-  const yallingup = spotFor(globalThis.SKYBODIES.placeOf("Australia/Perth")), day = (winds) => dayFeel(winds.map(([wind, windDir], i) => ({ t: ms(6 + i), wind, windDir })), yallingup, ms(12))
-  const off = [15, 90], breeze = [30, 225], light = [14, 225]
-  assert.deepEqual(day([off, off, off, off, off, off, breeze, breeze, breeze]), { feel: "clean", when: "morning" })
-  assert.deepEqual(day([breeze, breeze, breeze, breeze, breeze, breeze, breeze, off, off]), { feel: "clean", when: "afternoon" })
-  assert.deepEqual(day([off, breeze, breeze, breeze, light, light, light, light, breeze]), { feel: "fair", when: "" })
-  assert.deepEqual(day([off, breeze, off, breeze, breeze, breeze, breeze]), { feel: "choppy", when: "" })
-  assert.equal(day([off, off, off, [null, 90], off, off]), null)
+const yallingup = spotFor(globalThis.SKYBODIES.placeOf("Australia/Perth")), off = [15, 90], breeze = [30, 225], some = [14, 225], gone = [null, 90]
+const from6 = (winds) => winds.map(([wind, windDir], i) => ({ t: ms(6 + i), wind, windDir }))
+const day = (winds, now) => { const d = dayFeel(from6(winds), yallingup, ms(12), now == null ? undefined : ms(now)); return d && `${d.feel} ${d.when}` }
+
+test("a day is as good as its best two hours, wherever they fall", () => {
+  assert.equal(day([off, off, off, off, breeze, breeze, breeze, breeze, breeze]), "clean morning")
+  assert.equal(day([breeze, breeze, breeze, breeze, breeze, off, off, breeze, breeze, breeze]), "clean midday")      // across noon
+  assert.equal(day([breeze, breeze, breeze, breeze, breeze, breeze, breeze, off, off]), "clean afternoon")
+  assert.equal(day([breeze, breeze, off, off, breeze, breeze, breeze, breeze, breeze, off, off, breeze]), "clean in spells")
+  assert.equal(day([off, off, off, off, off, off, off, breeze, off]), "clean mostly")
+  assert.equal(day([off, off, off]), "clean all day")
+  assert.equal(day([off, some, off, some, off, some]), "fair mostly")                                             // no choppy hour, no choppy day
+  assert.equal(day([off, breeze, off, breeze, breeze, breeze, breeze]), "choppy mostly")
+  assert.equal(day([breeze, breeze]), "choppy all day")
+  assert.deepEqual(dayFeel(from6([breeze, off, off, breeze, breeze, off, off]), yallingup, ms(12)).windows, [{ from: ms(7), to: ms(8) }, { from: ms(11), to: ms(12) }])
 })
 
-test("clean now is said to its last half hour; the next spell has to last two hours", () => {
-  const yallingup = spotFor(globalThis.SKYBODIES.placeOf("Australia/Perth")), off = [15, 90], breeze = [30, 225]
-  const hours = [off, off, breeze, off, breeze, off, off, breeze].map(([wind, windDir], i) => ({ t: ms(6 + i), wind, windDir })), next = (h) => nextClean(hours, yallingup, ms(h))
-  assert.deepEqual(next(7.4), { feel: "clean", from: ms(7), to: ms(7) })
-  assert.deepEqual(next(7.6), { feel: "clean", from: ms(11), to: ms(12) })
-  assert.equal(next(12.6), undefined)
+test("today counts what is left of it, and an hour that is not known leaves the day without a word", () => {
+  assert.equal(day([off, off, off, breeze, breeze, breeze], 8.6), "choppy later")
+  assert.equal(day([off, off, off, breeze, breeze, breeze], 5), "clean morning")
+  assert.equal(day([off, gone, off, off, off, off]), null)
+  assert.equal(day([off, gone, off, off, off, off], 9), null)                                                      // also when it is over
+  assert.equal(day([off, off], 20), null)
+})
+
+test("the next clean spell lasts two hours, or is on; nothing is claimed about hours that are not known", () => {
+  const next = (winds, h) => { const n = nextClean(from6(winds), yallingup, ms(h)); return [n.spell && (n.spell.from - ms(0)) / 3600000, n.spell && (n.spell.to - ms(0)) / 3600000, !!n.now, n.sure, n.ends] }
+  const week = [off, off, breeze, off, breeze, off, off, breeze]
+  assert.deepEqual(next(week, 7.4), [7, 7, true, true, true])
+  assert.deepEqual(next(week, 7.6), [11, 12, false, true, true])
+  assert.deepEqual(next(week, 12.6), [null, null, false, true, undefined])
+  assert.deepEqual(next([breeze, off, off], 6.5), [7, 8, false, true, true])                                       // on the half hour the reading is still the earlier hour's
+  assert.deepEqual(next([breeze, gone, off, off, gone], 6), [8, 9, false, false, false])
+  assert.deepEqual(next([breeze, breeze, gone], 6), [null, null, false, false, undefined])
 })

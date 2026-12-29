@@ -90,16 +90,31 @@
     for (const q of hours) { const f = feel(q, spot), last = out[out.length - 1]; if (last && last.feel === f && q.t - last.to === HOUR) last.to = q.t; else out.push({ feel: f, from: q.t, to: q.t }); }
     return out;
   }
-  // the best a day's light has to offer, and in which half of it, two hours at least; null when an hour is not known
-  function dayFeel(light, spot, noon) {
-    if (light.length < 2 || light.some((q) => !feel(q, spot))) return null;
-    const has = (f, part) => spells(part, spot).some((s) => s.feel === f && s.to - s.from >= HOUR), early = light.filter((q) => q.t < noon), late = light.filter((q) => q.t >= noon);
-    for (const f of ["clean", "fair"]) { const a = has(f, early), b = has(f, late); if (a || b) return { feel: f, when: a && b ? "" : a ? "morning" : "afternoon" }; }
-    return { feel: "choppy", when: "" };
+  // What is left of a day's light, in one word: { feel, when, windows }. The best that lasts two hours at least, an hour of clean counting
+  // towards fair; else it is choppy. Null when any hour of its light is not known, also one that is over, or when no light is left.
+  const MIN = HOUR;                                                       // from the first to the last hour of a spell that counts
+  function dayFeel(light, spot, noon, now = -Infinity) {
+    const left = light.filter((q) => q.t >= now - HOUR / 2), kinds = new Set(left.map((q) => feel(q, spot))), of = (q) => feel(q, spot);
+    if (!left.length || light.some((q) => !of(q))) return null;
+    if (kinds.size === 1) { const [f] = kinds; return { feel: f, when: light.every((q) => of(q) === f) ? "all day" : "later", windows: [] }; }
+    for (const f of ["clean", "fair"]) {
+      const runs = []; let run = null;
+      for (const q of left) if (of(q) === "clean" || of(q) === f) { if (run && q.t - run.to === HOUR) run.to = q.t; else runs.push(run = { from: q.t, to: q.t }); }
+      const windows = runs.filter((w) => w.to - w.from >= MIN); if (!windows.length) continue;
+      const [w] = windows, middle = (w.from + w.to + HOUR) / 2 - noon;
+      const when = windows.length > 1 ? "in spells" : (w.to - w.from + HOUR) / HOUR >= left.length * .7 ? "mostly" : middle < -HOUR ? "morning" : middle > HOUR ? "afternoon" : "midday";
+      return { feel: f, when, windows };
+    }
+    return { feel: "choppy", when: "mostly", windows: [] };
   }
-
-  // the clean spell that is on, however little is left of it, or the next one of two hours at least; an hour stands for the half on either side
-  const nextClean = (light, spot, now) => spells(light.filter((q) => q.t > now - HOUR / 2), spot).find((s) => s.feel === "clean" && (s.to - s.from >= HOUR || s.from <= now + HOUR / 2));
+  // The clean spell that is on, however little is left of it, or the next one of two hours at least, among a week's hours of light. An hour
+  // stands for the half on either side. `ends`: whether the hour after it is known; `sure`: whether all before it are, or all there are when there is none
+  function nextClean(light, spot, now) {
+    const left = light.filter((q) => q.t >= now - HOUR / 2), known = (part) => part.every((q) => feel(q, spot));
+    const s = spells(left, spot).find((s) => s.feel === "clean" && (s.to - s.from >= MIN || s.from < now + HOUR / 2));
+    if (!s) return { spell: null, sure: left.length > 0 && known(left) };
+    return { spell: s, now: s.from < now + HOUR / 2, sure: known(left.filter((q) => q.t < s.from)), ends: known(left.filter((q) => q.t === s.to + HOUR)) };
+  }
 
   // ---------- the charts ----------
   const FEEL = { clean: "#0ca30c", fair: "#fab219", choppy: "#d03b3b" }, PLOTS = [
@@ -171,28 +186,28 @@
     if (day != null && (day < t0 || day >= t0 + DAYS * DAY)) day = null;                     // it is over
     const from = day ?? t0, span = day == null ? DAYS * DAY : DAY, plot = el.querySelector("#surfPlot"), w = plot.clientWidth, x = (t) => (t - from) / span * w;
     const lit = (a) => hours.filter((q) => q.t >= a && q.t < a + DAY && light.has(q.t)), name = (a, long) => (a === t0 ? "Today" : local(sea, a, { weekday: long ? "long" : "short" }));
-    const best = (a) => dayFeel(lit(a).filter((q) => q.t > now - HOUR), spot, a + 12 * HOUR), dot = (f) => `<i class="surf-dot" style="background:${FEEL[f]}"></i>`, word = (f) => f[0].toUpperCase() + f.slice(1);
-    const whole = (a, f) => (a === t0 && feel(nearest(hours, now), spot) !== f.feel ? "later" : "all day");      // today counts what is left of it: a last clean hour is no choppy day
+    const best = (a) => dayFeel(lit(a), spot, a + 12 * HOUR, now), dot = (f) => `<i class="surf-dot" style="background:${FEEL[f]}"></i>`, word = (f) => f[0].toUpperCase() + f.slice(1);
 
     const held = el.contains(document.activeElement) && document.activeElement.dataset.day;      // the days are written anew: the one in use keeps the keyboard
     // a column to a day, over the charts: its biggest swell by daylight, and the best the wind leaves of it
     el.querySelector(".surf-days").innerHTML = Array.from({ length: DAYS }, (_, d) => t0 + d * DAY).map((a) => {
       const own = lit(a), top = own.length && own.every((q) => q.swell != null) ? Math.max(...own.map((q) => q.swell)) : null, f = best(a);
-      return `<button type="button" data-day="${a}" aria-pressed="${a === day}"><span>${esc(name(a))}</span><b>${top == null ? "–" : `${top.toFixed(1)}<em> m</em>`}</b>${f ? `<small>${dot(f.feel)}${word(f.feel)}</small><small>${f.when || whole(a, f)}</small>` : ""}</button>`;
+      return `<button type="button" data-day="${a}" aria-pressed="${a === day}"><span>${esc(name(a))}</span><b>${top == null ? "–" : `${top.toFixed(1)}<em> m</em>`}</b>${f ? `<small>${dot(f.feel)}${word(f.feel)}</small><small>${f.when}</small>` : ""}</button>`;
     }).join("");
     el.querySelector(".surf-days").classList.toggle("picked", day != null);
     if (held) (el.querySelector(`[data-day="${held}"]`) || el.querySelector(".surf-x")).focus({ preventScroll: true });
 
-    // one line of plain words: the next clean spell by daylight, or what the open day brings
-    const soon = now + HOUR / 2, say = el.querySelector(".surf-say"), clean = nextClean(hours.filter((q) => light.has(q.t)), spot, now), known = spot.off != null && hours.some((q) => feel(q, spot));
+    // one line of plain words: the next clean spell by daylight, or what the open day brings. Nothing is claimed about hours that are not known
+    const say = el.querySelector(".surf-say"), known = spot.off != null && hours.some((q) => feel(q, spot)), next = nextClean(hours.filter((q) => light.has(q.t)), spot, now), c = next.spell;
     if (day != null) {
       const own = lit(day).map((q) => q.swell).filter((v) => v != null), lo = own.length && Math.min(...own).toFixed(1), hi = own.length && Math.max(...own).toFixed(1), f = best(day);
-      say.textContent = `${name(day, true)}: ${own.length ? `${lo === hi ? hi : `${lo} to ${hi}`} m` : "no swell forecast"}${f ? `, ${f.feel}${f.when ? ` in the ${f.when}` : ` ${whole(day, f)}`}` : ""}.`;
-    } else if (!known) say.textContent = "";
-    else if (!clean) say.textContent = "No clean spell by daylight this week.";
+      const times = f && f.windows.length && f.windows.length < 3 ? f.windows.map((w) => `${clock(sea, w.from)} to ${clock(sea, w.to + HOUR)}`).join(" and ") : f && f.when;
+      say.textContent = `${name(day, true)}: ${own.length ? `${lo === hi ? hi : `${lo} to ${hi}`} m` : "no swell forecast"}${f ? `, ${times === "mostly" ? `mostly ${f.feel}` : `${f.feel} ${times}`}` : ""}.`;
+    } else if (!known || (!c && !next.sure)) say.textContent = "";
+    else if (!c) say.textContent = "No clean spell by daylight this week.";
     else {
-      const size = nowOf(sea, Math.max(now, clean.from)).swell, end = clock(sea, clean.to + HOUR), at = dayStart(sea, clean.from);
-      say.textContent = clean.from <= soon ? `Clean now, until about ${end}.` : `Next clean: ${at === t0 ? "today" : at === t0 + DAY ? "tomorrow" : name(at, true)}, ${clock(sea, clean.from)} to ${end}${size ? `, ${size.h.toFixed(1)} m` : ""}.`;
+      const size = nowOf(sea, Math.max(now, c.from)).swell, end = clock(sea, c.to + HOUR), at = dayStart(sea, c.from);
+      say.textContent = next.now ? `Clean now${next.ends ? `, until about ${end}` : ""}.` : `${next.sure ? "Next clean" : "Next clean we know of"}: ${at === t0 ? "today" : at === t0 + DAY ? "tomorrow" : name(at, true)}, ${clock(sea, c.from)} to ${end}${size ? `, ${size.h.toFixed(1)} m` : ""}.`;
     }
     el.querySelector(".surf-all").hidden = day == null;
 
@@ -221,9 +236,11 @@
           for (const s of spells(mine, spot)) if (s.feel) {
             const l = Math.max(0, x(s.from - HOUR / 2)) + 1, r = Math.min(w, x(s.to + HOUR / 2)) - 1;
             parts.push(`<rect x="${l.toFixed(1)}" y="${y0}" width="${Math.max(1, r - l).toFixed(1)}" height="5" rx="2.5" fill="${FEEL[s.feel]}"/>`);
-            if (day != null && r - l > 46) parts.push(`<text class="u" x="${((l + r) / 2).toFixed(1)}" y="${y0 + 18}" text-anchor="middle">${word(s.feel)}</text>`);
           }
-          y0 += day == null ? 13 : 26;
+          y0 += 13;
+          let kx = w; for (const [f, wide] of [["choppy", 40], ["fair", 21], ["clean", 31]]) if (mine.some((q) => feel(q, spot) === f)) {      // the colours by name, over the chart
+            parts.push(`<text class="u k" x="${kx}" y="${top - 9}" text-anchor="end">${word(f)}</text><circle cx="${kx - wide - 5}" cy="${top - 13}" r="3.5" fill="${FEEL[f]}"/>`); kx -= wide + 20;
+          }
         }
       }
       marks.push({ key: p.key, y, ink: p.ink });
@@ -257,11 +274,14 @@
       pick(i) { const a = hours.indexOf(mine[0]), z = hours.indexOf(mine[mine.length - 1]); this.chosen = hours[Math.max(a, Math.min(z, i))].t; this.show(); },
       free() { this.held = false; if (this.chosen != null) { this.chosen = null; this.show(); } },      // back to now
     };
-    const point = (e) => { drawn.held = e.pointerType !== "mouse"; drawn.pick(hours.indexOf(nearest(mine, from + (e.clientX - plot.getBoundingClientRect().left) / w * span))); };
-    plot.onpointerdown = (e) => { if (e.pointerType !== "mouse") plot.setPointerCapture(e.pointerId); point(e); };
-    plot.onpointermove = (e) => { if (e.pointerType === "mouse" || drawn.held) point(e); };
-    plot.onpointerup = (e) => { if (e.pointerType !== "mouse") drawn.free(); };
-    plot.onpointercancel = plot.onpointerleave = plot.onblur = () => drawn && drawn.free();
+    const point = (e) => drawn.pick(hours.indexOf(nearest(mine, from + (e.clientX - plot.getBoundingClientRect().left) / w * span)));
+    // a press reads the hour under it until it ends, however it ends; a mouse also reads by hovering, but not from the spot where it let go
+    let left = null;
+    const end = (e) => { if (!drawn) return; left = e.type === "pointerup" && e.pointerType === "mouse" ? e : null; drawn.free(); };
+    plot.onpointerdown = (e) => { left = null; drawn.held = true; plot.setPointerCapture(e.pointerId); point(e); };
+    plot.onpointermove = (e) => { if (left && Math.hypot(e.clientX - left.clientX, e.clientY - left.clientY) > 8) left = null; if (drawn.held || (e.pointerType === "mouse" && !left)) point(e); };
+    plot.onpointerup = plot.onpointercancel = plot.onpointerleave = plot.onblur = end;
+    plot.onlostpointercapture = () => { if (drawn && drawn.held) drawn.free(); };
     drawn.show();
     el.querySelector(".surf-from").innerHTML = `Forecast: <a href="https://open-meteo.com/en/docs/marine-weather-api" target="_blank" rel="noopener">Open-Meteo</a>, Météo-France waves${now - sea.at > HOUR ? `, from ${esc(local(sea, sea.at, { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}.${spot.shore ? ` Measured: <a href="https://www.transport.wa.gov.au/marine/charts-warnings-current-conditions/coastal-data-charts/wave-data/cape-naturaliste" target="_blank" rel="noopener">Cape Naturaliste buoy</a>` : ""}`;
   }

@@ -623,6 +623,14 @@ async function surfWeek(page) {
   const held = await read()
   await touch("pointerup", 0.8)
   if (!/^Now/.test(rest) || /^Now/.test(held) || (await read()) !== rest) return `the surf readings do not go back to now when the finger lets go (${JSON.stringify([rest, held, await read()])})`
+  // the same by mouse, let go inside the charts; and the colours have their names beside them
+  const plot = await page.locator("#surfPlot").boundingBox()
+  await page.mouse.move(plot.x + plot.width * 0.3, plot.y + 60); await page.mouse.down(); await page.mouse.move(plot.x + plot.width * 0.7, plot.y + 60)
+  const pressed = await read()
+  await page.mouse.up(); await page.mouse.move(plot.x + plot.width * 0.7 + 2, plot.y + 60)
+  if (/^Now/.test(pressed) || (await read()) !== rest) return `the surf readings do not go back to now when the mouse lets go (${JSON.stringify([rest, pressed, await read()])})`
+  await page.mouse.move(1, 1)
+  if (!(await page.evaluate(() => [...document.querySelectorAll("#surfPlot .k")].some((t) => t.textContent === "Clean")))) return "the colours of the surf forecast have no names beside them"
   // a press on a day opens it, hours marked, and "Whole week" closes it again
   await page.evaluate(() => document.querySelectorAll(".surf-days button")[2].click())
   const opened = await page.evaluate(() => ({ marks: /noon/.test(document.getElementById("surfPlot").textContent), day: document.querySelector('.surf-days [aria-pressed="true"]')?.dataset.day, says: document.querySelector(".surf-say").textContent }))
