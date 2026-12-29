@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import "../public/island/sky-bodies.js"
 import "../public/island/surf.js"
 
-const { spotFor, read, now: at, stale, feel, dayFeel, nextClean } = globalThis.SURF, HOUR = 3600
+const { spotFor, read, now: at, stale, feel, dayFeel, nextClean, windSays, told } = globalThis.SURF, HOUR = 3600
 const t0 = Date.UTC(2026, 11, 27, 16) / 1000, times = Array.from({ length: 48 }, (_, i) => t0 + i * HOUR)
 const marine = (more) => ({ utc_offset_seconds: 8 * HOUR, hourly: { time: times, swell_wave_height: times.map((_, i) => 2 + i / 10), swell_wave_period: times.map(() => 13), swell_wave_direction: times.map(() => 230), sea_level_height_msl: times.map((_, i) => Math.cos((i - 20.25) / 24 * 2 * Math.PI)), ...more } })
 const wind = { hourly: { time: times, wind_speed_10m: times.map((_, i) => i), wind_direction_10m: times.map(() => 90), wind_gusts_10m: times.map(() => 40) } }
@@ -171,3 +171,27 @@ test("each service can fail on its own: what the others say is still shown", asy
     if (real.storage) Object.defineProperty(globalThis, "localStorage", real.storage); else delete globalThis.localStorage
   }
 })
+
+test("the forecast goes through the buoy's height and back to the model's own", () => {
+  const flat = (more) => marine({ swell_wave_height: times.map(() => 3.2), ...more })
+  const sea = (h, more, t = ms(10)) => read(flat(more), wind, ms(10.4), { buoy: { swell: h, at: new Date(t).toISOString() } })
+  const of = (s, now = ms(10.4)) => told(s, now).hours.map((q) => q.swell), near = (a, b, by = .006) => assert.ok(Math.abs(a - b) <= by, `${a}, not ${b}`)
+  const low = sea(2.8)
+  near(of(low)[10], 2.8); near(of(low)[28], 3.2 - .147); near(of(low)[47], 3.2, .06); near(of(low)[4], of(low)[16], 1e-9)      // earlier hours as later ones
+  assert.deepEqual(low.hours.map((q) => q.swell), times.map(() => 3.2))                 // the model's own are kept
+  assert.equal(at(low, ms(10.4)).swell.measured, ms(10))
+  near(of(sea(2.8, {}, ms(10.5)), ms(10.6))[10], 2.8, .02)                                        // between two hours
+  const own = times.map(() => 3.2)
+  assert.deepEqual(of(low, ms(13)), own)                                                // three hours old
+  assert.deepEqual(of(low, ms(9.9)), own)
+  assert.deepEqual(of(read(flat(), wind, ms(10.4))), own)                               // none
+  for (const h of [3.2 * .59, 3.2 * 1.61]) { assert.deepEqual(of(sea(h)), own); assert.equal(at(sea(h), ms(10.4)).swell.h, h) }      // too far off to be the same sea, still the swell now
+  near(of(sea(3.2 * .61))[10], 3.2 * .61)
+  const holes = (...gone) => ({ swell_wave_height: times.map((_, i) => (gone.includes(i) ? null : 3.2)) })
+  for (const i of [10, 11]) assert.deepEqual(of(sea(2.8, holes(i), ms(10.5)), ms(10.6)), holes(i).swell_wave_height)
+  const gap = of(sea(2.8, holes(20)))
+  assert.equal(gap[20], null); assert.ok(gap[19] < 3.2)
+  assert.ok(of(sea(1, { swell_wave_height: times.map((_, i) => (i === 10 || i === 11 ? 1.6 : .1)) })).every((v) => v >= 0))
+})
+
+test("the wind is told in knots", () => assert.equal(windSays(37.04), "20 knots"))
