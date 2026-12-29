@@ -446,7 +446,7 @@ float growthAt(vec2 P){ float d = seaRim(P);
     }
     for (let k = 0; k < g.n; k++) { const t = 0.72 + 0.3 * clamp(1 + g.f[k * 8 + 1] / 4.5, 0, 1); for (let q = 0; q < 3; q++) g.c[k * 4 + q] = Math.min(255, g.c[k * 4 + q] * t); }   // less light, the deeper
     const mid = (lo + hi) * Math.PI / 360;
-    return { x: S.cx + Math.cos(mid) * 2.5, z: S.cz + Math.sin(mid) * 2, r: 3.2, buf: g.upload(gl), t0: 0 };
+    return { x: S.cx + Math.cos(mid) * 2.5, z: S.cz + Math.sin(mid) * 2, r: 3.2, buf: g.upload(gl), t0: 0, skin: true };
   }
 
   // The reef at a stone's foot, on the part of it from bearing lo to hi: where the wall meets the sand coral crowds
@@ -468,7 +468,7 @@ float growthAt(vec2 P){ float d = seaRim(P);
       else for (let q = 0; q < 3; q++) whip(g, R, [c[0] + (R() - 0.5) * 0.15, c[1], c[2] + (R() - 0.5) * 0.15], 0.45 + R() * 0.5, pick(R() < 0.5 ? FAN : STAG[1]));
     }
     const mid = (lo + hi) * Math.PI / 360;
-    return { x: S.cx + Math.cos(mid) * 3.4, z: S.cz + Math.sin(mid) * 2.6, r: 3.4, buf: g.upload(gl), t0: 0 };
+    return { x: S.cx + Math.cos(mid) * 3.4, z: S.cz + Math.sin(mid) * 2.6, r: 3.4, buf: g.upload(gl), t0: 0, skin: true };
   }
 
   // The shoal's sand between the coral heads: small corals standing on it by themselves, in loose patches of two to four
@@ -495,7 +495,7 @@ float growthAt(vec2 P){ float d = seaRim(P);
       }
     }
     const mid = rimAt((lo + hi) * Math.PI / 360, -4.5);
-    return { x: mid[0], z: mid[1], r: 7.5, buf: g.upload(gl), t0: 0, kind: "scatter", at };
+    return { x: mid[0], z: mid[1], r: 7.5, buf: g.upload(gl), t0: 0, skin: true, kind: "scatter", at };
   }
 
   // ---------- things to come upon ----------
@@ -574,7 +574,7 @@ float growthAt(vec2 P){ float d = seaRim(P);
     }
     for (let k = 0; k < g.n; k++) { const t = 0.75 + 0.6 * clamp(1 + g.f[k * 8 + 1] / 9, 0, 1); for (let q = 0; q < 3; q++) g.c[k * 4 + q] = Math.min(255, g.c[k * 4 + q] * t + 14); }   // lifted a little: against dark rock, seen from below, coral in its true colours is only a shadow
     const mid = rimAt((lo + hi) * Math.PI / 360, 1);
-    return { x: mid[0], z: mid[1], r: 6.5, buf: g.upload(gl), t0: 0 };
+    return { x: mid[0], z: mid[1], r: 6.5, buf: g.upload(gl), t0: 0, skin: true };
   }
 
   // ---------- animals ----------
@@ -855,7 +855,7 @@ uniform vec4 BODY;      // length, swim phase, bend, depth below the surface
 uniform vec4 ANIM;      // flap height, its phase, squeeze (a jelly's bell), pitch (nose down or up)
 uniform vec4 SHAD;      // shadow on the sand: offset x, z, 1 = shadow pass, how high the sand is there
 uniform vec3 LIGHT;
-varying vec4 c; varying float lit, wy, seen;
+varying vec4 c; varying float lit, wy, seen, hard; varying vec3 wp;
 const float HZ = ${HZ.toFixed(4)}, F = ${F.toFixed(2)}, A = ${A.toFixed(5)};
 ${SHOAL ? MAP.GLSL.split("\n").filter((l) => l.startsWith("float seaRim(")).join("\n") : ""}
 void main(){
@@ -880,7 +880,8 @@ void main(){
     w = vec3(p.x, y, p.y);
     N = normalize(vec3(fwd * aN.x + side * aN.y, aN.z).xzy);
   }
-  wy = w.y;
+  wy = w.y; wp = aP;      // coral's own place, for the grain of its skin
+  hard = MODE < .5 ? 1. - clamp(aW.x * 6., 0., 1.) : 0.;      // and only what is stone takes it: whatever sways in the surge (fans, whips, arms, grass) is soft
   seen = mix(1., ${SHOAL ? "exp(.2 * min(w.y, 0.)) * smoothstep(-13., -5., w.y) * (MODE < .5 && EYE.z > .05 ? 1. - smoothstep(-.1, .45, seaRim(w.xz)) : 1.)" : "exp(.38 * min(w.y, 0.)) * smoothstep(-5.4, -3., w.y)"}, smoothstep(.05, .4, EYE.z));    // looked at from the air, the deeper a thing is the more of it the water takes
   vec2 e = toEye(w.xz - EYE.xy);        // from where we are looking (explore.js)
   vec3 k = tipped(vec3(e.x, w.y - EYE.z, e.y)); float Z = k.z;
@@ -888,8 +889,8 @@ void main(){
   lit = clamp(dot(N, LIGHT), 0., 1.) * .8 + .2 * clamp(N.y, 0., 1.);
   c = aC;
 }`;
-  const FRAG = `precision mediump float; varying vec4 c; varying float lit, wy, seen;
-uniform vec4 K, WCOL; uniform float GLOW, FADE, CLIP, PHOTO; uniform sampler2D TEX;
+  const FRAG = `precision mediump float; varying vec4 c; varying float lit, wy, seen, hard; varying vec3 wp;
+uniform vec4 K, WCOL; uniform float GLOW, FADE, CLIP, PHOTO, SKIN; uniform sampler2D TEX, GRAIN;
 void main(){
   if (wy > 0. || wy < CLIP || seen < .004) discard;      // nothing above the water; nothing of an eel that is down its hole; nothing faded right out (it would still hide what is behind it)
   vec4 cc = c;
@@ -897,6 +898,10 @@ void main(){
   if (PHOTO > .5) {      // an animal drawn from a photograph: its colour and its outline are the picture's
     vec4 t = texture2D(TEX, c.rg); if (t.a < .12) discard;
     cc = vec4(t.rgb, smoothstep(.12, .6, t.a)); shade = .52 + .56 * lit;      // the photograph has its own light and shade in it already
+  }
+  if (SKIN > .5) {       // coral: a photograph of living coral skin (its cups and ridges) laid over the colour, across and down the shape
+    vec3 g = texture2D(GRAIN, wp.xz * 3. + wp.y * vec2(1.3, 1.9)).rgb;
+    cc.rgb *= mix(vec3(1.), g * 2., .8 * hard);
   }
   if (K.a > 0.) { float a = K.a * cc.a * FADE * seen; gl_FragColor = vec4(K.rgb * a, a); return; }
   vec3 col = cc.rgb * shade;
@@ -978,7 +983,7 @@ void main(){
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
     photos = {};
     U = {}; ["aP", "aN", "aC", "aW"].forEach((k) => (U[k] = gl.getAttribLocation(prog, k)));
-    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "PHOTO", "TEX", "EYE", "TURN", "TILT", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
+    ["MODE", "T", "POS", "BODY", "ANIM", "SHAD", "LIGHT", "K", "WCOL", "GLOW", "FADE", "CLIP", "PHOTO", "TEX", "SKIN", "GRAIN", "EYE", "TURN", "TILT", "SPAN"].forEach((k) => (U[k] = gl.getUniformLocation(prog, k)));
 
     // Growing the reef takes a moment of work, so it is done a piece at a time once the page is up and drawing,
     // never in the way of the first paint; when all of it is there it fades in.
@@ -1013,7 +1018,7 @@ void main(){
     const grow = (h, i) => () => {
       if (typeof h === "function") h = h();
       Object.assign(h, { cur: i % 2 ? 1 : -1, scareAt: rand(30, 90), t0: 0 });
-      h.buf = buildHead(h, 7919 * (i + 3)).upload(gl);
+      h.buf = buildHead(h, 7919 * (i + 3)).upload(gl); h.skin = true;
       heads.push(h);
       if (SL.ready) settle(h, i);
     };
@@ -1021,7 +1026,8 @@ void main(){
     Object.keys(KINDS).forEach((k) => jobs.push(() => (meshes[k] = (k === "bat" && SHOAL ? batMesh() : fishMesh(KINDS[k].mesh)).upload(gl))));
     // the shoal's batfish from its photograph, once that has come; until then, and if it never does, the drawn one
     if (SHOAL && typeof Image !== "undefined" && !ctx.params.has("drawn")) jobs.push(() => { meshes.batPhoto = batPhotoMesh().upload(gl); photo("bat", BAT_PHOTO.src); for (const k in PHOTOS) { meshes[k + "Photo"] = photoMesh(k).upload(gl); photo(k, PHOTOS[k].src); }
-      for (const k in FLAT) { meshes[k + "Photo"] = flatMesh(k).upload(gl); photo(k, FLAT[k].src); } });
+      for (const k in FLAT) { meshes[k + "Photo"] = flatMesh(k).upload(gl); photo(k, FLAT[k].src); }
+      photo("coralSkin", "sea-coral-skin.webp", Image, true); });
     jobs.push(() => { meshes.thresher = thresherMesh().upload(gl); meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl); meshes.ray = rayMesh().upload(gl); meshes.eel = eelMesh().upload(gl); });
     jobs.push(() => populate(o));
     if (SHOAL) {
@@ -1589,7 +1595,7 @@ void main(){
   // A photograph for an animal's skin: fetched, and handed to the graphics card when it has come. The page shares
   // this context with other layers, so how pictures are unpacked is put back as it was found.
   let photos = {};
-  function photo(name, src, Img = Image) {
+  function photo(name, src, Img = Image, tiled = false) {
     const img = new Img(), mine = gl;
     img.onload = () => {
       if (gl !== mine || (gl.isContextLost && gl.isContextLost())) return;
@@ -1600,8 +1606,10 @@ void main(){
         gl.activeTexture(gl.TEXTURE7); held = gl.getParameter(gl.TEXTURE_BINDING_2D); t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        if (tiled) { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }      // a square, power-of-two picture that repeats
+        else gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, tiled ? gl.REPEAT : gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, tiled ? gl.REPEAT : gl.CLAMP_TO_EDGE);
         ok = gl.getError() === gl.NO_ERROR;          // the card may refuse a picture without throwing (out of memory)
       } catch (err) { ok = false; }
       finally {
@@ -1623,7 +1631,7 @@ void main(){
     gl.useProgram(prog);
     [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.enableVertexAttribArray(a));
     EXPLORE.set(gl, U); gl.uniform1f(U.T, T); gl.uniform3fv(U.LIGHT, light); gl.uniform4f(U.WCOL, 0.13, 0.33, 0.37, 1.25);
-    gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0); gl.uniform1f(U.FADE, fade); gl.uniform1f(U.CLIP, -99); gl.uniform1f(U.PHOTO, 0); wasPhoto = false;
+    gl.uniform4f(U.K, 0, 0, 0, 0); gl.uniform4f(U.SHAD, 0, 0, 0, 0); gl.uniform1f(U.GLOW, 0); gl.uniform1f(U.FADE, fade); gl.uniform1f(U.CLIP, -99); gl.uniform1f(U.PHOTO, 0); wasPhoto = false; gl.uniform1f(U.SKIN, 0);
   }
   function end() { [U.aP, U.aN, U.aC, U.aW].forEach((a) => gl.disableVertexAttribArray(a)); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); }
   // how far ahead of the eye something is, or -1 when it is out of the picture (behind us, off to a side, too far to see)
@@ -1684,11 +1692,17 @@ void main(){
   SL.drawReef = function (light) {
     if (!SL.ready) return;
     begin(light); gl.uniform1f(U.MODE, 0);
+    if (photos.coralSkin) { gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, photos.coralSkin); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(U.GRAIN, 6); }
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
     const seen = [];
     for (const h of heads.concat(lawns)) { h.ez = ahead(h, h.r * 2, SHOAL ? 70 : 30); if (h.ez >= 0) seen.push(h); }
     seen.sort((p, q) => q.ez - p.ez);
-    for (const h of seen) { if (!h.t0) h.t0 = T; gl.uniform1f(U.FADE, fade * clamp((T - h.t0) / 2.5, 0, 1)); bind(h.buf); gl.drawElements(gl.TRIANGLES, h.buf.n, gl.UNSIGNED_SHORT, 0); }
+    // The skin is coral's alone. Each batch says what it is made of when it is built (skin: true for the coral heads,
+    // the crust, the stones' feet, the wall and the coral on the sand); anything that does not say so (sea stars, clams
+    // and anemones, the seagrass, whatever comes later) is drawn plain.
+    let skin = 0;
+    for (const h of seen) { const want = photos.coralSkin && h.skin ? 1 : 0; if (want !== skin) gl.uniform1f(U.SKIN, (skin = want));
+      if (!h.t0) h.t0 = T; gl.uniform1f(U.FADE, fade * clamp((T - h.t0) / 2.5, 0, 1)); bind(h.buf); gl.drawElements(gl.TRIANGLES, h.buf.n, gl.UNSIGNED_SHORT, 0); }
     end();
   };
   SL.drawLife = function (light, look) {
@@ -1772,5 +1786,5 @@ void main(){
   };
   let eyeWas = null, eyeSpeed = 0, hover = null, tapped = null;      // the visitor: where their eye was a step ago, how fast it moves; where their pointer is (SL.hand)
   let scared = null;                                  // tests: a ring on the water here, as the page's ctx.fear would tell of one
-  SL.debug = () => ({ pose(list) { posed = list || []; }, scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, batPhotoMesh, photoMesh, PHOTOS, flatMesh, FLAT, photo, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return handNow(clockNow); }, get hover() { return hover; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
+  SL.debug = () => ({ pose(list) { posed = list || []; }, scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, frag: FRAG, lawns, kinds: KINDS, meshes, batPhotoMesh, photoMesh, PHOTOS, flatMesh, FLAT, photo, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return handNow(clockNow); }, get hover() { return hover; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();
