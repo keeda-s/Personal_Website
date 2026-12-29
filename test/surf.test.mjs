@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import "../public/island/sky-bodies.js"
 import "../public/island/surf.js"
 
-const { spotFor, read, now: at, stale, feel, dayFeel } = globalThis.SURF, HOUR = 3600
+const { spotFor, read, now: at, stale, feel, dayFeel, nextClean } = globalThis.SURF, HOUR = 3600
 const t0 = Date.UTC(2026, 11, 27, 16) / 1000, times = Array.from({ length: 48 }, (_, i) => t0 + i * HOUR)
 const marine = (more) => ({ utc_offset_seconds: 8 * HOUR, hourly: { time: times, swell_wave_height: times.map((_, i) => 2 + i / 10), swell_wave_period: times.map(() => 13), swell_wave_direction: times.map(() => 230), sea_level_height_msl: times.map((_, i) => Math.cos((i - 20.25) / 24 * 2 * Math.PI)), ...more } })
 const wind = { hourly: { time: times, wind_speed_10m: times.map((_, i) => i), wind_direction_10m: times.map(() => 90), wind_gusts_10m: times.map(() => 40) } }
@@ -91,4 +91,12 @@ test("a day is as good as its best two hours, and has no word when an hour is no
   assert.deepEqual(day([off, breeze, breeze, breeze, light, light, light, light, breeze]), { feel: "fair", when: "" })
   assert.deepEqual(day([off, breeze, off, breeze, breeze, breeze, breeze]), { feel: "choppy", when: "" })
   assert.equal(day([off, off, off, [null, 90], off, off]), null)
+})
+
+test("clean now is said to its last half hour; the next spell has to last two hours", () => {
+  const yallingup = spotFor(globalThis.SKYBODIES.placeOf("Australia/Perth")), off = [15, 90], breeze = [30, 225]
+  const hours = [off, off, breeze, off, breeze, off, off, breeze].map(([wind, windDir], i) => ({ t: ms(6 + i), wind, windDir })), next = (h) => nextClean(hours, yallingup, ms(h))
+  assert.deepEqual(next(7.4), { feel: "clean", from: ms(7), to: ms(7) })
+  assert.deepEqual(next(7.6), { feel: "clean", from: ms(11), to: ms(12) })
+  assert.equal(next(12.6), undefined)
 })

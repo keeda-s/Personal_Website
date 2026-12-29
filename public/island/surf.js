@@ -98,6 +98,9 @@
     return { feel: "choppy", when: "" };
   }
 
+  // the clean spell that is on, however little is left of it, or the next one of two hours at least; an hour stands for the half on either side
+  const nextClean = (light, spot, now) => spells(light.filter((q) => q.t > now - HOUR / 2), spot).find((s) => s.feel === "clean" && (s.to - s.from >= HOUR || s.from <= now + HOUR / 2));
+
   // ---------- the charts ----------
   const FEEL = { clean: "#0ca30c", fair: "#fab219", choppy: "#d03b3b" }, PLOTS = [
     { key: "swell", title: "Swell", unit: "m", h: 112, ink: "#3987e5", step: [1, 2, 3, 5], floor: 2 },
@@ -180,7 +183,7 @@
     if (held) (el.querySelector(`[data-day="${held}"]`) || el.querySelector(".surf-x")).focus({ preventScroll: true });
 
     // one line of plain words: the next clean spell by daylight, or what the open day brings
-    const say = el.querySelector(".surf-say"), clean = spells(hours.filter((q) => q.t > now - HOUR && light.has(q.t)), spot).find((s) => s.feel === "clean" && s.to - s.from >= HOUR), known = spot.off != null && hours.some((q) => feel(q, spot));
+    const soon = now + HOUR / 2, say = el.querySelector(".surf-say"), clean = nextClean(hours.filter((q) => light.has(q.t)), spot, now), known = spot.off != null && hours.some((q) => feel(q, spot));
     if (day != null) {
       const own = lit(day).map((q) => q.swell).filter((v) => v != null), lo = own.length && Math.min(...own).toFixed(1), hi = own.length && Math.max(...own).toFixed(1), f = best(day);
       say.textContent = `${name(day, true)}: ${own.length ? `${lo === hi ? hi : `${lo} to ${hi}`} m` : "no swell forecast"}${f ? `, ${f.feel}${f.when ? ` in the ${f.when}` : " all day"}` : ""}.`;
@@ -188,7 +191,7 @@
     else if (!clean) say.textContent = "No clean spell by daylight this week.";
     else {
       const size = nowOf(sea, Math.max(now, clean.from)).swell, end = clock(sea, clean.to + HOUR), at = dayStart(sea, clean.from);
-      say.textContent = clean.from <= now ? `Clean now, until about ${end}.` : `Next clean: ${at === t0 ? "today" : at === t0 + DAY ? "tomorrow" : name(at, true)}, ${clock(sea, clean.from)} to ${end}${size ? `, ${size.h.toFixed(1)} m` : ""}.`;
+      say.textContent = clean.from <= soon ? `Clean now, until about ${end}.` : `Next clean: ${at === t0 ? "today" : at === t0 + DAY ? "tomorrow" : name(at, true)}, ${clock(sea, clean.from)} to ${end}${size ? `, ${size.h.toFixed(1)} m` : ""}.`;
     }
     el.querySelector(".surf-all").hidden = day == null;
 
@@ -262,5 +265,5 @@
     el.querySelector(".surf-from").innerHTML = `Forecast: <a href="https://open-meteo.com/en/docs/marine-weather-api" target="_blank" rel="noopener">Open-Meteo</a>, Météo-France waves${now - sea.at > HOUR ? `, from ${esc(local(sea, sea.at, { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}.${spot.shore ? ` Measured: <a href="https://www.transport.wa.gov.au/marine/charts-warnings-current-conditions/coastal-data-charts/wave-data/cape-naturaliste" target="_blank" rel="noopener">Cape Naturaliste buoy</a>` : ""}`;
   }
 
-  root.SURF = { spotFor, load, now: nowOf, stale, feel, dayFeel, open, renew, close, read };
+  root.SURF = { spotFor, load, now: nowOf, stale, feel, dayFeel, nextClean, open, renew, close, read };
 })(typeof window === "undefined" ? globalThis : window);
