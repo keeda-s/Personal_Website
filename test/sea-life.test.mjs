@@ -1015,11 +1015,11 @@ test("each of the shoal's fish has a photograph: shells that map the whole pictu
 // unpacking flags and the active texture unit as they left them, whether the upload throws or fails quietly.
 test("a fish's picture the graphics card refuses is not used, and the card is left as it was found", () => {
   for (const [how, fails] of [["goes well", false], ["throws", true], ["fails without throwing", true]]) {
-    const state = { flip: 11, pre: 22, unit: 33 }, made = [], gone = [];
+    const state = { flip: 11, pre: 22, unit: 33 }, made = [], gone = [], bound = { 7: "the sea's own", 33: "another layer's" };
     let err = 0;
     const card = (g) => new Proxy(g, { get: (t, k) => ({
-      NO_ERROR: 0, UNPACK_FLIP_Y_WEBGL: "flip", UNPACK_PREMULTIPLY_ALPHA_WEBGL: "pre", ACTIVE_TEXTURE: "unit", TEXTURE7: 7,
-      getParameter: (name) => state[name], pixelStorei: (name, v) => { state[name] = v; }, activeTexture: (u) => { state.unit = u; },
+      NO_ERROR: 0, UNPACK_FLIP_Y_WEBGL: "flip", UNPACK_PREMULTIPLY_ALPHA_WEBGL: "pre", ACTIVE_TEXTURE: "unit", TEXTURE7: 7, TEXTURE_2D: "2d", TEXTURE_BINDING_2D: "binding", bindTexture: (where, tx) => { bound[state.unit] = tx; },
+      getParameter: (name) => (name === "binding" ? bound[state.unit] : state[name]), pixelStorei: (name, v) => { state[name] = v; }, activeTexture: (u) => { state.unit = u; },
       createTexture: () => { const tx = { n: made.length }; made.push(tx); return tx; }, deleteTexture: (tx) => gone.push(tx),
       texImage2D: () => { if (how === "throws") throw new Error("not a picture"); if (fails) err = 1285; },
       getError: () => { const e = err; err = 0; return e; }, isContextLost: () => false,
@@ -1032,7 +1032,42 @@ test("a fish's picture the graphics card refuses is not used, and the card is le
     err = 1281;      // an older error, not this upload's
     img.onload();
     assert.deepEqual(state, { flip: 11, pre: 22, unit: 33 }, `upload ${how}: flags and active unit are as they were`);
+    assert.deepEqual(bound, { 7: "the sea's own", 33: "another layer's" }, `upload ${how}: each unit holds the texture it held (review of PR 198)`);
     assert.deepEqual(SL.debug().photos, fails ? [] : ["tang"], `upload ${how}: the picture is ${fails ? "not " : ""}in use`);
     assert.equal(gone.length, fails ? 1 : 0, `upload ${how}: ${fails ? "the refused texture is given back" : "the texture is kept"}`);
   }
+});
+
+// keeda, 29 Dec (8:40 AM Perth): "I want all those other animals ... to be photorealistic as much as possible." The
+// turtle, the manta and the ray wear a picture from above on their backs and one from below on their bellies (one
+// over the other in one file); the thresher a side view. Checked here: the shells, not the pictures.
+test("the turtle, manta, ray and thresher have photographs: a back and a belly each from its own half of the file, flapping where the drawn animal flaps", () => {
+  const { SL, done } = sea(1, "shoal"); done();
+  const D = SL.debug();
+  assert.deepEqual(Object.keys(D.FLAT).sort(), ["manta", "ray", "thresher", "turtle"]);
+  for (const k of Object.keys(D.FLAT)) {
+    const P = D.FLAT[k], g = D.flatMesh(k), half = g.n / 2, wide = P.long * P.h / P.w;
+    assert.ok(existsSync(new URL("../public/island/" + P.src, import.meta.url)), `${k}: ${P.src} is in the site`);
+    assert.ok(g.n > 500 && g.n < 1400, `${k}: a light mesh (${g.n} points)`);
+    const span = [[9, -9], [9, -9]]; let flap = 0, still = 0;
+    for (let q = 0; q < g.n; q++) {
+      const first = q < half, u = g.c[q * 4] / 255, v = g.c[q * 4 + 1] / 255, x = g.f[q * 8], y = g.f[q * 8 + 1], z = g.f[q * 8 + 2], w = g.f[q * 8 + 6];
+      assert.ok(Math.abs((x - P.x0) / P.long - u) < 0.003, `${k}: along the animal is across the picture, nose at its left edge`);
+      const sp = span[first ? 0 : 1]; sp[0] = Math.min(sp[0], v); sp[1] = Math.max(sp[1], v);
+      if (P.views === 2) {
+        if (first) assert.ok(z > g.f[(q + half) * 8 + 2], `${k}: the back lies above the belly everywhere`);
+        assert.ok(Math.abs(y) <= wide / 2 + 1e-6, `${k}: no wider than its picture`);
+        if (w > 0.5) flap++; if (w === 0) still++;
+        if (Math.abs(y) < 0.03 * wide && x > P.x0 + 0.3 * P.long && x < P.x0 + 0.5 * P.long) assert.ok(w < 0.05, `${k}: its middle does not flap`);
+      } else assert.equal(Math.sign(y), first ? -1 : 1, `${k}: one shell for each flank`);
+    }
+    if (P.views === 2) {
+      assert.deepEqual(span.map((sp) => sp.map((v) => Math.round(v * 100) / 100)), [[0, 0.5], [0.5, 1]], `${k}: the back shows the upper picture, the belly the lower`);
+      assert.ok(flap > 8 && still > 8, `${k}: flippers or wing tips flap (${flap} points) and the body does not (${still})`);
+    } else assert.deepEqual(span, [[0, 1], [0, 1]], `${k}: each flank shows the whole picture`);
+    assert.ok(!D.meshes[k + "Photo"] && D.meshes[k].verts > 100, `${k}: with no picture, the drawn animal swims`);
+  }
+  // an animal set out to be looked at is drawn where it was put, and may be touched like any other
+  D.pose([{ name: "turtle", x: 0.2, y: -1, z: 6, hx: 1, hz: 0, len: 0.8, vis: 1 }]);
+  D.pose();
 });

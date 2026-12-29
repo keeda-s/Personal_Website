@@ -630,6 +630,42 @@ float growthAt(vec2 P){ float d = seaRim(P);
     for (const side of [-1, 1]) g.grid(16, 10, (u, v) => ({ p: [u, side * swell(u, v), (P.mid - v) * high], col: [u, v, 0], w: 0, lag: u * 3 }), { out: [0.4, 0, 0] });
     return g;
   }
+  // The bigger animals from photographs too (keeda, 29 Dec: "I want all those other animals ... to be photorealistic as
+  // much as possible"). A turtle, a manta and a ray are flat from above, so each wears a picture taken from straight
+  // above on a shell over its back and one from below on a shell under its belly: the two stand one over the other in
+  // one file (views: 2). The thresher is a fish in outline and wears a side view as the reef fish do.
+  //   long: the picture's length in the animal's own lengths; x0: where the picture's left edge (the nose) lies.
+  //   up(u, v): how far the back stands above the animal's middle plane there, down(u, v): how far the belly hangs.
+  //   beat(u, v): [how much that spot takes part in the flap, how late], as the drawn animal's flippers and wings do.
+  const bell = (u, v, cu, cv, ru, rv, pw) => Math.pow(Math.max(0, 1 - ((u - cu) / ru) * ((u - cu) / ru) - ((v - cv) / rv) * ((v - cv) / rv)), pw);
+  const FLAT = {
+    turtle: { src: "sea-turtle.webp", w: 512, h: 504, views: 2, long: 0.98, x0: 0, grid: [20, 20],
+      up: (u, v) => 0.13 * bell(u, v, 0.5, 0.5, 0.31, 0.27, 0.6) + 0.035 * bell(u, v, 0.09, 0.51, 0.11, 0.07, 0.5),
+      down: (u, v) => 0.045 * bell(u, v, 0.5, 0.5, 0.31, 0.27, 0.5) + 0.02 * bell(u, v, 0.09, 0.51, 0.11, 0.07, 0.5),
+      beat: (u, v) => { const a = Math.abs(v - 0.5), off = bell(u, v, 0.5, 0.5, 0.33, 0.29, 1) > 0 || a < 0.1 ? 0 : 1;      // the shell, the head and the tail do not flap
+        return u < 0.52 ? [off * Math.pow(clamp((a - 0.2) / 0.28, 0, 1), 1.3), clamp((a - 0.2) / 0.28, 0, 1) * 1.3] : [off * 0.3 * clamp((a - 0.12) / 0.15, 0, 1), 2 + clamp((a - 0.12) / 0.15, 0, 1)]; } },
+    manta: { src: "sea-manta.webp", w: 640, h: 773, views: 2, long: 1.74, x0: -0.05, grid: [22, 26],
+      up: (u, v) => { const a = Math.abs(v - 0.5) * 2; return 0.085 * Math.pow(1 - a, 1.6) * Math.pow(Math.sin(Math.PI * clamp((u - 0.03) / 0.55, 0.02, 0.98)), 0.6) + 0.055 * a * a; },
+      down: (u, v) => { const a = Math.abs(v - 0.5) * 2; return 0.05 * Math.pow(1 - a, 1.6) * Math.pow(Math.sin(Math.PI * clamp((u - 0.03) / 0.55, 0.02, 0.98)), 0.6) - 0.055 * a * a; },
+      beat: (u, v) => { const a = Math.abs(v - 0.5) * 2; return [Math.pow(a, 1.6), a * 1.7 + u * 0.4]; } },
+    ray: { src: "sea-ray.webp", w: 512, h: 293, views: 2, long: 1, x0: 0, grid: [22, 16],
+      up: (u, v) => 0.05 * bell(u, v, 0.28, 0.5, 0.29, 0.49, 0.6) + 0.03 * bell(u, v, 0.3, 0.5, 0.3, 0.12, 0.6),
+      down: (u, v) => 0.012 * bell(u, v, 0.28, 0.5, 0.29, 0.49, 0.6),
+      beat: (u, v) => { const du = (u - 0.28) / 0.28, dv = (v - 0.5) / 0.47, r = Math.hypot(du, dv); return [r < 1.15 ? Math.pow(Math.min(r, 1), 2.5) * Math.abs(dv) / Math.max(r, 0.01) : 0, u * 9]; } },
+    thresher: { src: "sea-thresher.webp", w: 1024, h: 439, views: 1, long: 1.62, x0: 0, mid: 0.583, grid: [30, 14],
+      swell: (u, v) => 0.065 * bell(u, v, 0.3, 0.583, 0.34, 0.17, 0.55) },
+  };
+  function flatMesh(name) {
+    const g = new Geo(), P = FLAT[name], wide = P.long * P.h / P.w, [nu, nv] = P.grid;
+    if (P.views === 1) {      // a side view: two flanks, as photoMesh makes them
+      for (const side of [-1, 1]) g.grid(nu, nv, (u, v) => ({ p: [P.x0 + u * P.long, side * (P.swell(u, v) + 0.003), (P.mid - v) * wide], col: [u, v, 0], w: 0, lag: u * 3 }), { out: [0.4 * P.long, 0, 0] });
+      return g;
+    }
+    // the back from above (the upper half of the file), the belly from below (the lower half)
+    for (const top of [true, false]) g.grid(nu, nv, (u, v) => { const [w, lag] = P.beat(u, v);
+      return { p: [P.x0 + u * P.long, (v - 0.5) * wide, top ? P.up(u, v) + 0.003 : -P.down(u, v) - 0.003], col: [u, top ? v * 0.5 : 0.5 + v * 0.5, 0], w, lag }; }, { out: [0.5 * P.long, 0, top ? -1 : 1] });
+    return g;
+  }
   function batMesh() {
     const g = new Geo(), L = 0.78, silver = [0.9, 0.9, 0.84], dark = [0.13, 0.13, 0.12], dusk = [0.3, 0.29, 0.24], gold = [0.86, 0.7, 0.2];
     const top = (s) => 0.4 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.52)), 0.72) + 0.03, bot = (s) => -0.38 * Math.pow(Math.sin(Math.PI * Math.pow(clamp(s / L, 0, 1), 0.6)), 0.7) - 0.03;
@@ -984,7 +1020,8 @@ void main(){
     const jobs = plan.map(grow);
     Object.keys(KINDS).forEach((k) => jobs.push(() => (meshes[k] = (k === "bat" && SHOAL ? batMesh() : fishMesh(KINDS[k].mesh)).upload(gl))));
     // the shoal's batfish from its photograph, once that has come; until then, and if it never does, the drawn one
-    if (SHOAL && typeof Image !== "undefined" && !ctx.params.has("drawn")) jobs.push(() => { meshes.batPhoto = batPhotoMesh().upload(gl); photo("bat", BAT_PHOTO.src); for (const k in PHOTOS) { meshes[k + "Photo"] = photoMesh(k).upload(gl); photo(k, PHOTOS[k].src); } });
+    if (SHOAL && typeof Image !== "undefined" && !ctx.params.has("drawn")) jobs.push(() => { meshes.batPhoto = batPhotoMesh().upload(gl); photo("bat", BAT_PHOTO.src); for (const k in PHOTOS) { meshes[k + "Photo"] = photoMesh(k).upload(gl); photo(k, PHOTOS[k].src); }
+      for (const k in FLAT) { meshes[k + "Photo"] = flatMesh(k).upload(gl); photo(k, FLAT[k].src); } });
     jobs.push(() => { meshes.thresher = thresherMesh().upload(gl); meshes.turtle = turtleMesh().upload(gl); meshes.manta = mantaMesh().upload(gl); meshes.jelly = jellyMesh().upload(gl); meshes.ray = rayMesh().upload(gl); meshes.eel = eelMesh().upload(gl); });
     jobs.push(() => populate(o));
     if (SHOAL) {
@@ -1557,10 +1594,10 @@ void main(){
     img.onload = () => {
       if (gl !== mine || (gl.isContextLost && gl.isContextLost())) return;
       const flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL), pre = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL), was = gl.getParameter(gl.ACTIVE_TEXTURE);
-      let t = null, ok = false;
+      let t = null, ok = false, held;
       try {
         for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) { /* older errors are not this upload's */ }
-        t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.activeTexture(gl.TEXTURE7); held = gl.getParameter(gl.TEXTURE_BINDING_2D); t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1569,7 +1606,7 @@ void main(){
       } catch (err) { ok = false; }
       finally {
         // whatever happened, the page's other layers find the unpacking and the active unit as they left them
-        try { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, pre); gl.activeTexture(was); } catch (err) { /* a lost context: nothing to put back */ }
+        try { if (held !== undefined) { gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, held); } gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, pre); gl.activeTexture(was); } catch (err) { /* a lost context: nothing to put back */ }
       }
       if (ok) photos[name] = t;                      // only a picture that is really there is drawn; without it the drawn fish stays
       else if (t) try { gl.deleteTexture(t); } catch (err) { /* lost */ }
@@ -1597,6 +1634,7 @@ void main(){
   // Every swimming animal there is to draw: itself, its model, how it bends and moves, its shadow, and how far off it is
   // still drawn. Drawing and touching both go by this list, so nothing can be touched that is not drawn.
   const FAR_EEL = 16;
+  let posed = [];
   function cast() {
     const all = [], add = (a, name, bend, anim, sh, far) => all.push([a, name, bend, anim, sh, far]);
     for (const f of locals) add(f, f.kind, KINDS[f.kind].bend, [0, 0, 0, f.pitch || 0], f.roam ? 0.7 : 0, f.roam ? 22 : 14);   // a small fish far off is less than a dot
@@ -1608,6 +1646,7 @@ void main(){
     if (manta) add(manta, "manta", 0, [0.17, manta.ph, 0, 0], 1, 30);
     for (const t of threshers) add(t, "thresher", 0.05, [0, 0, 0, t.pitch], 0, 45);
     for (const f of pals) add(f, "bat", KINDS.bat.bend, [0, 0, 0, 0], 0.7, 30);
+    for (const e of posed) add(e, e.name, e.bend || 0, e.anim || [0, 0, 0, 0], 0, 60);      // set out to be looked at (debug().pose)
     return all;
   }
   // How much of something at height y shows when looked at from eye height h: all of it under water; from the air it
@@ -1733,5 +1772,5 @@ void main(){
   };
   let eyeWas = null, eyeSpeed = 0, hover = null, tapped = null;      // the visitor: where their eye was a step ago, how fast it moves; where their pointer is (SL.hand)
   let scared = null;                                  // tests: a ring on the water here, as the page's ctx.fear would tell of one
-  SL.debug = () => ({ scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, batPhotoMesh, photoMesh, PHOTOS, photo, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return handNow(clockNow); }, get hover() { return hover; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
+  SL.debug = () => ({ pose(list) { posed = list || []; }, scare(x, z) { scared = x === undefined ? null : [x, z]; }, get shader() { return VERT(); }, kinds: KINDS, meshes, batPhotoMesh, photoMesh, PHOTOS, flatMesh, FLAT, photo, get photos() { return Object.keys(photos); }, bits, get eyeSpeed() { return eyeSpeed; }, get hand() { return handNow(clockNow); }, get hover() { return hover; }, batMesh, heads, lawns, spots, threshers, pals, locals, jellies, eels, rays, stream, wheel, pilots, get turtle() { return turtle; }, get manta() { return manta; } });
 })();
