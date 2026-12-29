@@ -599,7 +599,7 @@ async function surfWeek(page) {
     const time = Array.from({ length: 216 }, (_, i) => Math.floor(Date.now() / 3600000) * 3600 + (i - 47) * 3600), of = (f) => time.map((_, i) => f(i))
     const waves = { time, swell_wave_height: of((i) => 2 + Math.sin(i / 20)), swell_wave_period: of(() => 13), swell_wave_direction: of(() => 230), sea_level_height_msl: of((i) => Math.sin(i / 4)) }
     const wind = { time, wind_speed_10m: of((i) => 20 + 9 * Math.sin(i / 9)), wind_direction_10m: of(() => 95), wind_gusts_10m: of(() => 40) }
-    window.SURF.open(window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()), window.SURF.spotFor({ name: "Perth", lat: 0, lon: 0 }), document.getElementById("localTime"))
+    window.SURF.open(window.__surf = window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()), window.SURF.spotFor({ name: "Perth", lat: 0, lon: 0 }), document.getElementById("localTime"))
   })
   await page.waitForTimeout(700)
   const look = () => page.evaluate(() => {
@@ -611,6 +611,55 @@ async function surfWeek(page) {
   await page.focus("#surfPlot")
   await page.keyboard.press("PageDown")
   if ((await look()).says === first.says) return "the surf forecast's hour does not follow the keyboard"
+  // a finger on the charts reads its hour, and letting go is now again
+  const read = () => page.evaluate(() => document.querySelector(".surf-now").innerText)
+  await page.evaluate(() => document.getElementById("surfPlot").blur())
+  const rest = await read()
+  const touch = (type, part) => page.evaluate(([type, part]) => {
+    const plot = document.getElementById("surfPlot"), b = plot.getBoundingClientRect(); plot.setPointerCapture = () => {}      // an event made here has no pointer to hold
+    plot.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 81, pointerType: "touch", clientX: b.left + b.width * part, clientY: b.top + 60 }))
+    delete plot.setPointerCapture
+  }, [type, part])
+  await touch("pointerdown", 0.5); await touch("pointermove", 0.8)
+  const held = await read()
+  await touch("pointerup", 0.8)
+  if (!/^Now/.test(rest) || /^Now/.test(held) || (await read()) !== rest) return `the surf readings do not go back to now when the finger lets go (${JSON.stringify([rest, held, await read()])})`
+  // the same by mouse, let go inside the charts; and the colours have their names beside them
+  const plot = await page.locator("#surfPlot").boundingBox()
+  await page.mouse.move(plot.x + plot.width * 0.3, plot.y + 60); await page.mouse.down(); await page.mouse.move(plot.x + plot.width * 0.7, plot.y + 60)
+  const pressed = await read()
+  await page.mouse.up(); await page.mouse.move(plot.x + plot.width * 0.7 + 2, plot.y + 60)
+  if (/^Now/.test(pressed) || (await read()) !== rest) return `the surf readings do not go back to now when the mouse lets go (${JSON.stringify([rest, pressed, await read()])})`
+  // and dragged off them with the button still down
+  await page.mouse.down(); await page.mouse.move(plot.x + plot.width * 0.6, plot.y + 60)
+  const dragged = await read()
+  await page.mouse.move(plot.x + plot.width * 0.6, plot.y - 15)
+  const outside = await read()
+  await page.mouse.up(); await page.mouse.move(1, 1)
+  if (/^Now/.test(dragged) || outside !== rest) return `the surf readings do not go back to now when the mouse leaves the charts (${JSON.stringify([rest, dragged, outside])})`
+  // clean at 11 and noon tomorrow: it ends at 1 PM when that hour is choppy, and nobody knows when that hour is missing
+  const lines = await page.evaluate(() => [40, null].map((one) => {
+    const day = Math.floor((Date.now() / 1000 + 28800) / 86400) * 86400 - 28800, time = Array.from({ length: 192 }, (_, i) => day + i * 3600), clean = (i) => i === 35 || i === 36
+    const wind = { time, wind_speed_10m: time.map((_, i) => (i === 37 ? one : clean(i) ? 15 : 40)), wind_direction_10m: time.map((_, i) => (clean(i) ? 90 : 225)) }
+    const waves = { time, swell_wave_height: time.map(() => 2), swell_wave_period: time.map(() => 13), swell_wave_direction: time.map(() => 230), sea_level_height_msl: time.map((_, i) => Math.sin(i / 4)) }
+    window.SURF.renew(window.SURF.read({ utc_offset_seconds: 28800, hourly: waves }, { hourly: wind }, Date.now()))
+    return document.querySelector(".surf-say").textContent
+  }))
+  await page.evaluate(() => window.SURF.renew(window.__surf))
+  if (!/^Next clean: tomorrow, 11.AM to 1.PM, 2\.0 m\.$/.test(lines[0]) || !/^Next clean: tomorrow, from 11.AM, 2\.0 m\.$/.test(lines[1])) return `the next clean spell is not told as the forecast has it (${JSON.stringify(lines)})`
+  if (!(await page.evaluate(() => [...document.querySelectorAll("#surfPlot .k")].some((t) => t.textContent === "Clean")))) return "the colours of the surf forecast have no names beside them"
+  // a press on a day opens it, hours marked, and "Whole week" closes it again
+  await page.evaluate(() => document.querySelectorAll(".surf-days button")[2].click())
+  const opened = await page.evaluate(() => ({ marks: /noon/.test(document.getElementById("surfPlot").textContent), day: document.querySelector('.surf-days [aria-pressed="true"]')?.dataset.day, says: document.querySelector(".surf-say").textContent }))
+  if (!opened.marks || !opened.day || !(await look()).seen || !/^\w+day: .* m/.test(opened.says)) return `a day of the surf forecast does not open (${JSON.stringify(opened)})`
+  await touch("pointerdown", 0.5)
+  if (!/^\w+ 12.PM/.test(await read())) return `the middle of an open day is not its noon: ${await read()}`
+  await touch("pointerup", 0.5)
+  await page.evaluate(() => document.querySelector(".surf-all").click())
+  if (await page.evaluate(() => document.querySelector('.surf-days [aria-pressed="true"]') !== null || /noon/.test(document.getElementById("surfPlot").textContent))) return "the whole week does not come back"
+  // the page's minute draws it all anew under a visitor on the keyboard, who stays where they were
+  const kept = await page.evaluate(() => { const on = document.querySelectorAll(".surf-days button")[3]; on.focus(); window.SURF.renew(window.__surf); return !on.isConnected && document.activeElement.dataset.day === on.dataset.day })
+  if (!kept) return "the surf forecast loses the keyboard when it is drawn anew"
   await page.keyboard.press("Escape")
   if (await page.evaluate(() => document.querySelector("#surf.open") !== null || document.activeElement.id !== "localTime")) return "Escape does not close the surf forecast and go back to the clock"
 }
