@@ -172,12 +172,13 @@
     const from = day ?? t0, span = day == null ? DAYS * DAY : DAY, plot = el.querySelector("#surfPlot"), w = plot.clientWidth, x = (t) => (t - from) / span * w;
     const lit = (a) => hours.filter((q) => q.t >= a && q.t < a + DAY && light.has(q.t)), name = (a, long) => (a === t0 ? "Today" : local(sea, a, { weekday: long ? "long" : "short" }));
     const best = (a) => dayFeel(lit(a).filter((q) => q.t > now - HOUR), spot, a + 12 * HOUR), dot = (f) => `<i class="surf-dot" style="background:${FEEL[f]}"></i>`, word = (f) => f[0].toUpperCase() + f.slice(1);
+    const whole = (a, f) => (a === t0 && feel(nearest(hours, now), spot) !== f.feel ? "later" : "all day");      // today counts what is left of it: a last clean hour is no choppy day
 
     const held = el.contains(document.activeElement) && document.activeElement.dataset.day;      // the days are written anew: the one in use keeps the keyboard
     // a column to a day, over the charts: its biggest swell by daylight, and the best the wind leaves of it
     el.querySelector(".surf-days").innerHTML = Array.from({ length: DAYS }, (_, d) => t0 + d * DAY).map((a) => {
       const own = lit(a), top = own.length && own.every((q) => q.swell != null) ? Math.max(...own.map((q) => q.swell)) : null, f = best(a);
-      return `<button type="button" data-day="${a}" aria-pressed="${a === day}"><span>${esc(name(a))}</span><b>${top == null ? "–" : `${top.toFixed(1)}<em> m</em>`}</b>${f ? `<small>${dot(f.feel)}${word(f.feel)}</small><small>${f.when || "all day"}</small>` : ""}</button>`;
+      return `<button type="button" data-day="${a}" aria-pressed="${a === day}"><span>${esc(name(a))}</span><b>${top == null ? "–" : `${top.toFixed(1)}<em> m</em>`}</b>${f ? `<small>${dot(f.feel)}${word(f.feel)}</small><small>${f.when || whole(a, f)}</small>` : ""}</button>`;
     }).join("");
     el.querySelector(".surf-days").classList.toggle("picked", day != null);
     if (held) (el.querySelector(`[data-day="${held}"]`) || el.querySelector(".surf-x")).focus({ preventScroll: true });
@@ -186,7 +187,7 @@
     const soon = now + HOUR / 2, say = el.querySelector(".surf-say"), clean = nextClean(hours.filter((q) => light.has(q.t)), spot, now), known = spot.off != null && hours.some((q) => feel(q, spot));
     if (day != null) {
       const own = lit(day).map((q) => q.swell).filter((v) => v != null), lo = own.length && Math.min(...own).toFixed(1), hi = own.length && Math.max(...own).toFixed(1), f = best(day);
-      say.textContent = `${name(day, true)}: ${own.length ? `${lo === hi ? hi : `${lo} to ${hi}`} m` : "no swell forecast"}${f ? `, ${f.feel}${f.when ? ` in the ${f.when}` : " all day"}` : ""}.`;
+      say.textContent = `${name(day, true)}: ${own.length ? `${lo === hi ? hi : `${lo} to ${hi}`} m` : "no swell forecast"}${f ? `, ${f.feel}${f.when ? ` in the ${f.when}` : ` ${whole(day, f)}`}` : ""}.`;
     } else if (!known) say.textContent = "";
     else if (!clean) say.textContent = "No clean spell by daylight this week.";
     else {
