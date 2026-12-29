@@ -344,6 +344,8 @@
   .surf-plot svg { display: block; } .surf-plot svg.moved { animation: surfin .35s ease; } @keyframes surfin { from { opacity: 0; transform: scaleX(.94); } } .surf-plot .d { fill: rgba(0,0,0,.28); } .surf-plot text { font-size: 12.5px; fill: #fff; } .surf-plot .u { font-size: 11px; fill: rgba(255,255,255,.66); }
   .surf-plot .g { stroke: rgba(255,255,255,.1); } .surf-plot .n { stroke: rgba(255,255,255,.5); } .surf-plot .c { stroke: rgba(255,255,255,.85); }
   .surf-plot .a { fill: none; stroke: rgba(255,255,255,.72); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; } .surf-at circle { stroke: #141c2c; stroke-width: 2; }
+  .surf-now p small { display: inline; margin-left: 8px; font-weight: 400; } .surf-plot .m { fill: #fff; stroke-width: 2.5; }
+  .surf-ring { display: inline-block; width: 5px; height: 5px; margin: 0 4px 0 2px; border: 2px solid #3987e5; border-radius: 50%; background: #fff; vertical-align: 0; }
   .surf-from { margin: 10px 0 0; font-size: 11.5px; color: rgba(255,255,255,.66); } .surf-from a { color: inherit; }
   @media (max-width: 699px), (max-height: 519px) {
     .surf-box { width: calc(100vw - 20px); max-height: calc(100% - 20px); padding: 20px 14px 14px; }
@@ -2456,7 +2458,7 @@ async function loadSea() {
   const ask = ++seaAsk, spot = seaSpot = SURF.spotFor(place); seaAsked = Date.now();
   if (!spot) { sea = { state: "none" }; return; }
   if (sea.state !== "ok") sea = { state: "loading" };
-  const got = await SURF.load(spot).catch(() => null);
+  const got = await SURF.load(spot, sea).catch(() => null);
   if (ask !== seaAsk) return;            // the visitor gave another place meanwhile
   if (got) sea = got; else if (sea.state !== "ok") sea = { state: "blocked" };      // older figures stay: they are for these hours too, or show nothing
   if (card.classList.contains("open")) fillCard();
@@ -2484,7 +2486,7 @@ function fillCard() {
   card.classList.toggle("has-event", evs.length > 0);
   card.innerHTML = `${evs.map((ev) => `<div class="event"><h3>${esc(ev.title)}</h3>${ev.blurb ? `<p>${esc(ev.blurb)}</p>` : ""}${ev.when ? `<div class="when">${esc(ev.when)}</div>` : ""}</div>`).join("")}<h3>${esc(phaseName(age))}</h3>
     <div class="sub">${lit}% lit · ${esc(fmtTime(new Date()))}${place.name ? ` · ${place.exact ? "" : "near "}${esc(place.name)}` : ""}</div>
-    ${told ? `<div class="sub">Sea forecast${seaSpot.shore ? ` for ${esc(seaSpot.name)}` : ""}${Date.now() - sea.at > 3600000 ? `, from ${esc(new Date(sea.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}</div>` : ""}
+    ${told ? `<div class="sub">${sea.hours.length ? "Sea forecast" : "The sea"}${seaSpot.shore ? `${sea.hours.length ? " for" : " at"} ${esc(seaSpot.name)}` : ""}${Date.now() - sea.at > 3600000 ? `, from ${esc(new Date(sea.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}` : ""}${swell && swell.measured ? `, swell measured ${new Date(swell.measured).toDateString() === new Date().toDateString() ? "" : `${esc(new Date(swell.measured).toLocaleDateString([], { weekday: "short" }))} `}${esc(fmtTime(new Date(swell.measured)))}` : ""}</div>` : ""}
     ${rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
     ${note ? `<div class="note">${esc(note)}</div>` : ""}
     ${swell ? `<button type="button" id="surfOpen">Surf forecast</button> ` : ""}${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.moon.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeMoon">Look at the moon</button> ` : ""}${cardFrom === "clock" && EXPLORE.lookAt && SKY.real.sun.alt > 0 && !EXPLORE.under ? `<button type="button" id="seeSun">Look at the sun</button> ` : ""}${place.exact ? "" : `<button type="button" id="exactLoc">Use my exact location</button>`}`;
