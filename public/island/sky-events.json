@@ -1,20 +1,9 @@
 {
   "version": 1,
-  "updated": "2026-12-29T22:45:56Z",
+  "updated": "2026-12-30T22:45:50Z",
   "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
-    {
-      "id": "artemis-3-rollout-2026-12",
-      "kind": "rollout",
-      "title": "Artemis III reaches the pad",
-      "blurb": "The core and boosters of NASA's next Artemis rocket are on their Florida launch pad after a 10-hour, 6.8 km crawl. On 6 January a test fuelling checks a fix for the hydrogen leaks that held up the last two.",
-      "when": "Arrived Tue 29 Dec, 5 am",
-      "start": "2026-12-28T11:00:00Z",
-      "end": "2026-12-30T22:00:00Z",
-      "strength": 0.7,
-      "source": "https://www.nasa.gov/blogs/missions/2026/12/28/artemis-iii-sls-short-stack-arrives-at-pad-for-tanking-test/"
-    },
     {
       "id": "new-year-2027",
       "kind": "fireworks",
@@ -39,6 +28,17 @@
       "peak": "2027-01-03T19:00:00Z",
       "strength": 0.6,
       "source": "https://earthsky.org/astronomy-essentials/venus-before-sunrise-greatest-elongation/"
+    },
+    {
+      "id": "uk-smoke-free-generation-2027-01",
+      "kind": "advance",
+      "title": "A smoke-free generation begins",
+      "blurb": "From 1 January, no shop in the UK can ever sell tobacco to anyone born in 2009 or later. Smoking itself stays legal, but the 17-year-olds of today will never be old enough to buy a cigarette there.",
+      "when": "Since Fri 1 Jan, 8 am Perth",
+      "start": "2027-01-01T00:00:00Z",
+      "end": "2027-01-04T22:00:00Z",
+      "strength": 0.7,
+      "source": "https://www.gov.wales/smoke-free-generation-tobacco-and-vapes-act-2026"
     }
   ]
 }
