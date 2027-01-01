@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-31T22:45:45Z",
+  "updated": "2027-01-01T22:46:27Z",
   "by": "scout",
   "location": { "name": "Perth", "lat": -31.95, "lon": 115.86, "tz": "Australia/Perth" },
   "events": [
@@ -16,6 +16,17 @@
       "peak": "2027-01-03T19:00:00Z",
       "strength": 0.6,
       "source": "https://earthsky.org/astronomy-essentials/venus-before-sunrise-greatest-elongation/"
+    },
+    {
+      "id": "roman-science-2027-01",
+      "kind": "spacecraft",
+      "title": "Roman telescope starts science",
+      "blurb": "NASA set 1 January for its new Roman space telescope to begin full science, 1.5 million km from Earth. Each view takes in at least 100 times as much sky as Hubble's, and the data will be open to everyone.",
+      "when": "From Fri 1 Jan",
+      "start": "2027-01-01T22:00:00Z",
+      "end": "2027-01-05T22:00:00Z",
+      "strength": 0.6,
+      "source": "https://www.nasa.gov/news-release/nasa-releases-first-images-from-nancy-grace-roman-space-telescope/"
     },
     {
       "id": "uk-smoke-free-generation-2027-01",
