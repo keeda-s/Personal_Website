@@ -169,16 +169,17 @@ const PLAIN = shapes({
   9: "00fff40/0c400f2/0f00077/0c40077/02ffff7/0000094/00007c0/02ffc00",
 })
 
-// The letters of the weekdays and the months, whose names are put together from them. F J M S D T W a c e h i n o r t u are the Department's own;
-// the others were not on any picture yet and are drawn after a typeface much like it (DejaVu Sans at the same size). Its letters alone
-// also told every name that was seen from all others.
+// The letters of the weekdays and the months, whose names are put together from them. F J M N S D T W a c d e h i n o r t u v are the
+// Department's own: d from its wave height chart for Cape Naturaliste, N and v from its tide chart for Wyndham, both as shown on 1 January 2027,
+// the rest from the buoy pictures. The others were not on any picture yet and are drawn after a typeface much like it (DejaVu Sans at the same
+// size). Its letters alone also told every name that was seen from all others.
 export const LETTERS = shapes({
   A: "001f8000/007ae000/00c3b500/03d05b00/09700e20/0effff70/5c0004d0/b60000d4",
   D: "07ffff700/0770009c0/077000097/077000049/077000049/077000094/0770009c0/07ffff700",
   F: "09ffff/095000/095000/09fff9/095000/095000/095000/095000",
   J: "007ff50/0000950/0000950/0000950/0000950/0000950/0000c50/07ff900",
   M: "09f0004f4/09c700cc4/094f02994/094949294/0942cc094/094094094/094000094/094000094",
-  N: "0ec000e2/0ed500e2/0e6d00e2/0e2b60e2/0e23d1e2/0e20a7e2/0e202ee2/0e2009f2",
+  N: "09f20094/099c0094/094c4094/0944c094/0940c494/09404c94/094009f4/094002f4",
   O: "008dfc500/0ac315e50/2f20007c0/5d00003f0/5d00003f0/2f20006c0/0ac315e50/008efc500",
   S: "00cffff0/09700094/0c200000/04ffc000/00004ff4/00000049/0f000094/07ffff70",
   T: "9ffffff/0009400/0009400/0009400/0009400/0009400/0009400/0009400",
@@ -186,7 +187,7 @@ export const LETTERS = shapes({
   a: "0000000/0000000/7fff900/0000c40/0ffff40/f400940/f000f40/4fff940",
   b: "0f00000/0f00000/0f7ed50/0f814e1/0f100b5/0f100b5/0f814e1/0f7ed50",
   c: "000000/000000/0cffc0/970090/f00000/f00000/c70090/0cffc0",
-  d: "00000f0/00000f0/05de7f0/1e419f0/5a001f0/5a001f0/1e419f0/05de7f0",
+  d: "0000940/0000940/0ffff40/9700940/f000940/f000940/c400f40/2fff940",
   e: "0000000/0000000/0cffc00/9400770/fffff90/f000000/9900290/0cfff40",
   g: "0000000/0000000/05de7f0/1e419f0/5a001f0/5a001f0/1e418f0/05de7e0/00018b0/0000000/0000000",
   h: "0940000/0940000/099ffc0/09900c4/0940077/0940077/0940077/0940077",
@@ -198,7 +199,7 @@ export const LETTERS = shapes({
   r: "00000/00000/077ff/07f00/07700/07700/07700/07700",
   t: "0c20/0c20/7fff/0c20/0c20/0c20/0c40/04ff",
   u: "0000000/0000000/0940094/0940094/0940094/0940094/09700f4/02fff94",
-  v: "0000000/0000000/78001e1/2e00690/0b50c40/05a3d00/01e9700/009f200",
+  v: "0000000/0000000/2f0004c/0940094/04c02c0/00c4970/0049f00/000f900",
   y: "0000000/0000000/79001e1/1e10780/0960d20/03c4a00/00cc400/006c000/0096000/0000000/0000000",
 })
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -240,9 +241,9 @@ function digit(ink: Ink, x: number, y: number, set: Shapes) {
 
 const INK = 70 // from here on a dot belongs to a letter: an upright between two dots leaves less than half on each
 
-/** Which of the names stands between two columns, or -1: each of its letters is there, and no other name comes near. */
-export function name(ink: Ink, [first, last]: number[], y: number, names: string[]) {
-  const found = names
+/** How far each of the names is from what stands between two columns, nearest first: its worst letter, and all of them on average. */
+export function nearest(ink: Ink, [first, last]: number[], y: number, names: string[]) {
+  return names
     .map((letters, i) => {
       const set = [...letters].map((c) => LETTERS[c]), starts = set.map((_, k) => set.slice(0, k).reduce((x, s) => x + s.w, 0))
       const dark = set.flatMap((s, k) => s.ink.flatMap((v, dot) => (v > INK ? [starts[k] + (dot % s.w)] : [])))
@@ -256,6 +257,11 @@ export function name(ink: Ink, [first, last]: number[], y: number, names: string
       return tries.reduce((a, b) => (b.off < a.off ? b : a))
     })
     .sort((a, b) => a.off - b.off)
+}
+
+/** Which of the names stands between two columns, or -1: each of its letters is there, and no other name comes near. */
+export function name(ink: Ink, columns: number[], y: number, names: string[]) {
+  const found = nearest(ink, columns, y, names)
   return found[0].worst <= 28 && found[1].off - found[0].off >= 5 ? found[0].i : -1
 }
 
