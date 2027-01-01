@@ -1,9 +1,10 @@
 // Reads the Department of Transport's own wave pictures, saved on 28 and 29 December 2026 and 1 January 2027 (© Government of Western Australia,
-// Department of Transport). Between them the heights hold every digit.
+// Department of Transport). Between them the heights hold every digit. Its tide chart for Wyndham, saved on 1 January 2027, stopped on
+// 22 November 2026 and has the same typeface: "Wed 18 Nov" stands on it.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
-import { decode, fresh, LETTERS, MONTHS, name, read, WEEKDAYS } from "../lib/buoy.ts"
+import { decode, fresh, LETTERS, MONTHS, name, nearest, read, WEEKDAYS } from "../lib/buoy.ts"
 
 const saved = (name) => new Uint8Array(readFileSync(new URL(`./buoy/${name}.gif`, import.meta.url)))
 const morning = saved("cape-naturaliste-29-dec-0725"), posted = Date.parse("2026-12-28T23:26:11Z")
@@ -86,6 +87,38 @@ test("a January picture needs its own month, and a time it was put up that fits"
   assert.equal(read(inked(106, 15), up), null, "the weekday is inked over")
   // 1 October 2027 is a Friday too
   for (const other of ["2026-12-01T00:26:12Z", "2027-02-01T00:26:12Z", "2027-10-01T00:26:12Z"]) assert.equal(read(january, Date.parse(other)), null, other)
+})
+
+const tide = decode(saved("wyndham-tide-22-nov"))
+/** The ink of the tide chart, black on light grey. */
+const written = (x, y) => Math.max(0, ((244 - tide.at(x, y)[0]) * 255) / 244)
+
+test("Wed and Nov are read off the Department's own chart, close to their shapes", () => {
+  for (const [names, columns, expected] of [[WEEKDAYS, [51, 73], "Wed"], [WEEKDAYS, [140, 160], "Thu"], [WEEKDAYS, [233, 245], "Fri"], [WEEKDAYS, [319, 336], "Sat"], [MONTHS, [97, 117], "Nov"]]) {
+    const [best, next] = nearest(written, columns, 190, names)
+    assert.equal(names[best.i], expected)
+    assert.ok(best.worst <= 12, `${expected}: a letter is ${best.worst.toFixed(1)} from its shape`)
+    assert.ok(next.off - best.off >= 5, `${expected} is not clear of ${names[next.i]}`)
+    assert.equal(names[name(written, columns, 190, names)], expected)
+    assert.equal(name((x, y) => (x >= columns[0] && x <= columns[1] ? 255 : written(x, y)), columns, 190, names), -1, `${expected} inked over`)
+  }
+})
+
+test("a buoy picture of Wednesday 18 November is read, and only in its own month", () => {
+  // the chart's "Wed 18 Nov" in the date's place, in the colours the date has there: the picture has no room for more
+  const { at: dot } = decode(morning), colours = Array.from({ length: 110 * 9 }, (_, i) => dot(100 + (i % 110), 405 + Math.floor(i / 110)))
+  const dated = (spoil = () => false) =>
+    redrawn((x, y, at) => {
+      if (x < 102 || x > 172 || y < 404 || y > 414) return at(x, y)
+      const red = 255 - ((spoil(x) ? 255 : written(x - 53, y - 216)) * 210) / 255
+      return colours.reduce((a, b) => (Math.abs(b[0] - red) < Math.abs(a[0] - red) ? b : a))
+    })
+  const up = Date.parse("2026-11-17T23:26:11Z")
+  assert.deepEqual(read(dated(), up), { swell: 2.94, sea: 1.37, at: "2026-11-17T23:25:00.000Z" })
+  assert.equal(read(dated((x) => x >= 104 && x <= 126), up), null, "the weekday is inked over")
+  assert.equal(read(dated((x) => x >= 150 && x <= 170), up), null, "the month is inked over")
+  // 18 February and 18 March 2026 were Wednesdays too
+  for (const other of ["2026-02-17T23:26:11Z", "2026-03-17T23:26:11Z", "2026-12-17T23:26:11Z"]) assert.equal(read(dated(), Date.parse(other)), null, other)
 })
 
 test("every weekday and month is told from the others, also when it falls between the dots", () => {
