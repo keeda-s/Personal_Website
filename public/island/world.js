@@ -366,6 +366,9 @@
       return e * (sq * smoothstep(.04, .11, u) + fat) * uR.z; }
     float rDens(float z){ return rDensB(z, uR.xy); }
     float rDensAt(float z, float age){ return rDensB(z, uR.xy - uRv * age); }
+    // how fast a drop falls, for its whole life: its place in the fall is the clock times this, so a speed that followed anything
+    // that changes (the band, the drop's size) would wind the fall back, and the rain would rise
+    float rFall(float seed){ return 4.2 * (.85 + .3 * seed); }
     float rSize(float z){ float u = rU(z); return 1. + uFat * 1.1 * (1. - smoothstep(.03, .12, u)) - .35 * smoothstep(.55, .95, u); }
     float hh(float n){ return fract(sin(n) * 43758.5453); }`;
   let rainOn = false;
@@ -383,7 +386,7 @@
         const float HZ = ${HZ}, F = ${F}, A = ${A.toFixed(5)};
         void main(){
           float z = .45 + 36. * pow(aS.x, 1.35);                       // more of them further off, as in a volume
-          float sz = rSize(z), v = 4.2 * (.85 + .3 * aS.y) * sqrt(sz);
+          float sz = rSize(z), v = rFall(aS.y);
           float H = min(1. + HZ * F * z + .4, 7.5);                   // from the cloud base (or the top of the frame) down to the sea
           float c = uT * v / H + aS.z, n = floor(c), ph = fract(c);
           float d = rDensAt(z, ph * H / v);
@@ -392,7 +395,7 @@
           float xs = hh(aS.w * 91.7 + n * 7.31);
           float y = H * (1. - ph);
           float x = (xs - .5) * (A * F * z * 1.5 + abs(wind) * H) - wind * H * .5 + wind * (H - y);
-          vec3 vel = vec3(wind * v, -v, 0.);
+          vec3 vel = vec3(wind * v, -v, 0.) * sqrt(sz);               // big drops draw a longer streak
           vec3 p1 = vec3(x, y, -z), p0 = p1 - vel * (.07 + .06 * aT.y);
           vec4 c0 = projectionMatrix * vec4(tipped(vec3(p0.x, p0.y - cameraPosition.y, p0.z)), 1.), c1 = projectionMatrix * vec4(tipped(vec3(p1.x, p1.y - cameraPosition.y, p1.z)), 1.);   // the rain is laid out around us, whichever way we face
           vec2 s0 = c0.xy / c0.w * uRes, s1 = c1.xy / c1.w * uRes, dir = normalize(s1 - s0 + vec2(0., 1e-4)), nrm = vec2(-dir.y, dir.x);
