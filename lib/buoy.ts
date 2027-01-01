@@ -115,7 +115,7 @@ function unpack(data: number[], least: number, size: number) {
 }
 
 // ---------- the typeface ----------
-// How much ink each dot holds, 0 to f, row by row. Taken from the Department's own pictures of 28 and 29 December 2026.
+// How much ink each dot holds, 0 to f, row by row. Taken from the Department's own pictures of 28 and 29 December 2026 and 1 January 2027.
 type Shape = { w: number; h: number; ink: number[] }
 type Shapes = Record<string, Shape>
 const shapes = (drawn: Record<string, string>): Shapes =>
@@ -169,14 +169,14 @@ const PLAIN = shapes({
   9: "00fff40/0c400f2/0f00077/0c40077/02ffff7/0000094/00007c0/02ffc00",
 })
 
-// The letters of the weekdays and the months, whose names are put together from them. M S D T W a c e h n o r t u are the Department's own;
+// The letters of the weekdays and the months, whose names are put together from them. F J M S D T W a c e h i n o r t u are the Department's own;
 // the others were not on any picture yet and are drawn after a typeface much like it (DejaVu Sans at the same size). Its letters alone
 // also told every name that was seen from all others.
 export const LETTERS = shapes({
   A: "001f8000/007ae000/00c3b500/03d05b00/09700e20/0effff70/5c0004d0/b60000d4",
   D: "07ffff700/0770009c0/077000097/077000049/077000049/077000094/0770009c0/07ffff700",
-  F: "0efffa/0e3000/0e3000/0efff5/0e3000/0e3000/0e3000/0e3000",
-  J: "04ff7/00077/00077/00077/00077/00077/000a5/6ff90",
+  F: "09ffff/095000/095000/09fff9/095000/095000/095000/095000",
+  J: "007ff50/0000950/0000950/0000950/0000950/0000950/0000c50/07ff900",
   M: "09f0004f4/09c700cc4/094f02994/094949294/0942cc094/094094094/094000094/094000094",
   N: "0ec000e2/0ed500e2/0e6d00e2/0e2b60e2/0e23d1e2/0e20a7e2/0e202ee2/0e2009f2",
   O: "008dfc500/0ac315e50/2f20007c0/5d00003f0/5d00003f0/2f20006c0/0ac315e50/008efc500",
@@ -190,7 +190,7 @@ export const LETTERS = shapes({
   e: "0000000/0000000/0cffc00/9400770/fffff90/f000000/9900290/0cfff40",
   g: "0000000/0000000/05de7f0/1e419f0/5a001f0/5a001f0/1e418f0/05de7e0/00018b0/0000000/0000000",
   h: "0940000/0940000/099ffc0/09900c4/0940077/0940077/0940077/0940077",
-  i: "0f0/000/0f0/0f0/0f0/0f0/0f0/0f0",
+  i: "000/000/095/095/095/095/095/095",
   l: "0f0/0f0/0f0/0f0/0f0/0f0/0f0/0f0",
   n: "0000000/0000000/099ffc0/09900c4/0940077/0940077/0940077/0940077",
   o: "0000000/0000000/00fff90/0c70097/0f00049/0f00049/0c700c7/00cff90",

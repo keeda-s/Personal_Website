@@ -1,4 +1,4 @@
-// Reads the Department of Transport's own wave pictures, saved on 28 and 29 December 2026 (© Government of Western Australia,
+// Reads the Department of Transport's own wave pictures, saved on 28 and 29 December 2026 and 1 January 2027 (© Government of Western Australia,
 // Department of Transport). Between them the heights hold every digit.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -14,6 +14,7 @@ test("the swell, the sea and the time are read as printed", () => {
   assert.deepEqual(read(saved("cape-naturaliste-28-dec-1555"), Date.parse("2026-12-28T07:56:00Z")), { swell: 2.59, sea: 1.68, at: "2026-12-28T07:55:00.000Z" })
   assert.deepEqual(read(saved("cape-naturaliste-29-dec-0755"), Date.parse("2026-12-28T23:56:11Z")), { swell: 2.85, sea: 1.26, at: "2026-12-28T23:55:00.000Z" })
   assert.deepEqual(read(saved("rottnest-29-dec-0725"), posted), { swell: 2, sea: 1.35, at: "2026-12-28T23:25:00.000Z" })
+  assert.deepEqual(read(saved("cape-naturaliste-1-jan-0825"), Date.parse("2027-01-01T00:26:12Z")), { swell: 1, sea: 0.84, at: "2027-01-01T00:25:00.000Z" })
 })
 
 test("a picture whose time does not fit when it was put up gives nothing", () => {
@@ -34,8 +35,8 @@ test("a damaged file gives nothing", () => {
 })
 
 // The same picture written again with some of its dots changed.
-function redrawn(change) {
-  const { width, height, at } = decode(morning), table = [], known = new Map(), dots = []
+function redrawn(change, from = morning) {
+  const { width, height, at } = decode(from), table = [], known = new Map(), dots = []
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const c = change(x, y, at), key = c.join()
@@ -75,6 +76,16 @@ test("a figure that is not clearly one digit gives nothing", () => {
     "the year is another": (x, y, at) => (box(x, y, 195, 403, 8, 12) ? at(x - 64, y) : at(x, y)),
   }
   for (const [what, change] of Object.entries(spoiled)) assert.equal(read(redrawn(change), posted), null, what)
+})
+
+test("a January picture needs its own month, and a time it was put up that fits", () => {
+  const january = saved("cape-naturaliste-1-jan-0825"), up = Date.parse("2027-01-01T00:26:12Z")
+  const inked = (left, wide) => redrawn((x, y, at) => (x >= left && x < left + wide && y >= 405 && y < 415 ? at(107, 407) : at(x, y)), january)
+  assert.equal(read(redrawn((x, y, at) => at(x, y), january), up).swell, 1)
+  assert.equal(read(inked(134, 21), up), null, "the month is inked over")
+  assert.equal(read(inked(106, 15), up), null, "the weekday is inked over")
+  // 1 October 2027 is a Friday too
+  for (const other of ["2026-12-01T00:26:12Z", "2027-02-01T00:26:12Z", "2027-10-01T00:26:12Z"]) assert.equal(read(january, Date.parse(other)), null, other)
 })
 
 test("every weekday and month is told from the others, also when it falls between the dots", () => {
